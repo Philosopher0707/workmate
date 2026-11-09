@@ -174,3 +174,52 @@ test("granting tools to an automation is asked every time, even after 'always al
     assert.deepEqual(asked, ["a", "b"], "the grant was shown although automation_update was 'always' allowed");
   } finally { await stub.close(); }
 });
+
+test("scheduler: a long automation does not hold up another, and a run past its time limit is stopped", async () => {
+  const { loadAutomations } = await import("../src/automations.js");
+  // The model answers "slow" prompts only after a long wait, "fast" ones at once.
+  const http = await import("node:http");
+  const server = http.createServer((req, res) => {
+    let b = ""; req.on("data", (c) => (b += c)); req.on("end", () => {
+      const slow = b.includes("SLOW");
+      const reply = () => { res.writeHead(200, { "content-type": "text/event-stream" }); res.write(`data: ${JSON.stringify({ choices: [{ delta: { content: "done" }, finish_reason: "stop" }] })}\n\n`); res.end("data: [DONE]\n\n"); };
+      if (slow) setTimeout(reply, 5000); else reply();
+    });
+  });
+  await new Promise((r) => server.listen(0, "127.0.0.1", r));
+  const srv = await startServer({ workspace: dirs.workspace, config: { ...testConfig(`http://127.0.0.1:${server.address().port}/v1`), streamIdleMs: 60000 }, port: 0, scheduler: false, mcp: false, channels: false });
+  try {
+    const past = new Date(Date.now() - 1000).toISOString();
+    const slow = automationUpdate({ mode: "create", title: "slow", prompt: "SLOW job", scheduleType: "once", scheduledAt: "2099-01-01T00:00:00Z", maxMinutes: 1 }, dirs.workspace);
+    const fast = automationUpdate({ mode: "create", title: "fast", prompt: "fast job", scheduleType: "once", scheduledAt: "2099-01-01T00:00:00Z" }, dirs.workspace);
+    const list = loadAutomations();
+    for (const x of list) if ([slow.id, fast.id].includes(x.id)) x.nextRunAt = past;
+    fs.writeFileSync(path.join(process.env.WORKMATE_HOME, "automations.json"), JSON.stringify(list));
+    const t0 = Date.now();
+    const ticking = srv.tick();
+    await waitUntil(() => loadAutomations().find((x) => x.id === fast.id).lastRunAt, 4000);
+    assert.ok(Date.now() - t0 < 4000, "the fast automation finished while the slow one was still running");
+    srv.tick(); // a second tick while 'slow' runs must not start it twice
+    assert.equal((await srv.app.busy.size), 1);
+    await ticking;
+    assert.equal(loadAutomations().find((x) => x.id === slow.id).lastOutcome, "completed");
+  } finally { await srv.close(); server.closeAllConnections(); server.close(); }
+});
+
+test("an automation run that exceeds its time limit is stopped and recorded as a timeout", async () => {
+  const { loadAutomations } = await import("../src/automations.js");
+  await withServer([{ toolCalls: [{ name: "bash", args: { command: "sleep 30" } }] }, { content: "x" }], async ({ srv }) => {
+    const a = automationUpdate({ mode: "create", title: "stuck", prompt: "hang", scheduleType: "once", scheduledAt: "2099-01-01T00:00:00Z", allowedTools: ["bash"], maxMinutes: 1 }, dirs.workspace);
+    const list = loadAutomations();
+    const me = list.find((x) => x.id === a.id);
+    me.nextRunAt = new Date(Date.now() - 1000).toISOString();
+    me.maxMinutes = 0.01; // 0.6 s, set directly: the API only accepts whole minutes
+    fs.writeFileSync(path.join(process.env.WORKMATE_HOME, "automations.json"), JSON.stringify(list));
+    const t0 = Date.now();
+    await srv.tick();
+    assert.ok(Date.now() - t0 < 6000, `took ${Date.now() - t0} ms`);
+    const ran = loadAutomations().find((x) => x.id === a.id);
+    assert.equal(ran.lastOutcome, "timeout");
+    assert.match(ran.lastProblemSample.join("\n"), /time limit/);
+  });
+});

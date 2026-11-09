@@ -18,7 +18,8 @@ const PUBLIC = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "pu
 const BODY_LIMIT = 1_000_000;
 const WAIT_TIMEOUT_MS = 10 * 60 * 1000;
 const SCHEDULER_TICK_MS = 30000;
-const EVENT_LIMIT = 5000; // events kept per run for a page that attaches late
+const EVENT_LIMIT = 5000;
+const AUTOMATION_MAX_MINUTES = 120; // wall-clock bound for one automation run unless it sets maxMinutes // events kept per run for a page that attaches late
 const MIME = { ".html": "text/html", ".htm": "text/html", ".md": "text/plain; charset=utf-8", ".txt": "text/plain; charset=utf-8", ".json": "application/json", ".csv": "text/csv", ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp", ".gif": "image/gif", ".svg": "image/svg+xml", ".pdf": "application/pdf" };
 
 export async function startServer({ workspace, config, port = 4317, host = "127.0.0.1", mcp = true, channels = true, scheduler = true, chat, app: givenApp } = {}) {
@@ -31,6 +32,7 @@ export async function startServer({ workspace, config, port = 4317, host = "127.
   await app.start({ mcp, channels });
   const pending = new Map(); // `${sessionId}:${id}` -> resolve, for approvals and questions
   const runs = new Map(); // session id -> { ac, events, listeners, done, promise }
+  const activeAutomations = new Set(); // automation ids with a run in progress
 
   const json = (res, code, body) => { res.writeHead(code, { "content-type": "application/json" }); res.end(JSON.stringify(body)); };
   const readBody = (req) => new Promise((resolve, reject) => {
@@ -88,23 +90,33 @@ export async function startServer({ workspace, config, port = 4317, host = "127.
   }
 
   function runAutomation(a) {
+    activeAutomations.add(a.id);
     const session = createSession(a.workspace || app.workspace, `⏰ ${a.title}`);
     const allowed = new Set(a.allowedTools || []);
     // Nobody is present: the automation's own permission list (granted by the user) is the approver.
     const approver = async ({ name }) => allowed.has(name) || `Refused: this automation is not allowed to use ${name} with nobody present. Report the step as not done. The user can allow it under Automations → permissions.`;
     const run = startRun(session, a.prompt, "agent", { attended: false, approver });
-    const problems = () => run.events.filter((e) => e.type === "tool_result" && !e.ok).map((e) => `${e.name}: ${e.output.split("\n")[0]}`);
-    const finished = run.promise.then((outcome) => recordRun(a.id, new Date(), outcome, problems()), () => recordRun(a.id, new Date(), "error", problems()));
+    // Every run is bounded in time (a.maxMinutes, default AUTOMATION_MAX_MINUTES): past it, the run is stopped.
+    const minutes = Number(a.maxMinutes) > 0 ? Number(a.maxMinutes) : AUTOMATION_MAX_MINUTES;
+    let timedOut = false;
+    const limit = setTimeout(() => { timedOut = true; run.ac.abort(); }, minutes * 60000);
+    const problems = () => [
+      ...run.events.filter((e) => e.type === "tool_result" && !e.ok).map((e) => `${e.name}: ${e.output.split("\n")[0]}`),
+      ...(timedOut ? [`stopped after ${minutes} minutes (the automation's time limit)`] : []),
+    ];
+    const finished = run.promise
+      .then((outcome) => recordRun(a.id, new Date(), timedOut ? "timeout" : outcome, problems()), () => recordRun(a.id, new Date(), "error", problems()))
+      .finally(() => { clearTimeout(limit); activeAutomations.delete(a.id); });
     return { sessionId: session.id, finished };
   }
 
-  let tickBusy = false;
+  // Automations run side by side, one run per automation at a time: a long daily run must not hold up
+  // the hourly one. tick() resolves when the runs it started have finished (tests await it).
   const tick = async () => {
-    if (tickBusy) return;
-    tickBusy = true;
-    try { for (const a of dueAutomations()) await runAutomation(a).finished; }
-    catch (err) { console.error("scheduler:", err.message); }
-    finally { tickBusy = false; }
+    let due;
+    try { due = dueAutomations().filter((a) => !activeAutomations.has(a.id)); }
+    catch (err) { console.error("scheduler:", err.message); return; }
+    await Promise.allSettled(due.map((a) => runAutomation(a).finished));
   };
   const timer = scheduler ? setInterval(tick, SCHEDULER_TICK_MS) : null;
 
@@ -193,6 +205,7 @@ export async function startServer({ workspace, config, port = 4317, host = "127.
         if (req.method === "POST" && action === "run") {
           const a = loadAutomations().find((x) => x.id === id);
           if (!a) return json(res, 404, { error: "no such automation" });
+          if (activeAutomations.has(a.id)) return json(res, 409, { error: "this automation is already running" });
           return json(res, 200, { sessionId: runAutomation(a).sessionId });
         }
         if (req.method === "POST") return json(res, 200, automationUpdate(await readBody(req), app.workspace));

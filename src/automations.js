@@ -114,6 +114,11 @@ export function automationUpdate(input, workspace) {
   }
   // Tools this automation may use with nobody present. Granted by the user (in the UI, or by approving
   // an automation_update that lists them); runs refuse every other gated tool.
+  if (input.maxMinutes !== undefined) {
+    const m = Number(input.maxMinutes);
+    if (!(Number.isInteger(m) && m >= 1 && m <= 24 * 60)) throw new Error("maxMinutes must be a whole number of minutes, 1-1440");
+    a.maxMinutes = m;
+  }
   if (input.allowedTools !== undefined) {
     const list = Array.isArray(input.allowedTools) ? input.allowedTools : String(input.allowedTools).split(/[\s,]+/);
     const clean = [...new Set(list.map((t) => String(t).trim()).filter(Boolean))];
