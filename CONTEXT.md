@@ -67,3 +67,14 @@
   bash/edit_file/write_file and the owner must grant them. Runs record `lastProblems`. grep `(?i)`.
 - Deploy with `scripts/deploy-local.sh` (refuses while a task runs). 84/84 tests.
 - Next: check the 16:00 watchdog run's outcome and lastProblems; owner decides the daily run's permissions.
+
+## 2026-11-09 evening: reliable and productive pass (feat/reliable-productive → main)
+
+- Owner said yes: daily maintenance automation granted bash, edit_file, write_file. Owner's reply limit raised to 16384.
+- Scheduler verified live: the watchdog ran hourly on the new code (11:35, 12:35, 13:30 UTC).
+- New: readable network errors; write_file append; automations side by side with a time limit; background
+  jobs (bash background=true, job_output wait/until, job_stop); cached session list. 91/91 tests.
+- Live run on the owner's model (CLI, throwaway workspace): background server, wait, curl 200, stop, append,
+  read back all worked; it exposed Python pipe buffering and joined appends (both fixed).
+- Still not verified: real Telegram/Slack, computer-use input, a real image model, third-party MCP servers,
+  relaunching the app from Finder after the in-place deploys.

@@ -12,7 +12,7 @@ How WorkBuddy itself is built, as found with REA, and how WorkMate maps to it:
 | Area | What you get |
 |---|---|
 | Modes | **Agent** does the work, **Plan** proposes steps first (then *Run this plan*), **Ask** only talks and reads |
-| Files & shell | read, list, grep, write, edit files in the workspace; run shell commands |
+| Files & shell | read, list, grep, write (also in parts), edit files in the workspace; run shell commands; background jobs (dev servers, long builds) with `job_output` / `job_stop` |
 | Research | `web_search` (Tavily, Brave, or keyless DuckDuckGo), `web_fetch`, parallel read-only **sub-agents** (`task`) |
 | Hands-on | **browser use** (its own Chrome window and profile), **computer use** on macOS (screen, mouse, keyboard; off by default) |
 | Output | task list, `present_files` deliverables, `image_gen` through an image-capable model |
@@ -20,7 +20,7 @@ How WorkBuddy itself is built, as found with REA, and how WorkMate maps to it:
 | Memory | `MEMORY.md` + daily logs, per project and per user, injected into every prompt |
 | Skills | built-in `deep-research`, `data-analysis`, `html-slides`, `skill-creator`; install more with a security audit |
 | Connectors | MCP servers over stdio or Streamable HTTP; a new or changed server runs only after you click **Trust** |
-| Automations | one-time or recurring (HOURLY/DAILY/WEEKLY RRULE) tasks run by the daemon's scheduler |
+| Automations | one-time or recurring (HOURLY/DAILY/WEEKLY RRULE) tasks run side by side by the daemon's scheduler, each with its own tool permissions and time limit (default 120 min); a run's failed or refused steps are shown |
 | Channels | talk to it from **Telegram** or **Slack** (Socket Mode), with approval buttons and allow-lists |
 | Desktop | Electron window, tray, menus, notifications, folder picker; the agent runs in a supervised daemon |
 
@@ -97,7 +97,7 @@ Computer use needs **Screen Recording** and **Accessibility** permission for the
 ## Test
 
 ```bash
-npm test                      # 80 tests: units, agent loop, daemon API, MCP, channels, real browser, recon regressions
+npm test                      # 91 tests: units, agent loop, daemon API, MCP, channels, real browser, recon regressions
 npm run package:mac           # build desktop/dist/WorkMate.app and verify the packaged artifact
 # WORKMATE_APP_OUT=<path> builds elsewhere; WORKMATE_ELECTRON_APP=<an existing WorkMate.app> reuses its Electron runtime
 ```
