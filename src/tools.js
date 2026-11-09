@@ -366,6 +366,7 @@ export const BUILTIN_TOOLS = [
       validUntil: str("ISO date or datetime"),
       enabled: { type: "boolean" },
       maxMinutes: { type: "integer", description: "Stop a run after this many minutes (default 120)" },
+      notify: { type: "string", enum: ["failures", "always", "never"], description: "When to notify the user about a run (default failures)" },
       allowedTools: { type: "array", items: { type: "string" }, description: "Tools this automation may use with nobody present (e.g. bash, edit_file, write_file). Ask only for what the task needs; the user sees and approves this list." },
     }, ["mode"]),
     // Listing changes nothing, so it skips the approval gate.

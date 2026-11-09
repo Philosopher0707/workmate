@@ -114,6 +114,10 @@ export function automationUpdate(input, workspace) {
   }
   // Tools this automation may use with nobody present. Granted by the user (in the UI, or by approving
   // an automation_update that lists them); runs refuse every other gated tool.
+  if (input.notify !== undefined) {
+    if (!["failures", "always", "never"].includes(input.notify)) throw new Error("notify must be failures, always or never");
+    a.notify = input.notify;
+  }
   if (input.maxMinutes !== undefined) {
     const m = Number(input.maxMinutes);
     if (!(Number.isInteger(m) && m >= 1 && m <= 24 * 60)) throw new Error("maxMinutes must be a whole number of minutes, 1-1440");
@@ -134,7 +138,7 @@ export function automationUpdate(input, workspace) {
 }
 
 /** Mark a run and compute the next one. */
-export function recordRun(id, at = new Date(), outcome = "ok", problems = []) {
+export function recordRun(id, at = new Date(), outcome = "ok", problems = [], summary) {
   const list = loadAutomations();
   const a = list.find((x) => x.id === id);
   if (!a) return;
@@ -143,6 +147,7 @@ export function recordRun(id, at = new Date(), outcome = "ok", problems = []) {
   // Steps that failed or were refused: a run that "completed" without doing them did not succeed.
   a.lastProblems = problems.length;
   a.lastProblemSample = problems.slice(0, 3).map((p) => String(p).slice(0, 200));
+  if (summary !== undefined) a.lastSummary = String(summary).slice(0, 1500); // the run's final answer, for the brief and the list
   const n = a.scheduleType === "once" ? null : nextRun(a, at);
   a.nextRunAt = n ? n.toISOString() : null;
   if (!n) a.enabled = a.scheduleType === "once" ? false : a.enabled;

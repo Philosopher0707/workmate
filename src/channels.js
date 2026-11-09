@@ -35,7 +35,7 @@ export function saveChannelConfig(changes) {
 
 export function publicChannelConfig(cfg = loadChannelConfig()) {
   return {
-    telegram: { enabled: Boolean(cfg.telegram?.enabled), hasToken: Boolean(cfg.telegram?.token), allowedChatIds: cfg.telegram?.allowedChatIds || [], allowedUserIds: cfg.telegram?.allowedUserIds || [] },
+    telegram: { enabled: Boolean(cfg.telegram?.enabled), hasToken: Boolean(cfg.telegram?.token), allowedChatIds: cfg.telegram?.allowedChatIds || [], allowedUserIds: cfg.telegram?.allowedUserIds || [], notify: Boolean(cfg.telegram?.notify) },
     slack: { enabled: Boolean(cfg.slack?.enabled), hasAppToken: Boolean(cfg.slack?.appToken), hasBotToken: Boolean(cfg.slack?.botToken), allowedUserIds: cfg.slack?.allowedUserIds || [] },
   };
 }
@@ -377,4 +377,16 @@ export class ChannelManager {
   }
 
   stopAll() { for (const ch of Object.values(this.active)) ch.stop(); this.active = {}; }
+
+  /** Send a notification to the chats of channels that have alerts on (Telegram: its allowed chats). */
+  async notify(text) {
+    const tg = this.active.telegram;
+    if (!tg || !tg.cfg.notify) return 0;
+    let sent = 0;
+    const t = tg.transport();
+    for (const id of tg.cfg.allowedChatIds || []) {
+      try { await t.send({ key: String(id), chatId: id }, text); sent++; } catch { /* reported by the caller's log */ }
+    }
+    return sent;
+  }
 }

@@ -94,7 +94,7 @@ pre.mem { white-space: pre-wrap; background: var(--code); padding: 10px; border-
   <section><h2>Skills</h2><div id="skills"></div></section>
   <section><h2>Channels</h2><div id="channels" class="small"></div></section>
   <section><h2>Memory</h2><div id="memory"></div></section>
-  <section><h2>Problems</h2><div id="problems" class="small"></div></section>
+  <section><h2>Problems <button class="link" id="briefNow" title="Send the morning brief now">brief now</button></h2><div id="problems" class="small"></div></section>
 </aside>
 <main>
   <div id="banner"></div>
@@ -138,6 +138,7 @@ pre.mem { white-space: pre-wrap; background: var(--code); padding: 10px; border-
       <label>Model</label><input name="model" placeholder="openai/gpt-4o-mini">
       <label>Image model</label><input name="imageModel" placeholder="google/gemini-2.5-flash-image">
       <label>API base URL (any OpenAI-compatible endpoint)</label><input name="apiBase">
+      <label>Morning brief at (HH:MM, empty for none): a summary of the last 24 hours of automations and problems</label><input name="briefTime" placeholder="09:30">
       <label>Backup models, tried in order when the main one is retired, rate-limited or failing (comma separated)</label><input name="fallbackModels">
       <label>Local addresses WorkMate may open without asking (your own dev servers, e.g. localhost:3000, localhost:3001)</label><input name="localOrigins">
       <div class="row"><span style="flex:1"><label>Max tokens per reply</label><input name="maxTokens"></span><span style="flex:1"><label>Max model turns per message</label><input name="maxTurns"></span><span style="flex:1"><label>Sub-agents at once (1-8)</label><input name="subagentParallel"></span></div>
@@ -159,6 +160,7 @@ pre.mem { white-space: pre-wrap; background: var(--code); padding: 10px; border-
       <label>Bot token from @BotFather <span id="tgTokenState" class="small"></span></label><input name="tgToken" type="password" autocomplete="off" placeholder="leave empty to keep">
       <label>Allowed chat ids (comma separated; message the bot once to see yours)</label><input name="tgChats">
       <label>Allowed users in group chats (Telegram user ids; a group also needs its chat id above)</label><input name="tgUsers">
+      <label class="check"><input type="checkbox" name="tgNotify"> Send automation alerts and the morning brief to these chats</label>
     </fieldset>
     <fieldset><legend>Slack (Socket Mode)</legend>
       <label class="check"><input type="checkbox" name="slEnabled"> Enabled <span id="slState" class="small"></span></label>
@@ -249,7 +251,7 @@ async function refresh() {
   else if (st.modelProblem) { b.style.display = "block"; b.innerHTML = `The model <b>${esc(st.modelProblem.model)}</b> is not available any more, so tasks will fail. <button class="link" onclick="openSettings()">Open Settings</button> and pick another.${st.modelProblem.suggestions?.length ? ` Free models with tool use: ${st.modelProblem.suggestions.map(esc).join(", ")}.` : ""}`; }
   else b.style.display = "none";
   renderSessions();
-  $("#autos").innerHTML = st.automations.map((a) => `<div class="item" title="${esc(a.prompt)}">${a.enabled ? "⏰" : "⏸"} ${esc(a.title)}<div class="small">${a.nextRunAt ? "next " + new Date(a.nextRunAt).toLocaleString() : "no next run"}${a.lastProblems ? ` · <span class="error" title="${esc((a.lastProblemSample || []).join("\n"))}">⚠ last run: ${a.lastProblems} step(s) failed or refused</span>` : ""} · <button class="link" data-run="${a.id}">run now</button> · <button class="link" data-perm="${a.id}">permissions${(a.allowedTools || []).length ? ` (${esc(a.allowedTools.join(", "))})` : ""}</button> · <button class="link" data-del="${a.id}">delete</button></div></div>`).join("") || '<div class="small" style="padding:0 8px">none</div>';
+  $("#autos").innerHTML = st.automations.map((a) => `<div class="item" title="${esc(a.prompt)}">${a.enabled ? "⏰" : "⏸"} ${esc(a.title)}<div class="small">${a.nextRunAt ? "next " + new Date(a.nextRunAt).toLocaleString() : "no next run"}${(() => { const f = (String(a.lastSummary || "").match(/^\s*(?:[-*•]\s*)?(?:\*\*)?(?:FAIL|FAILED|❌)\b.*$/gim) || []); return f.length ? ` · <span class="error" title="${esc(f.join("\n"))}">⚠ ${esc(f[0].replace(/\*\*/g, "").trim().slice(0, 70))}</span>` : ""; })()}${a.lastProblems ? ` · <span class="error" title="${esc((a.lastProblemSample || []).join("\n"))}">⚠ last run: ${a.lastProblems} step(s) failed or refused</span>` : ""} · <button class="link" data-run="${a.id}">run now</button> · <button class="link" data-notify="${a.id}" title="When to notify you about a run">alerts: ${esc(a.notify || "failures")}</button> · <button class="link" data-perm="${a.id}">permissions${(a.allowedTools || []).length ? ` (${esc(a.allowedTools.join(", "))})` : ""}</button> · <button class="link" data-del="${a.id}">delete</button></div></div>`).join("") || '<div class="small" style="padding:0 8px">none</div>';
   $("#mcp").innerHTML = st.mcp.map((m) => `<div class="row-item" title="${esc(m.target)}${m.error ? "\n" + esc(m.error) : ""}"><span>${m.connected ? "●" : m.error ? '<span class="error">✗</span>' : "○"} ${esc(m.name)} <span class="small">${m.connected ? m.tools + " tools" : m.trusted ? (m.error ? "failed" : "off") : "not trusted"}</span></span>${m.trusted ? `<button class="link" data-untrust="${esc(m.name)}">untrust</button>` : `<button class="link" data-trust="${esc(m.name)}">Trust</button>`}</div>`).join("") || '<div class="small" style="padding:0 8px">none; ask WorkMate to add one</div>';
   $("#skills").innerHTML = st.skills.map((s) => `<div class="row-item" title="${esc(s.description)}"><span>${s.enabled ? "●" : "○"} ${esc(s.name)} <span class="small">${s.level}</span></span><button class="link" data-skill="${esc(s.name)}" data-on="${s.enabled ? 0 : 1}">${s.enabled ? "disable" : "enable"}</button></div>`).join("");
   const ch = st.settings.channels || {};
@@ -468,14 +470,14 @@ function setMode(m) { state.mode = m; document.querySelectorAll("#modes button")
 async function openSettings() {
   const s = await getJson("/api/settings");
   const f = $("#settingsForm");
-  for (const k of ["model", "fallbackModels", "imageModel", "apiBase", "localOrigins", "maxTokens", "maxTurns", "subagentParallel", "searchProvider"]) f[k].value = s[k] ?? "";
+  for (const k of ["model", "fallbackModels", "briefTime", "imageModel", "apiBase", "localOrigins", "maxTokens", "maxTurns", "subagentParallel", "searchProvider"]) f[k].value = s[k] ?? "";
   for (const k of ["apiKey", "tavilyKey", "braveKey", "tgToken", "slApp", "slBot"]) f[k].value = "";
   $("#keyState").textContent = s.apiKey ? "(set)" : "(not set)";
   $("#tavilyState").textContent = s.tavilyKey ? "(set)" : ""; $("#braveState").textContent = s.braveKey ? "(set)" : "";
   f.browserUse.checked = s.features.browserUse; f.computerUse.checked = s.features.computerUse;
   $("#browserState").textContent = s.features.browserFound ? "A Chromium-based browser was found." : "No Chromium-based browser found: install Google Chrome to use this.";
   const c = s.channels || {};
-  f.tgEnabled.checked = !!c.telegram?.enabled; f.tgChats.value = (c.telegram?.allowedChatIds || []).join(", "); f.tgUsers.value = (c.telegram?.allowedUserIds || []).join(", ");
+  f.tgEnabled.checked = !!c.telegram?.enabled; f.tgChats.value = (c.telegram?.allowedChatIds || []).join(", "); f.tgUsers.value = (c.telegram?.allowedUserIds || []).join(", "); f.tgNotify.checked = !!c.telegram?.notify;
   $("#tgTokenState").textContent = c.telegram?.hasToken ? "(set)" : "(not set)"; $("#tgState").textContent = c.telegram?.status ? `· ${c.telegram.status}` : "";
   f.slEnabled.checked = !!c.slack?.enabled; f.slUsers.value = (c.slack?.allowedUserIds || []).join(", ");
   $("#slAppState").textContent = c.slack?.hasAppToken ? "(set)" : "(not set)"; $("#slBotState").textContent = c.slack?.hasBotToken ? "(set)" : "(not set)"; $("#slState").textContent = c.slack?.status ? `· ${c.slack.status}` : "";
@@ -487,8 +489,8 @@ $("#settingsForm").addEventListener("submit", async (e) => {
   e.preventDefault();
   const f = e.target;
   const body = { features: { browserUse: f.browserUse.checked, computerUse: f.computerUse.checked },
-    channels: { telegram: { enabled: f.tgEnabled.checked, token: f.tgToken.value.trim(), allowedChatIds: f.tgChats.value, allowedUserIds: f.tgUsers.value }, slack: { enabled: f.slEnabled.checked, appToken: f.slApp.value.trim(), botToken: f.slBot.value.trim(), allowedUserIds: f.slUsers.value } } };
-  for (const k of ["model", "fallbackModels", "imageModel", "apiBase", "localOrigins", "maxTokens", "maxTurns", "subagentParallel", "searchProvider"]) body[k] = f[k].value.trim();
+    channels: { telegram: { enabled: f.tgEnabled.checked, token: f.tgToken.value.trim(), allowedChatIds: f.tgChats.value, allowedUserIds: f.tgUsers.value, notify: f.tgNotify.checked }, slack: { enabled: f.slEnabled.checked, appToken: f.slApp.value.trim(), botToken: f.slBot.value.trim(), allowedUserIds: f.slUsers.value } } };
+  for (const k of ["model", "fallbackModels", "briefTime", "imageModel", "apiBase", "localOrigins", "maxTokens", "maxTurns", "subagentParallel", "searchProvider"]) body[k] = f[k].value.trim();
   for (const k of ["apiKey", "tavilyKey", "braveKey"]) if (f[k].value.trim()) body[k] = f[k].value.trim();
   try { await api("/api/settings", { method: "POST", body: JSON.stringify(body) }); $("#settingsDialog").close(); refresh(); }
   catch (err) { $("#setErr").textContent = err.message; }
@@ -531,6 +533,12 @@ $("#sessions").addEventListener("focusout", (e) => {
 });
 $("#autos").onclick = async (e) => {
   if (e.target.dataset.run) { const { sessionId } = await getJson(`/api/automations/${e.target.dataset.run}/run`, { method: "POST" }); openSession(sessionId); }
+  if (e.target.dataset.notify) {
+    const a = state.st.automations.find((x) => x.id === e.target.dataset.notify);
+    const next = { failures: "always", always: "never", never: "failures" }[a.notify || "failures"];
+    await api("/api/automations", { method: "POST", body: JSON.stringify({ mode: "update", id: a.id, notify: next }) }).catch((err) => alert(err.message));
+    refresh();
+  }
   if (e.target.dataset.perm) {
     const a = state.st.automations.find((x) => x.id === e.target.dataset.perm);
     const v = prompt(`Tools "${a.title}" may use when nobody is watching (comma separated), for example: bash, edit_file, write_file.\nEverything else is refused in its runs. Leave empty for none.`, (a.allowedTools || []).join(", "));
@@ -564,6 +572,36 @@ if (desktop) {
   $("#pickWs").onclick = () => desktop.pickWorkspace();
   desktop.onCommand?.((cmd) => { if (cmd === "new-task") $("#newTask").click(); if (cmd === "settings") openSettings(); });
 }
+// Notifications from the daemon (automation alerts, the morning brief), while the page is open or hidden.
+function showNotification(n) {
+  toast(`${n.title} — ${String(n.body).split("\n")[0].slice(0, 120)}`);
+  if (desktop) desktop.notify(n.title, n.body);
+  else if ("Notification" in window && Notification.permission === "granted") new Notification(n.title, { body: n.body });
+  refresh().catch(() => {});
+}
+async function liveStream(attempt = 0) {
+  try {
+    const res = await api("/api/live");
+    attempt = 0;
+    const reader = res.body.getReader(); const dec = new TextDecoder(); let buf = "";
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buf += dec.decode(value, { stream: true });
+      let i;
+      while ((i = buf.indexOf("\n\n")) >= 0) {
+        const block = buf.slice(0, i); buf = buf.slice(i + 2);
+        if (!block.startsWith("data: ")) continue;
+        const e = JSON.parse(block.slice(6));
+        if (e.type === "notify") showNotification(e);
+      }
+    }
+  } catch { /* daemon restarting: try again below */ }
+  setTimeout(() => liveStream(attempt + 1), Math.min(30000, 1000 * 2 ** Math.min(attempt, 5)));
+}
+liveStream();
+$("#briefNow").onclick = () => api("/api/brief", { method: "POST" }).catch((err) => alert(err.message));
+if (!desktop && "Notification" in window && Notification.permission === "default") document.addEventListener("click", () => Notification.requestPermission().catch(() => {}), { once: true });
 window.openSettings = openSettings;
 emptyState();
 refresh().then(() => { const id = state.st.running.find((r) => state.st.sessions.some((x) => x.id === r)); if (id && !state.busy) openSession(id); }).catch((err) => add(esc(err.message), "msg error"));

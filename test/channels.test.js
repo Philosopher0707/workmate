@@ -155,7 +155,7 @@ test("channel config is private and tokens never appear in the public view", () 
   saveChannelConfig({ telegram: { enabled: true, token: "999:secret", allowedChatIds: "1, 2" } });
   assert.equal(fs.statSync(path.join(dirs.home, "channels.json")).mode & 0o777, 0o600);
   const pub = publicChannelConfig();
-  assert.deepEqual(pub.telegram, { enabled: true, hasToken: true, allowedChatIds: ["1", "2"], allowedUserIds: [] });
+  assert.deepEqual(pub.telegram, { enabled: true, hasToken: true, allowedChatIds: ["1", "2"], allowedUserIds: [], notify: false });
   assert.ok(!JSON.stringify(pub).includes("secret"));
   saveChannelConfig({ telegram: { token: "" } });
   assert.equal(publicChannelConfig().telegram.hasToken, true, "an empty field keeps the stored token");

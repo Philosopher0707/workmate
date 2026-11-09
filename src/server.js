@@ -17,6 +17,7 @@ import { logEvent, pruneLogs, readProblems, logDir } from "./log.js";
 import { writeAudit, auditFile } from "./audit.js";
 import { checkModel } from "./llm.js";
 import { modelHealth } from "./models.js";
+import { automationMessage, briefDue, markBriefSent, morningBrief, failLines } from "./notify.js";
 import { spawn } from "node:child_process";
 
 const PUBLIC = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "public");
@@ -43,6 +44,13 @@ export async function startServer({ workspace, config, port = 4317, host = "127.
   const pending = new Map(); // `${sessionId}:${id}` -> resolve, for approvals and questions
   const runs = new Map(); // session id -> { ac, events, listeners, done, promise }
   const activeAutomations = new Set(); // automation ids with a run in progress
+  // Pages that are open listen here for notifications (GET /api/live); Telegram gets them too when enabled.
+  const liveListeners = new Set();
+  const notify = async (msg) => {
+    logEvent(msg.level === "warn" ? "warn" : "info", "notification", { title: msg.title, message: msg.body });
+    for (const l of liveListeners) l({ type: "notify", ...msg });
+    try { await app.channels?.notify(`${msg.title}\n${msg.body}`); } catch (err) { logEvent("warn", "notify_channel_error", { message: err.message }); }
+  };
 
   const json = (res, code, body) => { res.writeHead(code, { "content-type": "application/json" }); res.end(JSON.stringify(body)); };
   const readBody = (req) => new Promise((resolve, reject) => {
@@ -128,9 +136,13 @@ export async function startServer({ workspace, config, port = 4317, host = "127.
       .then((outcome) => (timedOut ? "timeout" : outcome), () => "error")
       .then((outcome) => {
         const list = problems();
-        recordRun(a.id, new Date(), outcome, list);
+        const answer = session.messages.filter((m) => m.role === "assistant" && m.content).at(-1)?.content || "";
+        recordRun(a.id, new Date(), outcome, list, answer);
         const didNothing = !run.events.some((e) => e.type === "tool_result");
-        logEvent(outcome === "completed" && !list.length ? "info" : outcome === "completed" ? "warn" : "error", "automation_end", { automation: a.id, title: a.title, session: session.id, outcome, problems: list.length, sample: list.slice(0, 3).join(" | "), error: session.lastError?.message });
+        const fails = failLines(answer); // the run's own verdict counts as much as failed tools
+        logEvent(outcome !== "completed" ? "error" : list.length || fails.length ? "warn" : "info", "automation_end", { automation: a.id, title: a.title, session: session.id, outcome, problems: list.length, fails: fails.length, sample: [...fails, ...list].slice(0, 3).join(" | "), error: session.lastError?.message });
+        const msg = automationMessage(a, { outcome, problems: list, answer, didNothing: didNothing && outcome !== "completed", error: session.lastError?.message });
+        if (msg) notify({ ...msg, sessionId: session.id });
         // A run that failed before doing anything (network down after a wake, provider hiccup) gets one retry.
         if (outcome === "error" && didNothing && !a._retry && !closed) {
           logEvent("warn", "automation_retry_scheduled", { automation: a.id, title: a.title, inMinutes: RETRY_AFTER_MS / 60000 });
@@ -202,6 +214,7 @@ export async function startServer({ workspace, config, port = 4317, host = "127.
   const auditDue = () => !fs.existsSync(auditFile());
   const daily = () => {
     if (auditDue()) audit();
+    if (briefDue(app.config.briefTime) && Date.now() - awakeSince >= WAKE_SETTLE_MS) { markBriefSent(); notify(morningBrief()); }
     if (Date.now() - lastModelCheck > 24 * 3600000) { lastModelCheck = Date.now(); checkModelNow(); }
   };
   const timer = scheduler ? setInterval(() => { tick(); daily(); }, SCHEDULER_TICK_MS) : null;
@@ -339,6 +352,17 @@ export async function startServer({ workspace, config, port = 4317, host = "127.
 
       if (area === "channels" && req.method === "POST" && id === "restart") return json(res, 200, await app.channels.restart());
 
+      if (area === "live" && req.method === "GET") {
+        res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-store", connection: "keep-alive" });
+        res.write(": live\n\n");
+        const l = (evt) => res.write(`data: ${JSON.stringify(evt)}\n\n`);
+        const ping = setInterval(() => res.write(": ping\n\n"), 25000);
+        liveListeners.add(l);
+        res.on("close", () => { clearInterval(ping); liveListeners.delete(l); });
+        return;
+      }
+      if (area === "brief" && req.method === "POST") { const b = morningBrief(); await notify(b); return json(res, 200, b); }
+
       if (area === "problems" && req.method === "GET") return json(res, 200, { problems: readProblems({ limit: Math.min(200, Number(url.searchParams.get("limit")) || 50) }) });
 
       if (area === "memory" && req.method === "GET") {
@@ -366,6 +390,7 @@ export async function startServer({ workspace, config, port = 4317, host = "127.
     tick,
     audit,
     checkModel: checkModelNow,
+    notify,
     close: async () => {
       closed = true;
       for (const t of retryTimers) clearTimeout(t);
