@@ -97,7 +97,7 @@ Computer use needs **Screen Recording** and **Accessibility** permission for the
 ## Test
 
 ```bash
-npm test                      # 77 tests: units, agent loop, daemon API, MCP, channels, real browser, recon regressions
+npm test                      # 80 tests: units, agent loop, daemon API, MCP, channels, real browser, recon regressions
 npm run package:mac           # build desktop/dist/WorkMate.app and verify the packaged artifact
 # WORKMATE_APP_OUT=<path> builds elsewhere; WORKMATE_ELECTRON_APP=<an existing WorkMate.app> reuses its Electron runtime
 ```
@@ -147,6 +147,9 @@ desktop/               Electron shell (main.cjs, preload.cjs), packaging and ver
   results, pages, files) or a seen host's bare root; any other URL is shown for approval (`src/provenance.js`),
   so a prompt-injected page cannot quietly send data out in a URL it builds.
 - Tool arguments are checked against each tool's schema before the approval prompt.
+- `web_fetch` connects only to the addresses its guard checked (no DNS rebinding). A search query that looks
+  like it carries data (key-shaped tokens, long numbers, over 200 characters) is shown for approval first.
+- Processes a `bash` command leaves running are ended when WorkMate stops.
 - Long-term memory (`MEMORY.md`, injected into every prompt) changes only with approval; the daily log is free.
 - Browser use runs in its own profile (`~/.workmate/browser-profile`), never your everyday browser.
 - MCP servers get only `PATH`, `HOME` and the `env` you configure. A changed server definition must be trusted again.

@@ -48,6 +48,7 @@
    checked in a real headless Chrome: reload during an approval, replay, Allow, finished); API token only
    in the header (read-only file key for links); MCP stdio restart, bounded; Telegram groups need allowed
    users; URL provenance gate for unseen URLs. `npm test`: 77/77.
-5. Remaining, smaller: web_search queries go to the search provider unapproved (a query could carry data);
-   a background process started by `bash ... &` outlives the daemon; DNS rebinding between the guard's lookup
-   and the fetch is not closed.
+5. ~~Remaining, smaller~~: done 2026-11-09 (graph nodes search-egress, bg-reaper, dns-pin). `npm test`: 80/80.
+   Residual, by design: browser_navigate is checked before Chrome resolves the host (cannot be pinned);
+   search-query screening is pattern-based.
+6. Waiting on the owner (graph gates): `owner-launch` (open the new app from Finder) and `merge`.
