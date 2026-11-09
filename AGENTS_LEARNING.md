@@ -164,3 +164,11 @@ of two runs failed) although the tool result said the text was joined. Making `a
 agent means) turned it into 7 s passes. Vet every backup with `live-smoke.mjs --model <id>`; gemma-4-31b failed 0/7
 on upstream 429s and was not added. The fallback chain was proven by running the suite with the retired model as
 main: 7/7, the first task switching and the rest starting on the backup.
+
+## A model can be free yet closed to this app (2026-11-10)
+
+The owner picked `thinkingmachines/inkling-2-small:free`; every request got HTTP 403 "only available on agentic
+harnesses ... listed on openrouter.ai/apps". OpenRouter limits it to listed apps (identified by app attribution);
+WorkMate is not listed, and impersonating a listed app is not an option. 403 had been treated as an account
+problem, so no fallback ran and every task failed. Now a model-restriction 403/400 is `restricted`: fall back, rest
+24 h, banner. Live: 3/3 with the restricted model as main.

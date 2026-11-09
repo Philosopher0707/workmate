@@ -22,6 +22,7 @@ function explain(status, body) {
   const snippet = String(body).slice(0, 400);
   if (status === 401) return `Authentication failed (401). Check the API key in Settings. ${snippet}`;
   if (status === 402) return `The provider refused for lack of credit (402); requests reserve max_tokens, so a lower max tokens setting or a top-up may help. ${snippet}`;
+  if ((status === 403 || status === 400) && /only available (on|to|for)|restricted to/i.test(snippet)) return `The provider limits this model to certain apps or plans (HTTP ${status}), so WorkMate cannot use it. Pick another model in Settings; backup models are used meanwhile. ${snippet}`;
   if (status === 404 && /no longer available|no provider serves|not a valid model|model.*not found/i.test(snippet)) return `The model is not available any more (HTTP 404): the provider has retired it or the name is wrong. Pick another model in Settings. ${snippet}`;
   if (status === 429) return `Rate limited (429) after ${RETRY_DELAYS_MS.length} retries. Free models are often rate limited; try again later or pick another model. ${snippet}`;
   // An opaque provider refusal says nothing useful; point at the usual cause.

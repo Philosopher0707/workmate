@@ -538,3 +538,24 @@ test("with no backups, a model failure is reported as before", async () => {
     assert.match(events.find((e) => e.type === "error").message, /not available any more/);
   } finally { await stub.close(); resetModelHealth(); }
 });
+
+test("a model the provider limits to other apps falls back to the backups, with a plain explanation", async () => {
+  const { resetModelHealth, switchReason } = await import("../src/models.js");
+  resetModelHealth();
+  const restricted = '{"error":{"message":"thinkingmachines/inkling-2-small:free is only available on agentic harnesses. Try plugging it into a coding agent or productivity app listed on https://openrouter.ai/apps","code":403}}';
+  assert.equal(switchReason({ status: 403, message: restricted }), "restricted");
+  assert.equal(switchReason({ status: 403, message: "Forbidden: key disabled" }), null, "other 403s are account problems");
+  const stub = await stubModel((body) => (body.model === "lim/model" ? { status: 403, body: restricted } : { content: `from ${body.model}` }));
+  try {
+    const events = [];
+    const session = createSession(dirs.workspace);
+    await runTurn({ session, text: "hi", mode: "ask", config: { ...testConfig(stub.apiBase), model: "lim/model", fallbackModels: "ok/model" }, emit: (e) => events.push(e) });
+    assert.equal(session.messages.at(-1).content, "from ok/model");
+    assert.ok(events.some((e) => e.type === "notice" && /lim\/model is limited by the provider to other apps; continuing with ok\/model/.test(e.message)));
+    // Without backups the error says what to do.
+    const ev2 = [];
+    resetModelHealth();
+    await runTurn({ session: createSession(dirs.workspace), text: "hi", mode: "ask", config: { ...testConfig(stub.apiBase), model: "lim/model" }, emit: (e) => ev2.push(e) });
+    assert.match(ev2.find((e) => e.type === "error").message, /limits this model to certain apps or plans \(HTTP 403\)[\s\S]*Pick another model/);
+  } finally { await stub.close(); resetModelHealth(); }
+});

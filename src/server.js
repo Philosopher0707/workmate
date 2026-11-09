@@ -72,6 +72,11 @@ export async function startServer({ workspace, config, port = 4317, host = "127.
         logEvent("error", "run_error", { session: session.id, title: session.title, message: evt.message });
       } else if (evt.type === "notice" && /retrying/.test(evt.message)) {
         logEvent("warn", "model_retry", { session: session.id, title: session.title, message: evt.message });
+      } else if (evt.type === "diagnostic" && evt.kind === "model_switch" && evt.from === app.config.model && ["retired", "restricted"].includes(evt.reason)) {
+        // The configured model cannot be used at all: say so in the banner, not only in this task.
+        modelProblem = { model: evt.from, reason: evt.reason === "restricted" ? `${evt.from} is limited by the provider to other apps` : `${evt.from} is no longer offered`, suggestions: String(app.config.fallbackModels || "").split(/[\s,]+/).filter(Boolean) };
+        logEvent("error", "model_unavailable", { message: `${modelProblem.reason}; tasks continue on ${evt.to}. Pick another model in Settings.` });
+        logEvent("warn", evt.kind, { session: session.id, title: session.title, ...evt, type: undefined, kind: undefined });
       } else if (evt.type === "diagnostic") {
         logEvent("warn", evt.kind, { session: session.id, title: session.title, ...evt, type: undefined, kind: undefined });
       } else if (evt.type === "done" && evt.reason === "completed") session.lastError = null;
