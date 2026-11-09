@@ -9,7 +9,7 @@ import { writeMemory } from "./memory.js";
 import { listSkills, listAllSkills, loadSkill, installSkill, setSkillEnabled, removeSkill } from "./skills.js";
 import { automationUpdate } from "./automations.js";
 import { mcpConfigUpdate } from "./mcp.js";
-import { assertPublicUrl } from "./netguard.js";
+import { assertPublicUrl, guardedGet } from "./netguard.js";
 import { isKnownUrl, queryConcern } from "./provenance.js";
 
 const OUTPUT_LIMIT = 30000;
@@ -136,15 +136,14 @@ function runShell(command, cwd, signal) {
   });
 }
 
-/** Read a response body as text, stopping after `limit` bytes. */
-async function readCapped(res, limit) {
-  if (!res.body) return "";
+/** Read a response stream as text, stopping after `limit` bytes. */
+async function readCapped(stream, limit) {
   const chunks = [];
   let size = 0;
-  for await (const c of res.body) {
+  for await (const c of stream) {
     chunks.push(c);
     size += c.length;
-    if (size >= limit) { await res.body.cancel().catch(() => {}); break; }
+    if (size >= limit) { stream.destroy(); break; }
   }
   return Buffer.concat(chunks).subarray(0, limit).toString("utf8");
 }
@@ -246,19 +245,20 @@ export const BUILTIN_TOOLS = [
     run: async ({ url }, ctx) => {
       const sig = AbortSignal.any([AbortSignal.timeout(FETCH_TIMEOUT_MS), ...(ctx.signal ? [ctx.signal] : [])]);
       // Redirects are followed by hand so every hop passes the network guard.
+      // The connection goes through guardedGet, which connects only to the addresses it checked.
       let u = await assertPublicUrl(url, ctx.config);
       let res;
       for (let hop = 0; ; hop++) {
-        res = await fetch(u, { signal: sig, redirect: "manual" });
-        const loc = res.status >= 300 && res.status < 400 && res.headers.get("location");
+        res = await guardedGet(u, { config: ctx.config, signal: sig });
+        const loc = res.statusCode >= 300 && res.statusCode < 400 && res.headers.location;
         if (!loc) break;
+        res.destroy();
         if (hop >= MAX_REDIRECTS) throw new ToolError(`too many redirects (more than ${MAX_REDIRECTS})`);
-        await res.body?.cancel();
         u = await assertPublicUrl(new URL(loc, u).href, ctx.config);
       }
       const body = await readCapped(res, FETCH_BYTE_LIMIT);
-      const text = /html/i.test(res.headers.get("content-type") || "") ? htmlToText(body) : body;
-      return `<untrusted_web_content url="${u.href}" status="${res.status}">\n${cap(text, 50000)}\n</untrusted_web_content>`;
+      const text = /html/i.test(res.headers["content-type"] || "") ? htmlToText(body) : body;
+      return `<untrusted_web_content url="${u.href}" status="${res.statusCode}">\n${cap(text, 50000)}\n</untrusted_web_content>`;
     },
   },
   {

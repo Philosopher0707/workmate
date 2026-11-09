@@ -3,6 +3,8 @@
 // the local network (other local services, routers, cloud metadata at 169.254.169.254).
 // WORKMATE_ALLOW_PRIVATE_NETWORK=1 lifts the guard (local development, tests).
 import dns from "node:dns/promises";
+import http from "node:http";
+import https from "node:https";
 import net from "node:net";
 import { ToolError } from "./tools.js";
 
@@ -14,8 +16,12 @@ const V4_BLOCKED = [
 ];
 const v4num = (ip) => ip.split(".").reduce((n, o) => n * 256 + Number(o), 0);
 
-/** True when an IP address is loopback, private, link-local, shared, multicast or reserved. */
-export function isPrivateAddress(ip) {
+/**
+ * True when an IP address is loopback, private, link-local, shared, multicast or reserved.
+ * `trusted` lists addresses to treat as public anyway (config.trustedAddresses; tests and odd networks).
+ */
+export function isPrivateAddress(ip, trusted = []) {
+  if (trusted.includes(ip)) return false;
   if (net.isIPv4(ip)) {
     const n = v4num(ip);
     return V4_BLOCKED.some(([base, bits]) => Math.floor(n / 2 ** (32 - bits)) === Math.floor(v4num(base) / 2 ** (32 - bits)));
@@ -23,7 +29,7 @@ export function isPrivateAddress(ip) {
   if (net.isIPv6(ip)) {
     const a = ip.toLowerCase();
     const mapped = a.match(/^::ffff:(\d+\.\d+\.\d+\.\d+)$/);
-    if (mapped) return isPrivateAddress(mapped[1]);
+    if (mapped) return isPrivateAddress(mapped[1], trusted);
     if (a === "::" || a === "::1") return true;
     return /^(fc|fd|fe[89ab]|ff)/.test(a.replace(/^:+/, ""));
   }
@@ -45,9 +51,41 @@ export async function assertPublicUrl(url, config = {}) {
   let addrs;
   if (net.isIP(host)) addrs = [host];
   else {
-    try { addrs = (await dns.lookup(host, { all: true })).map((a) => a.address); }
+    try { addrs = await lookupAll(host, config); }
     catch (err) { throw new ToolError(`could not resolve ${host} (${err.code || err.message})`); }
   }
-  if (!addrs.length || addrs.some(isPrivateAddress)) throw refuse();
+  if (!addrs.length || addrs.some((a) => isPrivateAddress(a, config.trustedAddresses))) throw refuse();
   return u;
+}
+
+// config.lookup (host -> addresses) replaces DNS in tests.
+const lookupAll = async (host, config = {}) => (config.lookup ? await config.lookup(host) : (await dns.lookup(host, { all: true })).map((a) => a.address));
+
+/**
+ * A socket lookup that refuses private addresses. The connection uses exactly the addresses checked
+ * here, so a host cannot pass assertPublicUrl and then resolve to 127.0.0.1 at connect time
+ * (DNS rebinding).
+ */
+export function guardedLookup(config = {}) {
+  return (hostname, options, cb) => {
+    lookupAll(hostname, config).then((addrs) => {
+      if (!addrs.length || (!privateNetworkAllowed(config) && addrs.some((a) => isPrivateAddress(a, config.trustedAddresses)))) {
+        return cb(Object.assign(new Error(`refused: ${hostname} resolved to an address on this computer or the local network`), { code: "EWM_PRIVATE" }));
+      }
+      const fam = (a) => (net.isIPv6(a) ? 6 : 4);
+      if (options?.all) cb(null, addrs.map((a) => ({ address: a, family: fam(a) })));
+      else cb(null, addrs[0], fam(addrs[0]));
+    }, (err) => cb(err));
+  };
+}
+
+/** GET a URL over node:http(s) through guardedLookup. Resolves to the response stream (not followed). */
+export function guardedGet(u, { config = {}, signal } = {}) {
+  return new Promise((resolve, reject) => {
+    const mod = u.protocol === "https:" ? https : http;
+    const req = mod.request(u, { method: "GET", lookup: guardedLookup(config), signal, headers: { "user-agent": "Mozilla/5.0 (Macintosh) WorkMate/0.2", accept: "*/*", "accept-encoding": "identity" } });
+    req.on("response", resolve);
+    req.on("error", (err) => reject(err.code === "EWM_PRIVATE" ? new ToolError(`${err.message}. WorkMate only opens public web addresses without asking.`) : err));
+    req.end();
+  });
 }

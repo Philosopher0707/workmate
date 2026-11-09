@@ -240,8 +240,11 @@
         "redirects and caps kept"
       ],
       "done_when": "tests: private resolution refused at connect; public fetch, redirect, cap still work",
-      "status": "todo",
-      "log": []
+      "status": "done",
+      "log": [
+        "2026-11-09 start",
+        "2026-11-09 done"
+      ]
     },
     {
       "id": "merge",
