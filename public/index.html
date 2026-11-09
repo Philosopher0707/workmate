@@ -138,6 +138,7 @@ pre.mem { white-space: pre-wrap; background: var(--code); padding: 10px; border-
       <label>Model</label><input name="model" placeholder="openai/gpt-4o-mini">
       <label>Image model</label><input name="imageModel" placeholder="google/gemini-2.5-flash-image">
       <label>API base URL (any OpenAI-compatible endpoint)</label><input name="apiBase">
+      <label>Backup models, tried in order when the main one is retired, rate-limited or failing (comma separated)</label><input name="fallbackModels">
       <label>Local addresses WorkMate may open without asking (your own dev servers, e.g. localhost:3000, localhost:3001)</label><input name="localOrigins">
       <div class="row"><span style="flex:1"><label>Max tokens per reply</label><input name="maxTokens"></span><span style="flex:1"><label>Max model turns per message</label><input name="maxTurns"></span><span style="flex:1"><label>Sub-agents at once (1-8)</label><input name="subagentParallel"></span></div>
     </fieldset>
@@ -239,7 +240,10 @@ function renderSession(s) {
 
 async function refresh() {
   const st = state.st = await getJson("/api/state");
-  $("#meta").textContent = `📁 ${st.workspace} · ${st.model}`;
+  const resting = (st.models || []).filter((m) => m.resting);
+  const active = (st.models || []).find((m) => !m.resting)?.model || st.model;
+  $("#meta").textContent = `📁 ${st.workspace} · ${active}${active !== st.model ? ` (backup; ${st.model} is resting)` : ""}`;
+  $("#meta").title = (st.models || []).map((m) => `${m.resting ? "⏸" : "●"} ${m.model}${m.resting ? ` — ${m.kind} until ${new Date(m.until).toLocaleTimeString()}` : ""}`).join("\n");
   const b = $("#banner");
   if (!st.hasKey) { b.style.display = "block"; b.innerHTML = 'No API key yet. <button class="link" onclick="openSettings()">Open Settings</button> and paste your OpenRouter key.'; }
   else if (st.modelProblem) { b.style.display = "block"; b.innerHTML = `The model <b>${esc(st.modelProblem.model)}</b> is not available any more, so tasks will fail. <button class="link" onclick="openSettings()">Open Settings</button> and pick another.${st.modelProblem.suggestions?.length ? ` Free models with tool use: ${st.modelProblem.suggestions.map(esc).join(", ")}.` : ""}`; }
@@ -464,7 +468,7 @@ function setMode(m) { state.mode = m; document.querySelectorAll("#modes button")
 async function openSettings() {
   const s = await getJson("/api/settings");
   const f = $("#settingsForm");
-  for (const k of ["model", "imageModel", "apiBase", "localOrigins", "maxTokens", "maxTurns", "subagentParallel", "searchProvider"]) f[k].value = s[k] ?? "";
+  for (const k of ["model", "fallbackModels", "imageModel", "apiBase", "localOrigins", "maxTokens", "maxTurns", "subagentParallel", "searchProvider"]) f[k].value = s[k] ?? "";
   for (const k of ["apiKey", "tavilyKey", "braveKey", "tgToken", "slApp", "slBot"]) f[k].value = "";
   $("#keyState").textContent = s.apiKey ? "(set)" : "(not set)";
   $("#tavilyState").textContent = s.tavilyKey ? "(set)" : ""; $("#braveState").textContent = s.braveKey ? "(set)" : "";
@@ -484,7 +488,7 @@ $("#settingsForm").addEventListener("submit", async (e) => {
   const f = e.target;
   const body = { features: { browserUse: f.browserUse.checked, computerUse: f.computerUse.checked },
     channels: { telegram: { enabled: f.tgEnabled.checked, token: f.tgToken.value.trim(), allowedChatIds: f.tgChats.value, allowedUserIds: f.tgUsers.value }, slack: { enabled: f.slEnabled.checked, appToken: f.slApp.value.trim(), botToken: f.slBot.value.trim(), allowedUserIds: f.slUsers.value } } };
-  for (const k of ["model", "imageModel", "apiBase", "localOrigins", "maxTokens", "maxTurns", "subagentParallel", "searchProvider"]) body[k] = f[k].value.trim();
+  for (const k of ["model", "fallbackModels", "imageModel", "apiBase", "localOrigins", "maxTokens", "maxTurns", "subagentParallel", "searchProvider"]) body[k] = f[k].value.trim();
   for (const k of ["apiKey", "tavilyKey", "braveKey"]) if (f[k].value.trim()) body[k] = f[k].value.trim();
   try { await api("/api/settings", { method: "POST", body: JSON.stringify(body) }); $("#settingsDialog").close(); refresh(); }
   catch (err) { $("#setErr").textContent = err.message; }

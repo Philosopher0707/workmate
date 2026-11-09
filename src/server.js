@@ -16,6 +16,7 @@ import { resolveInWorkspace } from "./tools.js";
 import { logEvent, pruneLogs, readProblems, logDir } from "./log.js";
 import { writeAudit, auditFile } from "./audit.js";
 import { checkModel } from "./llm.js";
+import { modelHealth } from "./models.js";
 import { spawn } from "node:child_process";
 
 const PUBLIC = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "public");
@@ -209,6 +210,7 @@ export async function startServer({ workspace, config, port = 4317, host = "127.
   const state = () => ({
     workspace: app.workspace, model: app.config.model, hasKey: Boolean(app.config.apiKey), modes: MODES,
     modelProblem: modelProblem && modelProblem.model === app.config.model ? modelProblem : null,
+    models: modelHealth(app.config),
     sessions: listSessions(),
     skills: listAllSkills(app.workspace).map(({ name, description, level, enabled }) => ({ name, description, level, enabled })),
     memory: loadMemory(app.workspace).map(({ scope, kind, file }) => ({ scope, kind, file })),

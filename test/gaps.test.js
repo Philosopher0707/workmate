@@ -493,3 +493,46 @@ test("the system prompt carries the current local time and UTC offset, not only 
   const p = buildSystemPrompt({ workspace: dirs.workspace, mode: "agent", config: { model: "m", language: "English" }, now });
   assert.match(p, /Now: .* \d{2}:\d{2} \(UTC[+-]\d{2}:\d{2}\) \(2026-11-09T23:10Z\)/);
 });
+
+test("backup models: a retired or rate-limited model hands the turn to the next one, rests, and is reported", async () => {
+  const { resetModelHealth, modelChain, switchReason } = await import("../src/models.js");
+  resetModelHealth();
+  const seen = [];
+  const stub = await stubModel((body) => {
+    seen.push(body.model);
+    if (body.model === "gone/model") return { status: 404, body: '{"error":{"message":"gone/model is no longer available on OpenRouter: no provider serves this model anymore"}}' };
+    if (body.model === "busy/model") return { status: 429, body: '{"error":{"message":"rate limited"}}' };
+    return { content: `answer from ${body.model}` };
+  });
+  try {
+    const config = { ...testConfig(stub.apiBase), model: "gone/model", fallbackModels: "busy/model, good/model" };
+    const events = [];
+    const session = createSession(dirs.workspace);
+    const outcome = await runTurn({ session, text: "hi", mode: "ask", config, emit: (e) => events.push(e) });
+    assert.equal(outcome, "completed");
+    assert.equal(session.messages.at(-1).content, "answer from good/model");
+    assert.deepEqual(events.filter((e) => e.type === "diagnostic").map((e) => [e.from, e.to, e.reason]), [["gone/model", "busy/model", "retired"], ["busy/model", "good/model", "rate_limited"]]);
+    assert.ok(events.some((e) => e.type === "notice" && /gone\/model is no longer available; continuing with busy\/model/.test(e.message)));
+    // Next turn starts with the healthy model: the resting ones are not hit again at once.
+    seen.length = 0;
+    await runTurn({ session, text: "again", mode: "ask", config, emit: () => {} });
+    assert.equal(seen[0], "good/model");
+    assert.deepEqual(modelChain(config), ["good/model", "gone/model", "busy/model"]);
+  } finally { await stub.close(); resetModelHealth(); }
+  // Account problems are not the model's fault: no switch.
+  assert.equal(switchReason({ status: 401, message: "bad key" }), null);
+  assert.equal(switchReason({ status: 402, message: "no credit" }), null);
+  assert.equal(switchReason({ status: 400, message: "Provider returned error" }), "refused");
+});
+
+test("with no backups, a model failure is reported as before", async () => {
+  const { resetModelHealth } = await import("../src/models.js");
+  resetModelHealth();
+  const stub = await stubModel([{ status: 404, body: '{"error":{"message":"x is no longer available"}}' }]);
+  try {
+    const events = [];
+    const outcome = await runTurn({ session: createSession(dirs.workspace), text: "hi", mode: "ask", config: testConfig(stub.apiBase), emit: (e) => events.push(e) });
+    assert.equal(outcome, "error");
+    assert.match(events.find((e) => e.type === "error").message, /not available any more/);
+  } finally { await stub.close(); resetModelHealth(); }
+});

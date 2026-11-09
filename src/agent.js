@@ -6,6 +6,7 @@ import { BUILTIN_TOOLS, ToolError, toSchema, describeError } from "./tools.js";
 import { saveSession } from "./sessions.js";
 import { schemaProblem } from "./schema.js";
 import { noteUrls } from "./provenance.js";
+import { chatWithFallback } from "./models.js";
 
 export const MODES = ["agent", "plan", "ask"];
 const KEEP_IMAGES = 2; // only the newest screenshots are sent back to the model
@@ -180,13 +181,18 @@ export async function runTurn(o) {
     const last = turn === config.maxTurns && turn > 1;
     let reply;
     try {
-      reply = await chat(config, {
+      reply = await chatWithFallback(chat, config, {
         messages: [{ role: "system", content: system }, ...fitContext(withValidToolArgs(withRecentImages(session.messages)), config.contextChars || CONTEXT_CHARS), ...(last ? [{ role: "user", content: FINAL_TURN_NOTE }] : [])],
         tools: schemas,
         toolChoice: last ? "none" : undefined,
         signal,
         onDelta: (delta) => emit({ type: "text", delta }),
         onRetry: ({ attempt, reason }) => emit({ type: "notice", message: `The model is busy (${String(reason).slice(0, 120)}); retrying (${attempt})…` }),
+      }, {
+        onSwitch: ({ from, to, kind, message }) => {
+          emit({ type: "notice", message });
+          emit({ type: "diagnostic", kind: "model_switch", from, to, reason: kind });
+        },
       });
     } catch (err) {
       if (signal?.aborted) { emit({ type: "done", reason: "aborted" }); return "aborted"; }
