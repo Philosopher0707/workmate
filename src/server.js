@@ -13,13 +13,17 @@ import { automationUpdate, dueAutomations, loadAutomations, recordRun } from "./
 import { listAllSkills, setSkillEnabled } from "./skills.js";
 import { loadMemory, memoryDir } from "./memory.js";
 import { resolveInWorkspace } from "./tools.js";
+import { logEvent, pruneLogs, readProblems } from "./log.js";
+import { spawn } from "node:child_process";
 
 const PUBLIC = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "public");
 const BODY_LIMIT = 1_000_000;
 const WAIT_TIMEOUT_MS = 10 * 60 * 1000;
 const SCHEDULER_TICK_MS = 30000;
 const EVENT_LIMIT = 5000;
-const AUTOMATION_MAX_MINUTES = 120; // wall-clock bound for one automation run unless it sets maxMinutes // events kept per run for a page that attaches late
+const AUTOMATION_MAX_MINUTES = 120;
+const WAKE_SETTLE_MS = 60000; // after the computer wakes, wait this long before starting automations
+const RETRY_AFTER_MS = 5 * 60000; // one retry for an automation that failed before doing anything // wall-clock bound for one automation run unless it sets maxMinutes // events kept per run for a page that attaches late
 const MIME = { ".html": "text/html", ".htm": "text/html", ".md": "text/plain; charset=utf-8", ".txt": "text/plain; charset=utf-8", ".json": "application/json", ".csv": "text/csv", ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp", ".gif": "image/gif", ".svg": "image/svg+xml", ".pdf": "application/pdf" };
 
 export async function startServer({ workspace, config, port = 4317, host = "127.0.0.1", mcp = true, channels = true, scheduler = true, chat, app: givenApp } = {}) {
@@ -30,6 +34,8 @@ export async function startServer({ workspace, config, port = 4317, host = "127.
   const fileKey = crypto.randomBytes(16).toString("hex");
   const app = givenApp || createApp({ workspace, config, chat });
   await app.start({ mcp, channels });
+  pruneLogs();
+  logEvent("info", "daemon_start", { workspace: app.workspace, pid: process.pid, model: app.config.model });
   const pending = new Map(); // `${sessionId}:${id}` -> resolve, for approvals and questions
   const runs = new Map(); // session id -> { ac, events, listeners, done, promise }
   const activeAutomations = new Set(); // automation ids with a run in progress
@@ -47,6 +53,12 @@ export async function startServer({ workspace, config, port = 4317, host = "127.
   function startRun(session, text, mode, { attended = true, approver } = {}) {
     const run = { ac: new AbortController(), events: [], listeners: new Set(), done: false };
     const push = (evt) => {
+      if (evt.type === "error") {
+        session.lastError = { at: new Date().toISOString(), message: evt.message };
+        logEvent("error", "run_error", { session: session.id, title: session.title, message: evt.message });
+      } else if (evt.type === "notice" && /retrying/.test(evt.message)) {
+        logEvent("warn", "model_retry", { session: session.id, title: session.title, message: evt.message });
+      } else if (evt.type === "done" && evt.reason === "completed") session.lastError = null;
       const last = run.events.at(-1);
       if (evt.type === "text" && last?.type === "text") last.delta += evt.delta; // replay needs no token-by-token history
       else {
@@ -104,20 +116,61 @@ export async function startServer({ workspace, config, port = 4317, host = "127.
       ...run.events.filter((e) => e.type === "tool_result" && !e.ok).map((e) => `${e.name}: ${e.output.split("\n")[0]}`),
       ...(timedOut ? [`stopped after ${minutes} minutes (the automation's time limit)`] : []),
     ];
+    logEvent("info", "automation_start", { automation: a.id, title: a.title, session: session.id });
+    holdAwake(+1);
     const finished = run.promise
-      .then((outcome) => recordRun(a.id, new Date(), timedOut ? "timeout" : outcome, problems()), () => recordRun(a.id, new Date(), "error", problems()))
-      .finally(() => { clearTimeout(limit); activeAutomations.delete(a.id); });
+      .then((outcome) => (timedOut ? "timeout" : outcome), () => "error")
+      .then((outcome) => {
+        const list = problems();
+        recordRun(a.id, new Date(), outcome, list);
+        const didNothing = !run.events.some((e) => e.type === "tool_result");
+        logEvent(outcome === "completed" && !list.length ? "info" : outcome === "completed" ? "warn" : "error", "automation_end", { automation: a.id, title: a.title, session: session.id, outcome, problems: list.length, sample: list.slice(0, 3).join(" | "), error: session.lastError?.message });
+        // A run that failed before doing anything (network down after a wake, provider hiccup) gets one retry.
+        if (outcome === "error" && didNothing && !a._retry && !closed) {
+          logEvent("warn", "automation_retry_scheduled", { automation: a.id, title: a.title, inMinutes: RETRY_AFTER_MS / 60000 });
+          retryTimers.add(setTimeout(() => { if (!closed && !activeAutomations.has(a.id)) runAutomation({ ...a, _retry: true }); }, RETRY_AFTER_MS));
+        }
+      })
+      .finally(() => { clearTimeout(limit); activeAutomations.delete(a.id); holdAwake(-1); });
     return { sessionId: session.id, finished };
   }
 
   // Automations run side by side, one run per automation at a time: a long daily run must not hold up
   // the hourly one. tick() resolves when the runs it started have finished (tests await it).
-  const tick = async () => {
+  // macOS wakes a sleeping Mac for a few seconds at a time ("DarkWake") and the timer fires then; a run
+  // started in that window dies when the Mac sleeps again (seen 2026-11-09 23:54 and 00:00). A gap between
+  // ticks means the computer was asleep: wait until it has been awake for WAKE_SETTLE_MS.
+  let lastTickAt = null;
+  let awakeSince = 0;
+  const tick = async ({ now = Date.now() } = {}) => {
+    if (lastTickAt !== null && now - lastTickAt > SCHEDULER_TICK_MS * 3) {
+      awakeSince = now;
+      logEvent("info", "wake_detected", { asleepSeconds: Math.round((now - lastTickAt) / 1000) });
+    }
+    lastTickAt = now;
     let due;
-    try { due = dueAutomations().filter((a) => !activeAutomations.has(a.id)); }
-    catch (err) { console.error("scheduler:", err.message); return; }
+    try { due = dueAutomations(new Date(now)).filter((a) => !activeAutomations.has(a.id)); }
+    catch (err) { logEvent("error", "scheduler_error", { message: err.message }); return; }
+    if (!due.length) return;
+    if (now - awakeSince < WAKE_SETTLE_MS) {
+      logEvent("info", "automations_wait_for_wake", { due: due.map((a) => a.title).join(", ") });
+      return;
+    }
     await Promise.allSettled(due.map((a) => runAutomation(a).finished));
   };
+
+  // While an automation runs, keep the Mac from idle-sleeping (caffeinate ends with us or when released).
+  let caffeinate = null;
+  let awakeHolds = 0;
+  const holdAwake = (d) => {
+    awakeHolds += d;
+    if (process.platform !== "darwin") return;
+    if (awakeHolds > 0 && !caffeinate) {
+      try { caffeinate = spawn("caffeinate", ["-i", "-w", String(process.pid)], { stdio: "ignore" }); caffeinate.on("error", () => { caffeinate = null; }); } catch { caffeinate = null; }
+    } else if (awakeHolds <= 0 && caffeinate) { caffeinate.kill(); caffeinate = null; }
+  };
+  const retryTimers = new Set();
+  let closed = false;
   const timer = scheduler ? setInterval(tick, SCHEDULER_TICK_MS) : null;
 
   const state = () => ({
@@ -225,6 +278,8 @@ export async function startServer({ workspace, config, port = 4317, host = "127.
 
       if (area === "channels" && req.method === "POST" && id === "restart") return json(res, 200, await app.channels.restart());
 
+      if (area === "problems" && req.method === "GET") return json(res, 200, { problems: readProblems({ limit: Math.min(200, Number(url.searchParams.get("limit")) || 50) }) });
+
       if (area === "memory" && req.method === "GET") {
         const scope = url.searchParams.get("scope") === "user" ? "user" : "project";
         const name = url.searchParams.get("name") || "MEMORY.md";
@@ -249,6 +304,10 @@ export async function startServer({ workspace, config, port = 4317, host = "127.
     app,
     tick,
     close: async () => {
+      closed = true;
+      for (const t of retryTimers) clearTimeout(t);
+      caffeinate?.kill();
+      logEvent("info", "daemon_stop", { pid: process.pid });
       if (timer) clearInterval(timer);
       for (const run of runs.values()) run.ac.abort();
       await Promise.allSettled([...runs.values()].map((r) => r.promise));

@@ -442,6 +442,55 @@
         "2026-11-09 start",
         "2026-11-09 done"
       ]
+    },
+    {
+      "id": "daemon-log",
+      "title": "Daemon log + Problems panel; errors saved on the session; automation retry after a failed start",
+      "deps": [
+        "merge"
+      ],
+      "gate": "commit",
+      "steps": [
+        "src/log.js JSONL per day, 14 days kept",
+        "model errors, automation results, restarts logged",
+        "GET /api/problems + sidebar",
+        "session.lastError; one bounded retry for automations that fail before any tool ran"
+      ],
+      "done_when": "tests; live app shows recent problems",
+      "status": "in_progress",
+      "log": [
+        "2026-11-10 start"
+      ]
+    },
+    {
+      "id": "live-smoke",
+      "title": "Live smoke suite on the owner's real model",
+      "deps": [
+        "daemon-log"
+      ],
+      "gate": "commit",
+      "steps": [
+        "scripts/live-smoke.mjs: 6-7 tasks with deterministic checks, temp workspace, bounded",
+        "report to logs"
+      ],
+      "done_when": "suite runs green on the real model (or each failure is understood)",
+      "status": "todo",
+      "log": []
+    },
+    {
+      "id": "session-audit",
+      "title": "Automatic session audit",
+      "deps": [
+        "daemon-log"
+      ],
+      "gate": "commit",
+      "steps": [
+        "src/audit.js used by the daemon daily and scripts/session-audit.mjs",
+        "findings in Problems"
+      ],
+      "done_when": "audit on the owner's sessions lists the known issues; tests",
+      "status": "todo",
+      "log": []
     }
   ]
 }

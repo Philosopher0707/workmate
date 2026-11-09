@@ -23,7 +23,9 @@ function explain(status, body) {
   if (status === 401) return `Authentication failed (401). Check the API key in Settings. ${snippet}`;
   if (status === 402) return `The provider refused for lack of credit (402); requests reserve max_tokens, so a lower max tokens setting or a top-up may help. ${snippet}`;
   if (status === 429) return `Rate limited (429) after ${RETRY_DELAYS_MS.length} retries. Free models are often rate limited; try again later or pick another model. ${snippet}`;
-  return `Model request failed with HTTP ${status}. ${snippet}`;
+  // An opaque provider refusal says nothing useful; point at the usual cause.
+  const hint = status === 400 && /Provider returned error/i.test(snippet) ? " The provider gave no reason. If a new task works but this one keeps failing, something in this task's history is the cause (details in Problems)." : "";
+  return `Model request failed with HTTP ${status}.${hint} ${snippet}`;
 }
 
 const sleep = (ms, signal) => new Promise((resolve, reject) => {

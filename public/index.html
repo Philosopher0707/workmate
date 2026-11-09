@@ -82,6 +82,7 @@ pre.mem { white-space: pre-wrap; background: var(--code); padding: 10px; border-
   <section><h2>Skills</h2><div id="skills"></div></section>
   <section><h2>Channels</h2><div id="channels" class="small"></div></section>
   <section><h2>Memory</h2><div id="memory"></div></section>
+  <section><h2>Problems</h2><div id="problems" class="small"></div></section>
 </aside>
 <main>
   <div id="banner"></div>
@@ -235,6 +236,10 @@ async function refresh() {
   $("#skills").innerHTML = st.skills.map((s) => `<div class="row-item" title="${esc(s.description)}"><span>${s.enabled ? "●" : "○"} ${esc(s.name)} <span class="small">${s.level}</span></span><button class="link" data-skill="${esc(s.name)}" data-on="${s.enabled ? 0 : 1}">${s.enabled ? "disable" : "enable"}</button></div>`).join("");
   const ch = st.settings.channels || {};
   $("#channels").innerHTML = ["telegram", "slack"].map((n) => `<div style="padding:0 8px">${n === "telegram" ? "Telegram" : "Slack"}: ${esc(ch[n]?.status || "off")}</div>`).join("");
+  getJson("/api/problems?limit=8").then(({ problems }) => {
+    const kinds = { run_error: "error", automation_end: "automation", model_retry: "retry", scheduler_error: "scheduler", automation_retry_scheduled: "retry later", audit: "audit" };
+    $("#problems").innerHTML = problems.map((p) => `<div class="item" title="${esc([p.title, p.message, p.error, p.sample, p.finding].filter(Boolean).join("\n"))}"><span class="${p.level === "error" ? "error" : ""}">${p.level === "error" ? "✗" : "⚠"}</span> ${new Date(p.at).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })} · ${esc(kinds[p.kind] || p.kind)}${p.title ? ` · ${esc(p.title.slice(0, 40))}` : ""}<div class="small">${esc(String(p.message || p.finding || p.sample || p.error || (p.outcome ? "outcome: " + p.outcome : "")).slice(0, 140))}</div></div>`).join("") || '<div style="padding:0 8px">none in the last 3 days</div>';
+  }).catch(() => {});
   $("#memory").innerHTML = st.memory.map((m) => `<div class="item small" data-mem-scope="${m.scope}" data-mem-name="${esc(m.file.split("/").pop())}">${m.scope} · ${m.kind === "long_term" ? "MEMORY.md" : esc(m.file.split("/").pop())}</div>`).join("") || '<div class="small" style="padding:0 8px">empty</div>';
 }
 
@@ -243,6 +248,8 @@ async function openSession(id) {
   const st = await getJson("/api/state");
   if (st.running.includes(id)) return attachRun(id); // a run still going (for example after a reload)
   renderSession(state.session); refresh();
+  const le = state.session.lastError;
+  if (le) add(`Last run ended with an error (${esc(new Date(le.at).toLocaleString())}): ${esc(le.message)}`, "msg error");
 }
 
 /** Re-join a run the daemon is still doing: replay what happened so far, then follow it live. */

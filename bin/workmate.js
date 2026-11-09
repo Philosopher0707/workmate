@@ -10,6 +10,7 @@ import { MODES } from "../src/agent.js";
 import { createApp } from "../src/app.js";
 import { createSession } from "../src/sessions.js";
 import { startServer } from "../src/server.js";
+import { logEvent } from "../src/log.js";
 
 function parseArgs(argv) {
   const out = { _: [] };
@@ -37,6 +38,9 @@ async function main() {
   const config = loadConfig(args.model ? { WORKMATE_MODEL: args.model } : {});
 
   if (cmd === "serve") {
+    // A crash leaves a line in the log before the desktop shell restarts the daemon.
+    process.on("unhandledRejection", (err) => logEvent("warn", "unhandled_rejection", { message: String(err?.stack || err).slice(0, 1500) }));
+    process.on("uncaughtException", (err) => { logEvent("error", "daemon_crash", { message: String(err?.stack || err).slice(0, 1500) }); process.exit(1); });
     const srv = await startServer({ workspace, config, port: Number(args.port ?? 4317), mcp: args.mcp !== false, channels: args.channels !== false });
     if (args.readyJson) {
       // Machine-readable handshake for the desktop shell, which owns this process.
