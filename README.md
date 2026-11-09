@@ -12,6 +12,7 @@ How WorkBuddy itself is built, as found with REA, and how WorkMate maps to it:
 | Area | What you get |
 |---|---|
 | Modes | **Agent** does the work, **Plan** proposes steps first (then *Run this plan*), **Ask** only talks and reads |
+| Tasks | search the task list; **⋯** on a task to rename (or double-click), pin to the top, export as Markdown, or delete (moved to `~/.workmate/trash/sessions` for 30 days, with Undo); runs of automations are hidden unless you show them; reloading or closing the window leaves a running task going |
 | Files & shell | read, list, grep, write (large files in parts with `append`), edit files in the workspace; run shell commands (2-minute limit); background jobs for dev servers and long builds (`bash` with `background`, then `job_output` with wait/until, `job_stop`) |
 | Research | `web_search` (Tavily, Brave, or keyless DuckDuckGo), `web_fetch`, parallel read-only **sub-agents** (`task`) |
 | Hands-on | **browser use** (its own Chrome window and profile), **computer use** on macOS (screen, mouse, keyboard; off by default) |
@@ -111,7 +112,7 @@ Computer use needs **Screen Recording** and **Accessibility** permission for the
 ## Test
 
 ```bash
-npm test                      # 100 tests: units, agent loop, daemon API, runs, logs, MCP, channels, real browser, regressions
+npm test                      # 104 tests: units, agent loop, daemon API, runs, logs, MCP, channels, real browser, regressions
 npm run package:mac           # build desktop/dist/WorkMate.app and verify the packaged artifact
 # WORKMATE_APP_OUT=<path> builds elsewhere; WORKMATE_ELECTRON_APP=<an existing WorkMate.app> reuses its Electron runtime
 ```

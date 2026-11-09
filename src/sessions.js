@@ -46,11 +46,85 @@ export function listSessions() {
     let summary = null;
     try {
       const s = JSON.parse(fs.readFileSync(file, "utf8"));
-      summary = { id: s.id, title: s.title, workspace: s.workspace, createdAt: s.createdAt };
+      summary = {
+        id: s.id, title: s.title, workspace: s.workspace, createdAt: s.createdAt,
+        updatedAt: new Date(st.mtimeMs).toISOString(), pinned: Boolean(s.pinned),
+        automation: String(s.title || "").startsWith("⏰"), messages: (s.messages || []).length,
+      };
     } catch { /* unreadable: listed as nothing, retried when it changes */ }
     summaries.set(file, { mtimeMs: st.mtimeMs, size: st.size, summary });
     if (summary) out.push(summary);
   }
   for (const k of summaries.keys()) if (!seen.has(k)) summaries.delete(k);
-  return out.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  // Pinned first, then the most recently active.
+  return out.sort((a, b) => (b.pinned - a.pinned) || b.updatedAt.localeCompare(a.updatedAt));
+}
+
+const trashDir = () => path.join(userDir(), "trash", "sessions");
+export const TRASH_DAYS = 30;
+
+/** Rename or pin a saved session. Returns the updated session, or null when there is none. */
+export function updateSessionMeta(id, { title, pinned } = {}) {
+  const s = getSession(id);
+  if (!s) return null;
+  applyMeta(s, { title, pinned });
+  saveSession(s);
+  return s;
+}
+
+/** Validate and apply title/pinned to a session object (also used on a running session's live object). */
+export function applyMeta(s, { title, pinned } = {}) {
+  if (title !== undefined) {
+    const t = String(title).replace(/\s+/g, " ").trim();
+    if (!t || t.length > 120) throw new Error("title must be 1-120 characters");
+    s.title = t;
+  }
+  if (pinned !== undefined) s.pinned = Boolean(pinned);
+  return s;
+}
+
+/** Move a session to the trash (kept TRASH_DAYS days, restorable). Returns false when there is none. */
+export function deleteSession(id) {
+  if (!ID_RE.test(id)) return false;
+  const f = path.join(dir(), `${id}.json`);
+  if (!fs.existsSync(f)) return false;
+  fs.mkdirSync(trashDir(), { recursive: true });
+  fs.renameSync(f, path.join(trashDir(), `${id}.json`));
+  return true;
+}
+
+/** Bring a deleted session back. Returns the session or null. */
+export function restoreSession(id) {
+  if (!ID_RE.test(id)) return null;
+  const t = path.join(trashDir(), `${id}.json`);
+  if (!fs.existsSync(t)) return null;
+  fs.mkdirSync(dir(), { recursive: true });
+  const f = path.join(dir(), `${id}.json`);
+  fs.renameSync(t, f);
+  fs.utimesSync(f, new Date(), new Date()); // listed by activity: a restored task shows where the user expects it
+  return getSession(id);
+}
+
+/** Delete trashed sessions older than TRASH_DAYS. */
+export function pruneTrash(now = Date.now()) {
+  try {
+    for (const f of fs.readdirSync(trashDir())) {
+      const p = path.join(trashDir(), f);
+      if (now - fs.statSync(p).mtimeMs > TRASH_DAYS * 86400000) fs.rmSync(p, { force: true });
+    }
+  } catch { /* no trash yet */ }
+}
+
+/** A session as Markdown: the user's messages, the answers, and one line per tool call. */
+export function sessionMarkdown(s) {
+  const out = [`# ${s.title}`, "", `Created ${s.createdAt} · workspace ${s.workspace}`, ""];
+  for (const m of s.messages || []) {
+    if (m.role === "user" && typeof m.content === "string") out.push("## You", "", m.content, "");
+    else if (m.role === "assistant") {
+      if (m.content) out.push("## WorkMate", "", m.content, "");
+      for (const c of m.tool_calls || []) out.push(`- tool \`${c.function.name}\` ${String(c.function.arguments || "").slice(0, 200).replace(/\n/g, " ")}`);
+      if (m.tool_calls?.length) out.push("");
+    }
+  }
+  return out.join("\n");
 }

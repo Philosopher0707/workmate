@@ -20,7 +20,9 @@ Dated history of how it got here: `knowledge/history-2026-11.md`. The audit that
 
 ## Checks
 
-- `npm test`: 100/100 (Node 26.7.0). Tests use local fakes only.
+- `npm test`: 104/104 (Node 26.7.0). Tests use local fakes only.
+- Task list (2026-11-10): search, rename, pin, export, delete with undo (trash 30 days), scheduled runs hidden by
+  default; API `PATCH/DELETE /api/sessions/:id`, `POST …/restore`, `GET …/export`. Checked in a real browser.
 - `node scripts/live-smoke.mjs`: 7 real tasks on the configured model; 7/7 on 2026-11-10.
 - `node scripts/session-audit.mjs`: audit of real sessions; the daemon also runs it daily.
 - Logs, audit reports and smoke reports: `~/.workmate/logs/`. The app's Problems panel shows warnings and errors.

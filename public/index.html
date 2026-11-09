@@ -24,6 +24,18 @@ aside h1 { font-size: 17px; margin: 0 4px; display: flex; justify-content: space
 aside h2 { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 0 4px 4px; display: flex; justify-content: space-between; }
 .item { padding: 6px 8px; border-radius: 6px; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .item:hover, .item.active { background: var(--code); }
+.sess { display: flex; align-items: center; gap: 4px; position: relative; }
+.sess .t { flex: 1; overflow: hidden; text-overflow: ellipsis; }
+.sess .dots { visibility: hidden; border: 0; background: none; padding: 0 4px; color: var(--muted); line-height: 1; }
+.sess:hover .dots, .sess.active .dots, .sess .dots:focus { visibility: visible; }
+.sess input { flex: 1; font: inherit; padding: 2px 4px; border: 1px solid var(--accent); border-radius: 4px; background: var(--bg); color: var(--ink); min-width: 0; }
+.menu { position: absolute; right: 4px; top: 100%; z-index: 5; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 6px 20px rgba(0,0,0,.15); padding: 4px; display: flex; flex-direction: column; min-width: 130px; }
+.menu button { border: 0; background: none; text-align: left; padding: 6px 10px; border-radius: 6px; }
+.menu button:hover { background: var(--code); }
+.menu button.danger { color: var(--bad); }
+#sessionSearch { width: 100%; box-sizing: border-box; font: inherit; font-size: 13px; padding: 5px 8px; margin-bottom: 6px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--ink); }
+#toast { position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); background: var(--ink); color: var(--bg); padding: 8px 14px; border-radius: 10px; font-size: 13px; display: none; gap: 12px; align-items: center; z-index: 20; }
+#toast button { background: none; border: 0; color: var(--accent); font-weight: 600; padding: 0; }
 .row-item { display: flex; justify-content: space-between; align-items: center; gap: 6px; padding: 3px 8px; font-size: 12.5px; }
 .row-item span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .small { font-size: 12px; color: var(--muted); }
@@ -76,7 +88,7 @@ pre.mem { white-space: pre-wrap; background: var(--code); padding: 10px; border-
 <aside>
   <h1>WorkMate <button class="link" id="openSettings" title="Settings">⚙︎ Settings</button></h1>
   <button class="primary" id="newTask">+ New task</button>
-  <section><h2>Tasks</h2><div id="sessions"></div></section>
+  <section><h2>Tasks <button class="link" id="toggleRuns" title="Show or hide runs of automations"></button></h2><input id="sessionSearch" type="search" placeholder="Search tasks" autocomplete="off"><div id="sessions"></div></section>
   <section><h2>Automations <button class="link" id="addAuto">add</button></h2><div id="autos"></div></section>
   <section><h2>Connectors</h2><div id="mcp"></div></section>
   <section><h2>Skills</h2><div id="skills"></div></section>
@@ -232,7 +244,7 @@ async function refresh() {
   if (!st.hasKey) { b.style.display = "block"; b.innerHTML = 'No API key yet. <button class="link" onclick="openSettings()">Open Settings</button> and paste your OpenRouter key.'; }
   else if (st.modelProblem) { b.style.display = "block"; b.innerHTML = `The model <b>${esc(st.modelProblem.model)}</b> is not available any more, so tasks will fail. <button class="link" onclick="openSettings()">Open Settings</button> and pick another.${st.modelProblem.suggestions?.length ? ` Free models with tool use: ${st.modelProblem.suggestions.map(esc).join(", ")}.` : ""}`; }
   else b.style.display = "none";
-  $("#sessions").innerHTML = st.sessions.slice(0, 50).map((s) => `<div class="item ${state.session?.id === s.id ? "active" : ""}" data-id="${s.id}" title="${esc(s.title)}">${st.running.includes(s.id) ? "◐ " : ""}${esc(s.title)}</div>`).join("") || '<div class="small" style="padding:0 8px">none yet</div>';
+  renderSessions();
   $("#autos").innerHTML = st.automations.map((a) => `<div class="item" title="${esc(a.prompt)}">${a.enabled ? "⏰" : "⏸"} ${esc(a.title)}<div class="small">${a.nextRunAt ? "next " + new Date(a.nextRunAt).toLocaleString() : "no next run"}${a.lastProblems ? ` · <span class="error" title="${esc((a.lastProblemSample || []).join("\n"))}">⚠ last run: ${a.lastProblems} step(s) failed or refused</span>` : ""} · <button class="link" data-run="${a.id}">run now</button> · <button class="link" data-perm="${a.id}">permissions${(a.allowedTools || []).length ? ` (${esc(a.allowedTools.join(", "))})` : ""}</button> · <button class="link" data-del="${a.id}">delete</button></div></div>`).join("") || '<div class="small" style="padding:0 8px">none</div>';
   $("#mcp").innerHTML = st.mcp.map((m) => `<div class="row-item" title="${esc(m.target)}${m.error ? "\n" + esc(m.error) : ""}"><span>${m.connected ? "●" : m.error ? '<span class="error">✗</span>' : "○"} ${esc(m.name)} <span class="small">${m.connected ? m.tools + " tools" : m.trusted ? (m.error ? "failed" : "off") : "not trusted"}</span></span>${m.trusted ? `<button class="link" data-untrust="${esc(m.name)}">untrust</button>` : `<button class="link" data-trust="${esc(m.name)}">Trust</button>`}</div>`).join("") || '<div class="small" style="padding:0 8px">none; ask WorkMate to add one</div>';
   $("#skills").innerHTML = st.skills.map((s) => `<div class="row-item" title="${esc(s.description)}"><span>${s.enabled ? "●" : "○"} ${esc(s.name)} <span class="small">${s.level}</span></span><button class="link" data-skill="${esc(s.name)}" data-on="${s.enabled ? 0 : 1}">${s.enabled ? "disable" : "enable"}</button></div>`).join("");
@@ -244,6 +256,67 @@ async function refresh() {
   }).catch(() => {});
   $("#memory").innerHTML = st.memory.map((m) => `<div class="item small" data-mem-scope="${m.scope}" data-mem-name="${esc(m.file.split("/").pop())}">${m.scope} · ${m.kind === "long_term" ? "MEMORY.md" : esc(m.file.split("/").pop())}</div>`).join("") || '<div class="small" style="padding:0 8px">empty</div>';
 }
+
+// ---- Task list: search, pin, rename, export, delete (with undo), scheduled runs shown or hidden ----
+const prefs = (() => { try { return JSON.parse(localStorage.getItem("wm-prefs") || "{}"); } catch { return {}; } })();
+const savePrefs = () => { try { localStorage.setItem("wm-prefs", JSON.stringify(prefs)); } catch { /* private window */ } };
+let renaming = null;
+function renderSessions() {
+  const st = state.st; if (!st) return;
+  const q = ($("#sessionSearch").value || "").trim().toLowerCase();
+  const runs = st.sessions.filter((s) => s.automation).length;
+  const visible = st.sessions.filter((s) => (!q || String(s.title).toLowerCase().includes(q)) && (prefs.showRuns || q || !s.automation || s.pinned || st.running.includes(s.id) || state.session?.id === s.id));
+  $("#toggleRuns").textContent = runs ? (prefs.showRuns ? `hide ${runs} scheduled runs` : `show ${runs} scheduled runs`) : "";
+  $("#sessions").innerHTML = visible.slice(0, 200).map((s) => `<div class="item sess ${state.session?.id === s.id ? "active" : ""}" data-id="${s.id}" title="${esc(s.title)}">${renaming === s.id
+    ? `<input data-rename="${s.id}" value="${esc(s.title)}" maxlength="120">`
+    : `<span class="t">${s.pinned ? "📌 " : ""}${st.running.includes(s.id) ? "◐ " : ""}${esc(s.title)}</span><button class="dots" data-menu="${s.id}" aria-label="Task actions">⋯</button>`}</div>`).join("")
+    || `<div class="small" style="padding:0 8px">${q ? "no matching tasks" : "none yet"}</div>`;
+  const inp = $("#sessions [data-rename]");
+  if (inp) { inp.focus(); inp.select(); }
+}
+const patchSession = (id, body) => getJson(`/api/sessions/${id}`, { method: "PATCH", body: JSON.stringify(body) });
+async function finishRename(id, value, save) {
+  renaming = null;
+  if (save && value.trim()) {
+    try { const s = await patchSession(id, { title: value }); if (state.session?.id === id) state.session.title = s.title; }
+    catch (err) { alert(err.message); }
+  }
+  refresh();
+}
+let undoTimer = null;
+function toast(text, undo) {
+  $("#toastText").textContent = text;
+  $("#toastUndo").style.display = undo ? "" : "none";
+  $("#toastUndo").onclick = async () => { $("#toast").style.display = "none"; clearTimeout(undoTimer); await undo(); refresh(); };
+  $("#toast").style.display = "flex";
+  clearTimeout(undoTimer);
+  undoTimer = setTimeout(() => { $("#toast").style.display = "none"; }, 8000);
+}
+function closeMenus() { document.querySelectorAll(".menu").forEach((m) => m.remove()); }
+async function sessionAction(id, act) {
+  closeMenus();
+  const s = state.st.sessions.find((x) => x.id === id);
+  if (act === "rename") { renaming = id; renderSessions(); }
+  if (act === "pin") { await patchSession(id, { pinned: !s.pinned }).catch((err) => alert(err.message)); refresh(); }
+  if (act === "export") {
+    const r = await api(`/api/sessions/${id}/export`).catch((err) => { alert(err.message); return null; });
+    if (!r) return;
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(await r.blob());
+    a.download = `${(s.title || "task").replace(/[^\w.-]+/g, "-").slice(0, 60) || "task"}.md`;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+  }
+  if (act === "delete") {
+    try { await api(`/api/sessions/${id}`, { method: "DELETE" }); } catch (err) { alert(err.message); return; }
+    if (state.session?.id === id) { state.session = null; emptyState(); renderTodos([]); }
+    toast(`Deleted "${String(s.title).slice(0, 40)}"`, async () => { await api(`/api/sessions/${id}/restore`, { method: "POST" }); });
+    refresh();
+  }
+}
+$("#sessionSearch").addEventListener("input", renderSessions);
+$("#toggleRuns").onclick = () => { prefs.showRuns = !prefs.showRuns; savePrefs(); renderSessions(); };
+document.addEventListener("click", (e) => { if (!e.target.closest(".menu") && !e.target.dataset.menu) closeMenus(); });
 
 async function openSession(id) {
   state.session = await getJson(`/api/sessions/${id}`);
@@ -400,7 +473,32 @@ $("#log").addEventListener("click", (e) => {
   const at = chip.indexOf(" X ");
   if (at >= 0) box.setSelectionRange(at + 1, at + 2);
 });
-$("#sessions").onclick = (e) => { const id = e.target.closest(".item")?.dataset.id; if (id && !state.busy) openSession(id); };
+$("#sessions").onclick = (e) => {
+  const menuFor = e.target.dataset.menu;
+  if (menuFor) {
+    e.stopPropagation();
+    const had = e.target.parentElement.querySelector(".menu");
+    closeMenus();
+    if (had) return;
+    const s = state.st.sessions.find((x) => x.id === menuFor);
+    const m = document.createElement("div");
+    m.className = "menu";
+    m.innerHTML = `<button data-act="rename">Rename</button><button data-act="pin">${s.pinned ? "Unpin" : "Pin to top"}</button><button data-act="export">Export as Markdown</button><button data-act="delete" class="danger">Delete</button>`;
+    m.onclick = (ev) => { ev.stopPropagation(); if (ev.target.dataset.act) sessionAction(menuFor, ev.target.dataset.act); };
+    e.target.parentElement.appendChild(m);
+    return;
+  }
+  if (e.target.closest(".menu") || e.target.dataset.rename) return;
+  const id = e.target.closest(".item")?.dataset.id;
+  if (id && !state.busy) openSession(id);
+};
+$("#sessions").ondblclick = (e) => { const id = e.target.closest(".sess")?.dataset.id; if (id && !e.target.dataset.rename) { renaming = id; renderSessions(); } };
+$("#sessions").addEventListener("keydown", (e) => {
+  const id = e.target.dataset.rename; if (!id) return;
+  if (e.key === "Enter") { e.preventDefault(); finishRename(id, e.target.value, true); }
+  if (e.key === "Escape") finishRename(id, "", false);
+});
+$("#sessions").addEventListener("focusout", (e) => { const id = e.target.dataset?.rename; if (id && renaming === id) finishRename(id, e.target.value, true); });
 $("#autos").onclick = async (e) => {
   if (e.target.dataset.run) { const { sessionId } = await getJson(`/api/automations/${e.target.dataset.run}/run`, { method: "POST" }); openSession(sessionId); }
   if (e.target.dataset.perm) {
@@ -439,7 +537,8 @@ if (desktop) {
 window.openSettings = openSettings;
 emptyState();
 refresh().then(() => { const id = state.st.running.find((r) => state.st.sessions.some((x) => x.id === r)); if (id && !state.busy) openSession(id); }).catch((err) => add(esc(err.message), "msg error"));
-setInterval(() => { if (!state.busy) refresh().catch(() => {}); }, 15000);
+setInterval(() => { if (!state.busy && !renaming) refresh().catch(() => {}); }, 15000); // never re-render under a rename in progress
 </script>
+<div id="toast" role="status"><span id="toastText"></span><button id="toastUndo">Undo</button></div>
 </body>
 </html>

@@ -8,7 +8,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { MODES } from "./agent.js";
 import { createApp } from "./app.js";
-import { createSession, getSession, listSessions } from "./sessions.js";
+import { createSession, getSession, listSessions, updateSessionMeta, applyMeta, deleteSession, restoreSession, pruneTrash, sessionMarkdown } from "./sessions.js";
 import { automationUpdate, dueAutomations, loadAutomations, recordRun } from "./automations.js";
 import { listAllSkills, setSkillEnabled } from "./skills.js";
 import { loadMemory, memoryDir } from "./memory.js";
@@ -37,6 +37,7 @@ export async function startServer({ workspace, config, port = 4317, host = "127.
   const app = givenApp || createApp({ workspace, config, chat });
   await app.start({ mcp, channels });
   pruneLogs();
+  pruneTrash();
   logEvent("info", "daemon_start", { workspace: app.workspace, pid: process.pid, model: app.config.model });
   const pending = new Map(); // `${sessionId}:${id}` -> resolve, for approvals and questions
   const runs = new Map(); // session id -> { ac, events, listeners, done, promise }
@@ -53,7 +54,7 @@ export async function startServer({ workspace, config, port = 4317, host = "127.
   // Runs belong to the daemon, not to an HTTP response: closing or reloading the page leaves the run going,
   // and any page can attach to it again (GET /api/sessions/:id/events) and replay what it missed.
   function startRun(session, text, mode, { attended = true, approver } = {}) {
-    const run = { ac: new AbortController(), events: [], listeners: new Set(), done: false };
+    const run = { ac: new AbortController(), events: [], listeners: new Set(), done: false, session };
     const push = (evt) => {
       if (evt.type === "error") {
         session.lastError = { at: new Date().toISOString(), message: evt.message };
@@ -248,9 +249,33 @@ export async function startServer({ workspace, config, port = 4317, host = "127.
 
       if (area === "sessions") {
         if (req.method === "POST" && !id) return json(res, 200, createSession(app.workspace));
+        if (req.method === "POST" && action === "restore") {
+          const r = restoreSession(id);
+          return r ? json(res, 200, r) : json(res, 404, { error: "nothing to restore" });
+        }
         const session = id && getSession(id);
         if (!session) return json(res, 404, { error: "no such session" });
         if (req.method === "GET" && !action) return json(res, 200, session);
+        // Rename and pin. A running session is saved by its run, so the run's live copy is changed too
+        // (otherwise the run's next save would undo the change).
+        if (req.method === "PATCH" && !action) {
+          if (app.busy.has(id) && !runs.has(id)) return json(res, 409, { error: "this task is running in a channel; try again when it finishes" });
+          const body = await readBody(req);
+          const meta = { title: body.title, pinned: body.pinned };
+          const live = runs.get(id)?.session;
+          if (live) applyMeta(live, meta);
+          return json(res, 200, updateSessionMeta(id, meta));
+        }
+        if (req.method === "DELETE" && !action) {
+          if (runs.has(id) || app.busy.has(id)) return json(res, 409, { error: "stop this task before deleting it" });
+          deleteSession(id);
+          return json(res, 200, { ok: true, restorable: true });
+        }
+        if (req.method === "GET" && action === "export") {
+          const name = (session.title || "task").replace(/[^\w.-]+/g, "-").slice(0, 60) || "task";
+          res.writeHead(200, { "content-type": "text/markdown; charset=utf-8", "content-disposition": `attachment; filename="${name}.md"` });
+          return res.end(sessionMarkdown(session));
+        }
         if (req.method === "POST" && action === "stop") { runs.get(id)?.ac.abort(); return json(res, 200, { ok: true }); }
         if (req.method === "GET" && action === "events") {
           const run = runs.get(id);
