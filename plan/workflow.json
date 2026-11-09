@@ -281,7 +281,8 @@
       "done_when": "owner's reported gaps are nodes in this graph",
       "status": "in_progress",
       "log": [
-        "2026-11-09: Claude audited the 19 real sessions first (owner: 'take the decision for the next step')"
+        "2026-11-09: Claude audited the 19 real sessions first (owner: 'take the decision for the next step')",
+        "2026-11-09 19:2x: owner said yes: daily maintenance granted bash, edit_file, write_file. Watchdog ran 11:35/12:35/13:30 on new code via the real timer (scheduler verified live)."
       ]
     },
     {
@@ -353,6 +354,81 @@
         "2026-11-09 start",
         "2026-11-09 done"
       ]
+    },
+    {
+      "id": "net-errors",
+      "title": "Clear network errors (AggregateError -> 'nothing listening at host:port')",
+      "deps": [
+        "merge"
+      ],
+      "gate": "commit",
+      "steps": [
+        "unwrap AggregateError/ECONNREFUSED in web_fetch"
+      ],
+      "done_when": "test with a closed port",
+      "status": "in_progress",
+      "log": [
+        "2026-11-09 start"
+      ]
+    },
+    {
+      "id": "big-writes",
+      "title": "Large files: write_file append mode; reply limit 16k by default",
+      "deps": [
+        "merge"
+      ],
+      "gate": "commit",
+      "steps": [
+        "append parameter",
+        "default maxTokens 16384; owner's setting raised"
+      ],
+      "done_when": "tests",
+      "status": "todo",
+      "log": []
+    },
+    {
+      "id": "scheduler",
+      "title": "Scheduler: automations run side by side (one per automation), each bounded in time",
+      "deps": [
+        "merge"
+      ],
+      "gate": "commit",
+      "steps": [
+        "no global tickBusy",
+        "per-run wall-clock limit (default 2 h)"
+      ],
+      "done_when": "tests: a long run does not block another; a run past its limit is stopped",
+      "status": "todo",
+      "log": []
+    },
+    {
+      "id": "bash-jobs",
+      "title": "Background commands: bash background=true, job_output, job_stop",
+      "deps": [
+        "merge"
+      ],
+      "gate": "commit",
+      "steps": [
+        "job registry with bounded output",
+        "ended with the daemon"
+      ],
+      "done_when": "tests: start, read, stop; listed in Agent mode only",
+      "status": "todo",
+      "log": []
+    },
+    {
+      "id": "sessions-fast",
+      "title": "Session list from a cache keyed by file mtime",
+      "deps": [
+        "merge"
+      ],
+      "gate": "commit",
+      "steps": [
+        "listSessions reads only changed files"
+      ],
+      "done_when": "test: unchanged files are not re-read",
+      "status": "todo",
+      "log": []
     }
   ]
 }

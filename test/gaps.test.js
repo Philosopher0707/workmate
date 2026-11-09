@@ -360,3 +360,16 @@ test("grep accepts a leading (?i) and ignore_case, as models write them", () => 
   assert.match(tool("grep").run({ pattern: "error", path: "log.txt", ignore_case: true }, ctx()), /log\.txt:3: ERROR/);
   assert.equal(tool("grep").run({ pattern: "error", path: "log.txt" }, ctx()), "no matches");
 });
+
+test("network failures read as reasons, not 'AggregateError:'", async () => {
+  const { describeError } = await import("../src/tools.js");
+  const agg = new AggregateError([Object.assign(new Error("connect ECONNREFUSED ::1:3000"), { code: "ECONNREFUSED" }), Object.assign(new Error("connect ECONNREFUSED 127.0.0.1:3000"), { code: "ECONNREFUSED" })], "");
+  assert.equal(describeError(agg), "connection refused (nothing is listening there)");
+  assert.equal(describeError(Object.assign(new TypeError("fetch failed"), { cause: { code: "ENOTFOUND" } })), "host name not found");
+  assert.equal(describeError(new RangeError("bad")), "RangeError: bad");
+  // A real closed port through web_fetch (allowed local origin, so only the connection fails).
+  const closed = await httpStub(() => {});
+  const port = closed.port;
+  await closed.close();
+  await assert.rejects(tool("web_fetch").run({ url: `http://localhost:${port}/api/health` }, ctx({ config: { localOrigins: `localhost:${port}` } })), new RegExp(`could not reach localhost:${port}: connection refused`));
+});

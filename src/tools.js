@@ -25,6 +25,23 @@ const SKIP_DIRS = new Set(["node_modules", ".git", "dist", "build", ".venv", "__
 
 export class ToolError extends Error {}
 
+const NET_CODES = {
+  ECONNREFUSED: "connection refused (nothing is listening there)", ENOTFOUND: "host name not found", EAI_AGAIN: "DNS lookup failed (temporary)",
+  ETIMEDOUT: "connection timed out", ECONNRESET: "connection reset by the other side", EHOSTUNREACH: "host unreachable", ENETUNREACH: "network unreachable",
+  CERT_HAS_EXPIRED: "the site's TLS certificate has expired", DEPTH_ZERO_SELF_SIGNED_CERT: "the site uses a self-signed TLS certificate",
+};
+
+/** A readable one-line reason for an error, including the parts of an AggregateError (dual-stack connects). */
+export function describeError(err) {
+  if (!err) return "unknown error";
+  const parts = err instanceof AggregateError || Array.isArray(err.errors) ? err.errors : [err];
+  const codes = [...new Set(parts.map((e) => e?.code || e?.cause?.code).filter(Boolean))];
+  if (codes.length) return codes.map((c) => NET_CODES[c] || c).join("; ");
+  const msg = err.message || parts.map((e) => e?.message).filter(Boolean).join("; ");
+  if (err.name === "AbortError" || err.name === "TimeoutError") return "timed out or stopped";
+  return msg ? `${err.name && err.name !== "Error" ? `${err.name}: ` : ""}${msg}` : String(err.name || "error");
+}
+
 // Shared by web_fetch and browser_navigate: a URL the task has not seen needs the user's approval.
 export const UNSEEN_URL = {
   needsApproval: (args, { session, config }) => !isKnownUrl(session, args.url, config),
@@ -252,7 +269,8 @@ export const BUILTIN_TOOLS = [
       let u = await assertPublicUrl(url, ctx.config);
       let res;
       for (let hop = 0; ; hop++) {
-        res = await guardedGet(u, { config: ctx.config, signal: sig });
+        try { res = await guardedGet(u, { config: ctx.config, signal: sig }); }
+        catch (err) { if (err instanceof ToolError) throw err; throw new ToolError(`could not reach ${u.host}: ${describeError(err)}`); }
         const loc = res.statusCode >= 300 && res.statusCode < 400 && res.headers.location;
         if (!loc) break;
         res.destroy();

@@ -2,7 +2,7 @@
 // answers without calling a tool, the turn budget runs out, or the run is aborted.
 import { streamChat } from "./llm.js";
 import { buildSystemPrompt } from "./prompt.js";
-import { BUILTIN_TOOLS, ToolError, toSchema } from "./tools.js";
+import { BUILTIN_TOOLS, ToolError, toSchema, describeError } from "./tools.js";
 import { saveSession } from "./sessions.js";
 import { schemaProblem } from "./schema.js";
 import { noteUrls } from "./provenance.js";
@@ -267,7 +267,7 @@ async function executeCall(call, { byName, offered, mode, workspace, session, em
     if (out && typeof out === "object" && !Array.isArray(out)) return result(emit, call, name, true, String(out.text ?? ""), out.images || []);
     return result(emit, call, name, true, String(out));
   } catch (err) {
-    const msg = err instanceof ToolError ? err.message : `${err.name}: ${err.message}`;
+    const msg = err instanceof ToolError ? err.message : describeError(err);
     return result(emit, call, name, false, `Error: ${msg}`);
   }
 }
