@@ -59,3 +59,11 @@
 7. Next: the owner tests and reports gaps (node owner-testing). To redeploy after a change: copy bin/src/public/
    skills into that folder and SIGTERM the daemon (`pgrep -f "dist/WorkMate.app/.*workmate.js serve"`).
    Rollback: copy `desktop/dist/backup-2026-11-09/workmate` back and SIGTERM the daemon.
+
+## 2026-11-09 16:00: audit of the owner's real sessions → fixes (main 680bfed, deployed live)
+
+- Local origins (`localhost:3000, localhost:3001` set for the owner; the watchdog's health check needed it).
+- Per-automation `allowedTools` (Automations → permissions); none granted yet: the daily maintenance run needs
+  bash/edit_file/write_file and the owner must grant them. Runs record `lastProblems`. grep `(?i)`.
+- Deploy with `scripts/deploy-local.sh` (refuses while a task runs). 84/84 tests.
+- Next: check the 16:00 watchdog run's outcome and lastProblems; owner decides the daily run's permissions.
