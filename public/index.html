@@ -29,7 +29,7 @@ aside h2 { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; co
 .sess .dots { visibility: hidden; border: 0; background: none; padding: 0 4px; color: var(--muted); line-height: 1; }
 .sess:hover .dots, .sess.active .dots, .sess .dots:focus { visibility: visible; }
 .sess input { flex: 1; font: inherit; padding: 2px 4px; border: 1px solid var(--accent); border-radius: 4px; background: var(--bg); color: var(--ink); min-width: 0; }
-.menu { position: absolute; right: 4px; top: 100%; z-index: 5; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 6px 20px rgba(0,0,0,.15); padding: 4px; display: flex; flex-direction: column; min-width: 130px; }
+.menu { position: fixed; z-index: 30; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 6px 20px rgba(0,0,0,.15); padding: 4px; display: flex; flex-direction: column; min-width: 130px; }
 .menu button { border: 0; background: none; text-align: left; padding: 6px 10px; border-radius: 6px; }
 .menu button:hover { background: var(--code); }
 .menu button.danger { color: var(--bad); }
@@ -302,6 +302,30 @@ function toast(text, undo) {
   undoTimer = setTimeout(() => { $("#toast").style.display = "none"; }, 8000);
 }
 function closeMenus() { document.querySelectorAll(".menu").forEach((m) => m.remove()); }
+// The menu lives on <body>, positioned at its ⋯ button: inside the task row (overflow: hidden) it was cut off
+// and could not be seen or clicked.
+function toggleMenu(id, anchor) {
+  const open = document.querySelector(`.menu[data-for="${id}"]`);
+  closeMenus();
+  if (open) return;
+  const s = state.st.sessions.find((x) => x.id === id);
+  if (!s) return;
+  const m = document.createElement("div");
+  m.className = "menu";
+  m.dataset.for = id;
+  m.setAttribute("role", "menu");
+  m.innerHTML = `<button data-act="rename" role="menuitem">Rename</button><button data-act="pin" role="menuitem">${s.pinned ? "Unpin" : "Pin to top"}</button><button data-act="export" role="menuitem">Export as Markdown</button><button data-act="delete" role="menuitem" class="danger">Delete</button>`;
+  m.addEventListener("click", (ev) => { ev.stopPropagation(); const act = ev.target.closest("[data-act]")?.dataset.act; if (act) sessionAction(id, act); });
+  document.body.appendChild(m);
+  const r = anchor.getBoundingClientRect();
+  const w = m.offsetWidth, h = m.offsetHeight;
+  m.style.left = `${Math.max(8, Math.min(r.right - w, window.innerWidth - w - 8))}px`;
+  m.style.top = `${r.bottom + 4 + h > window.innerHeight - 8 ? Math.max(8, r.top - h - 4) : r.bottom + 4}px`;
+  m.querySelector("button").focus();
+}
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeMenus(); });
+window.addEventListener("resize", closeMenus);
+document.querySelector("aside").addEventListener("scroll", closeMenus);
 async function sessionAction(id, act) {
   closeMenus();
   const s = state.st.sessions.find((x) => x.id === id);
@@ -484,19 +508,7 @@ $("#log").addEventListener("click", (e) => {
 });
 $("#sessions").onclick = (e) => {
   const menuFor = e.target.dataset.menu;
-  if (menuFor) {
-    e.stopPropagation();
-    const had = e.target.parentElement.querySelector(".menu");
-    closeMenus();
-    if (had) return;
-    const s = state.st.sessions.find((x) => x.id === menuFor);
-    const m = document.createElement("div");
-    m.className = "menu";
-    m.innerHTML = `<button data-act="rename">Rename</button><button data-act="pin">${s.pinned ? "Unpin" : "Pin to top"}</button><button data-act="export">Export as Markdown</button><button data-act="delete" class="danger">Delete</button>`;
-    m.onclick = (ev) => { ev.stopPropagation(); if (ev.target.dataset.act) sessionAction(menuFor, ev.target.dataset.act); };
-    e.target.parentElement.appendChild(m);
-    return;
-  }
+  if (menuFor) { e.stopPropagation(); toggleMenu(menuFor, e.target); return; }
   if (e.target.closest(".menu") || e.target.dataset.rename) return;
   const id = e.target.closest(".item")?.dataset.id;
   if (id && !state.busy) openSession(id);

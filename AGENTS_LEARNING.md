@@ -147,3 +147,12 @@ A tick gap of more than 3 intervals now means "was asleep": automations wait 60 
 The live smoke suite failed 4 of 7 in about a second each: OpenRouter had retired `stealth/crouton-alpha` (HTTP 404,
 "no provider serves this model anymore"). Unit tests with fakes could never see this. The daemon now checks the
 model against `GET /models` at start and daily and shows a banner with free tool-calling alternatives.
+
+## UI checks must click like a person: real input and hit-testing (2026-11-10)
+
+The task menu passed a browser check that called `button.click()` from script, yet the owner could not use it:
+the menu was rendered inside a row with `overflow: hidden`, so it was invisible and the pointer landed on the
+heading behind it. Script clicks work on hidden elements. Drive UI checks with CDP mouse events at coordinates and
+assert `document.elementFromPoint(centre) === element` before clicking. Same lesson from the double-click rename:
+a synthetic `dblclick` event skipped the real first click that re-rendered the list.
+`scripts/ui-check-task-menu.mjs` does it this way.
