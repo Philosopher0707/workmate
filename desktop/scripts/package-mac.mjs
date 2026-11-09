@@ -14,10 +14,12 @@ const DESKTOP = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 const ROOT = path.join(DESKTOP, "..");
 const DIST = path.join(DESKTOP, "dist");
 const APP = process.env.WORKMATE_APP_OUT ? path.resolve(process.env.WORKMATE_APP_OUT) : path.join(DIST, "WorkMate.app");
-const ELECTRON_APP = path.join(DESKTOP, "node_modules/electron/dist/Electron.app");
+// WORKMATE_ELECTRON_APP: build from another copy of the same Electron runtime (for example an existing
+// WorkMate.app) when node_modules/electron has no binary; our app folder is replaced either way.
+const ELECTRON_APP = process.env.WORKMATE_ELECTRON_APP ? path.resolve(process.env.WORKMATE_ELECTRON_APP) : path.join(DESKTOP, "node_modules/electron/dist/Electron.app");
 
 if (process.platform !== "darwin") { console.error("package-mac builds a macOS app; run it on macOS"); process.exit(2); }
-if (!fs.existsSync(ELECTRON_APP)) execFileSync(process.execPath, [path.join(DESKTOP, "node_modules/electron/cli.js"), "--version"], { stdio: "inherit" }); // fetches the binary
+if (!fs.existsSync(ELECTRON_APP) && !process.env.WORKMATE_ELECTRON_APP) execFileSync(process.execPath, [path.join(DESKTOP, "node_modules/electron/cli.js"), "--version"], { stdio: "inherit" }); // fetches the binary
 if (!fs.existsSync(ELECTRON_APP)) { console.error("Electron binary missing: run npm install in desktop/"); process.exit(1); }
 
 const plist = (file, key, value) => execFileSync("/usr/libexec/PlistBuddy", ["-c", `Set :${key} ${value}`, file]);
@@ -31,6 +33,7 @@ execFileSync("ditto", [ELECTRON_APP, APP]);
 const res = path.join(APP, "Contents/Resources");
 fs.rmSync(path.join(res, "default_app.asar"), { force: true });
 const appDir = path.join(res, "app");
+fs.rmSync(appDir, { recursive: true, force: true }); // a runtime copied from a built app carries the old one
 fs.mkdirSync(appDir, { recursive: true });
 for (const f of ["main.cjs", "preload.cjs", "icon.cjs", "browser-host.cjs"]) fs.copyFileSync(path.join(DESKTOP, f), path.join(appDir, f));
 const pkg = JSON.parse(fs.readFileSync(path.join(DESKTOP, "package.json"), "utf8"));
@@ -66,4 +69,5 @@ plistAdd(info, "NSAppleEventsUsageDescription", "string", "WorkMate controls app
 execFileSync("codesign", ["--force", "--deep", "--sign", "-", APP], { stdio: "inherit" });
 execFileSync("codesign", ["--verify", "--deep", "--strict", APP], { stdio: "inherit" });
 const size = execFileSync("du", ["-sh", APP]).toString().split("\t")[0];
-console.log(`built ${APP} (${size}), Electron ${fs.readFileSync(path.join(DESKTOP, "node_modules/electron/dist/version"), "utf8").trim()}`);
+const electronVersion = execFileSync("/usr/libexec/PlistBuddy", ["-c", "Print :CFBundleVersion", path.join(APP, "Contents/Frameworks/Electron Framework.framework/Resources/Info.plist")]).toString().trim();
+console.log(`built ${APP} (${size}), Electron ${electronVersion}`);

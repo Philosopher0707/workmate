@@ -85,3 +85,24 @@ The user's first real task (free `nvidia/nemotron-3-ultra-550b-a55b:free` via Op
 Live after the fix: one search task and a three-sub-agent task completed on the same free model.
 Lesson: missing data from an outside service needs its own classification (blocked / unreadable / empty);
 an empty list must only mean "the service said nothing matched".
+
+## Recon fixes, 2026-11-09: what the probes showed
+
+- `fs.existsSync` follows links, so "walk up to the nearest existing ancestor" skipped a dangling link and a write
+  followed it outside the workspace. Use `lstat`. grep walked the tree itself and read through links: every
+  reader must use `resolveInWorkspace`.
+- Node's `close` waits for every holder of the child's pipes: `sleep 3 & echo` blocked bash for 3 s and Stop could
+  not end `sleep 9 | cat`. Spawn `detached`, kill `-pid`, return on `exit` with a bounded drain.
+- A provider that sends headers then nothing hung `streamChat` forever. Idle timer per attempt, reset by every
+  chunk including `: OPENROUTER PROCESSING` comments (so slow-but-live streams survive).
+- Testing the old code with the new tests: the stall test hung the whole runner (open stub sockets), so the
+  "restore in finally" step of the probe did not run until the runner was killed. Restore before you wait, or
+  run the old-code check in a copy.
+
+## macOS kills a freshly copied ad-hoc Electron app (2026-11-09)
+
+`ELECTRON_RUN_AS_NODE=1 dist/next/WorkMate.app/Contents/MacOS/Electron -e 1` exits 137 with no output; the
+kernel log says AMFI "adhoc signed ... code signature validation failed". `codesign --verify --deep --strict`
+passes, entitlements are empty, and an unchanged `ditto` copy of the running (working) app is killed too, while
+a small ad-hoc signed C binary runs. So it is not our signing step. Unknown: whether the running copy would
+relaunch. Fallback that needs no Electron: `npm start` (daemon + browser UI).

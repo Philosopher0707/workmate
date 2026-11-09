@@ -1,4 +1,4 @@
-# Current state (2026-10-13, v0.2.0 + fixes from the first real run)
+# Current state (2026-11-09, branch fix/recon-gaps: recon fixes)
 
 ## Done
 
@@ -15,6 +15,19 @@
 - Live: DuckDuckGo search returned real results (after one retry); Swift helper compiled and refused input
   without Accessibility permission, as designed.
 
+## 2026-11-09: recon fixes (branch `fix/recon-gaps`, one commit per node; `main` is the baseline)
+
+- Git repository created (`main` = baseline `ff92af9`). Work graph: `plan/workflow.json`.
+- Fixed with regression tests (`test/gaps.test.js`, each checked to fail on the old code where practical):
+  P1/P2 boundary (dangling links, grep), P3 bash process group, P4 stream idle watchdog + max_tokens
+  truncation, P5 network guard + long-term-memory approval, tool-argument schema checks, context budget,
+  one running-session registry. `npm test`: 70/70.
+- New app built at `desktop/dist/next/WorkMate.app` (bundle == source; bundled daemon routes all 200/401
+  under system Node). **Blocked:** macOS AMFI kills the new bundle at launch (exit 137, "adhoc signed ...
+  code signature validation failed"), and even an unchanged `ditto` copy of the running app. Small ad-hoc
+  binaries run. Needs the owner: open it from Finder, approve in Privacy & Security if asked. Do not quit
+  the running old app until the new one is confirmed: it may not relaunch either (unknown).
+
 ## Not verified
 
 - Larger research tasks on the free model (rate limits); OpenRouter web search (paid, not run).
@@ -30,4 +43,7 @@
 1. ~~Swap in `desktop/dist/next/WorkMate.app`~~: `dist/next/` is empty (checked 2026-11-09) and the running
    app is the 2026-10-12 build without the 2026-10-13 fixes; rebuild with `npm run package:mac` instead.
 2. Grant permissions and try computer use on a harmless task.
-3. Not a git repository yet.
+3. ~~Not a git repository yet.~~ Done 2026-11-09.
+4. Open from the recon (not fixed): a run dies with its HTTP stream (reload kills a task); Telegram allow-list is
+   per chat, not per user (owner decision); MCP stdio crash is not restarted; exfiltration through public URLs
+   from ungated web_fetch remains (only local targets are blocked); API token accepted in the query string.

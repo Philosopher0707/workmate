@@ -68,6 +68,8 @@ All of these can be set in the app's Settings dialog (saved to `~/.workmate/.env
 | `WORKMATE_COMPUTER_USE` | off (`1` turns it on) |
 | `WORKMATE_CHROME` | path to a Chrome/Chromium executable (found automatically otherwise) |
 | `WORKMATE_HOME` | `~/.workmate` |
+| `WORKMATE_CONTEXT_CHARS` | `400000` (history sent per request; older tool output is elided beyond it) |
+| `WORKMATE_ALLOW_PRIVATE_NETWORK` | off (`1` lets `web_fetch`/`browser_navigate` open local and private addresses) |
 
 Channels live in `~/.workmate/channels.json` (mode 600), edited from Settings:
 
@@ -94,8 +96,9 @@ Computer use needs **Screen Recording** and **Accessibility** permission for the
 ## Test
 
 ```bash
-npm test                      # 46 tests: units, agent loop, daemon API, MCP, channels, real browser
+npm test                      # 70 tests: units, agent loop, daemon API, MCP, channels, real browser, recon regressions
 npm run package:mac           # build desktop/dist/WorkMate.app and verify the packaged artifact
+# WORKMATE_APP_OUT=<path> builds elsewhere; WORKMATE_ELECTRON_APP=<an existing WorkMate.app> reuses its Electron runtime
 ```
 
 Tests drive the real code against local fakes (model API, Telegram, Slack Socket Mode, MCP over stdio and HTTP)
@@ -116,6 +119,8 @@ src/mcp.js             MCP stdio and HTTP clients, trust manager, mcp_config
 src/skills.js          skill discovery, enable/disable, audit, install
 src/memory.js          MEMORY.md + daily logs
 src/automations.js     schedule store and next-run calculation
+src/netguard.js        which URLs may be opened without approval
+src/schema.js          tool-argument checks against each tool's JSON schema
 src/prompt.js          system prompt
 src/server.js          the daemon: HTTP API, SSE, approvals, questions, scheduler
 public/index.html      the UI
@@ -130,6 +135,11 @@ desktop/               Electron shell (main.cjs, preload.cjs), packaging and ver
 - File tools resolve real paths and refuse anything outside the workspace, including through symlinks.
   Files opened from the UI are served with `Content-Security-Policy: sandbox`.
 - `bash` and computer use act with your user's permissions after you approve them. They are not sandboxes.
+  `bash` runs each command in its own process group: Stop and the 2-minute timeout end everything it started.
+- `web_fetch` and `browser_navigate` run without approval, so they refuse this computer and the local network
+  (loopback, private, link-local, cloud metadata), checked after DNS and on every redirect (`src/netguard.js`).
+- Tool arguments are checked against each tool's schema before the approval prompt.
+- Long-term memory (`MEMORY.md`, injected into every prompt) changes only with approval; the daily log is free.
 - Browser use runs in its own profile (`~/.workmate/browser-profile`), never your everyday browser.
 - MCP servers get only `PATH`, `HOME` and the `env` you configure. A changed server definition must be trusted again.
 - Skills are audited before install (static patterns: remote code piped to a shell, credential reads, secret

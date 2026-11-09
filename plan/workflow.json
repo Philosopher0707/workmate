@@ -148,8 +148,10 @@
         "one running registry for UI and channels"
       ],
       "done_when": "tests",
-      "status": "todo",
-      "log": []
+      "status": "done",
+      "log": [
+        "2026-11-09 done"
+      ]
     },
     {
       "id": "rebuild",
@@ -168,8 +170,10 @@
         "README/CONTEXT/AGENTS_LEARNING updated"
       ],
       "done_when": "verify-packaged.mjs passes on the new app",
-      "status": "todo",
-      "log": []
+      "status": "blocked",
+      "log": [
+        "2026-11-09 block: macOS AMFI kills the new ad-hoc bundle (exit 137); owner must open it from Finder / approve"
+      ]
     }
   ]
 }
