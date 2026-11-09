@@ -10,6 +10,8 @@ import { userDir, readJsonFile, writeJsonFile } from "./config.js";
 const REQUEST_TIMEOUT_MS = 60000;
 const PROTOCOL_VERSION = "2025-06-18";
 const NAME_RE = /^[A-Za-z0-9_-]{1,40}$/;
+const RESTART_DELAYS_MS = [1000, 5000, 30000]; // a crashed stdio server is restarted at most this many times...
+const RESTART_WINDOW_MS = 10 * 60 * 1000; // ...within this window; after that it stays off until trusted again
 const configFile = () => path.join(userDir(), "mcp.json");
 const trustFile = () => path.join(userDir(), "mcp-trust.json");
 
@@ -67,7 +69,10 @@ export class McpClient extends BaseClient {
       }
     });
     const failAll = (err) => { for (const p of this.pending.values()) { clearTimeout(p.timer); p.reject(err); } this.pending.clear(); };
-    this.proc.on("exit", (code) => failAll(new Error(`${name} exited (${code}). ${this.stderr.slice(-500)}`)));
+    this.proc.on("exit", (code) => {
+      failAll(new Error(`${name} exited (${code}). ${this.stderr.slice(-500)}`));
+      if (!this.closed) this.onExit?.(code, this.stderr.slice(-300));
+    });
     this.proc.on("error", failAll);
   }
 
@@ -81,7 +86,7 @@ export class McpClient extends BaseClient {
   }
 
   notify(method, params) { this.proc.stdin.write(JSON.stringify({ jsonrpc: "2.0", method, params }) + "\n"); }
-  close() { try { this.proc.kill(); } catch { /* already gone */ } }
+  close() { this.closed = true; try { this.proc.kill(); } catch { /* already gone */ } }
 }
 
 /** Streamable HTTP transport: POST JSON-RPC; the reply is JSON or an SSE stream. */
@@ -145,7 +150,13 @@ export function createClient(name, spec) {
 
 /** Owns the connector lifecycle: config, trust and running clients. */
 export class McpManager {
-  constructor() { this.clients = new Map(); this.errors = new Map(); }
+  constructor({ restartDelaysMs = RESTART_DELAYS_MS } = {}) {
+    this.clients = new Map();
+    this.errors = new Map();
+    this.restarts = new Map(); // name -> times of recent automatic restarts
+    this.timers = new Map();
+    this.restartDelaysMs = restartDelaysMs;
+  }
 
   trusted() { return readJsonFile(trustFile(), {}); }
 
@@ -179,6 +190,7 @@ export class McpManager {
     let c;
     try {
       c = createClient(name, spec);
+      c.onExit = (code, stderr) => this.lost(name, c, code, stderr);
       await c.start();
       this.clients.set(name, c);
       this.errors.delete(name);
@@ -188,10 +200,34 @@ export class McpManager {
     }
   }
 
+  /** A running stdio server died: drop it (its tools disappear) and restart it, a bounded number of times. */
+  lost(name, client, code, stderr = "") {
+    if (this.clients.get(name) !== client) return;
+    this.clients.delete(name);
+    const now = Date.now();
+    const recent = (this.restarts.get(name) || []).filter((t) => now - t < RESTART_WINDOW_MS);
+    if (recent.length >= this.restartDelaysMs.length) {
+      this.errors.set(name, `exited (${code}) ${recent.length + 1} times in ${RESTART_WINDOW_MS / 60000} minutes; stopped. Click Trust to start it again. ${stderr}`.trim());
+      return;
+    }
+    const delay = this.restartDelaysMs[recent.length];
+    this.restarts.set(name, [...recent, now]);
+    this.errors.set(name, `exited (${code}); restarting in ${Math.round(delay / 1000)} s`);
+    this.timers.set(name, setTimeout(() => {
+      this.timers.delete(name);
+      const spec = loadMcpConfig()[name];
+      // Only the same, still-trusted, enabled definition comes back.
+      if (!spec || spec.disabled || this.trusted()[name] !== fingerprint(spec) || this.clients.has(name)) return;
+      this.startOne(name, spec);
+    }, delay));
+  }
+
   async trust(name) {
     const spec = loadMcpConfig()[name];
     if (!spec) throw new Error(`no MCP server named ${name}`);
     writeJsonFile(trustFile(), { ...this.trusted(), [name]: fingerprint(spec) });
+    this.restarts.delete(name);
+    clearTimeout(this.timers.get(name));
     this.clients.get(name)?.close();
     this.clients.delete(name);
     if (!spec.disabled) await this.startOne(name, spec);
@@ -202,12 +238,18 @@ export class McpManager {
     const t = this.trusted();
     delete t[name];
     writeJsonFile(trustFile(), t);
+    clearTimeout(this.timers.get(name));
     this.clients.get(name)?.close();
     this.clients.delete(name);
   }
 
   connected() { return [...this.clients.values()]; }
-  closeAll() { for (const c of this.clients.values()) c.close(); this.clients.clear(); }
+  closeAll() {
+    for (const t of this.timers.values()) clearTimeout(t);
+    this.timers.clear();
+    for (const c of this.clients.values()) c.close();
+    this.clients.clear();
+  }
 }
 
 /** Add, remove or list servers in mcp.json. Adding never starts a server: the user must trust it. */

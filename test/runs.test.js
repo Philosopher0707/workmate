@@ -111,3 +111,27 @@ test("the API token is refused in a URL; file links use a key that only reads fi
     assert.equal((await call("/api/state")).status, 200);
   });
 });
+
+test("a crashed MCP server drops its tools, restarts a bounded number of times, then stays off", async () => {
+  const { McpManager } = await import("../src/mcp.js");
+  const fixture = path.join(path.dirname(new URL(import.meta.url).pathname), "fixtures", "mcp-echo.js");
+  const cfg = path.join(dirs.home, "mcp.json");
+  fs.writeFileSync(cfg, JSON.stringify({ mcpServers: { flaky: { command: process.execPath, args: [fixture, "--crashable"] } } }));
+  const m = new McpManager({ restartDelaysMs: [50, 50] });
+  try {
+    await m.trust("flaky");
+    for (let round = 1; round <= 3; round++) {
+      const c = m.clients.get("flaky");
+      assert.ok(c, `connected before crash ${round}`);
+      assert.equal(await c.call("echo", { text: "hi" }), "echo: hi");
+      await assert.rejects(c.call("crash", {}), /exited \(3\)/);
+      assert.equal(m.connected().length, 0, "its tools are gone at once");
+      if (round < 3) await waitUntil(() => m.clients.has("flaky"), 5000);
+    }
+    await new Promise((r) => setTimeout(r, 300));
+    assert.equal(m.clients.has("flaky"), false, "no restart after the budget is spent");
+    assert.match(m.status()[0].error, /stopped\. Click Trust/);
+    await m.trust("flaky"); // the user's Trust resets the budget
+    assert.ok(m.clients.has("flaky"));
+  } finally { m.closeAll(); fs.rmSync(cfg, { force: true }); fs.rmSync(path.join(dirs.home, "mcp-trust.json"), { force: true }); }
+});
