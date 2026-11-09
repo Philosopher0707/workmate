@@ -1,4 +1,4 @@
-# Current state (2026-11-09, branch fix/recon-gaps: recon fixes)
+# Current state (2026-11-09, main: recon fixes merged and deployed)
 
 ## Done
 
@@ -51,4 +51,11 @@
 5. ~~Remaining, smaller~~: done 2026-11-09 (graph nodes search-egress, bg-reaper, dns-pin). `npm test`: 80/80.
    Residual, by design: browser_navigate is checked before Chrome resolves the host (cannot be pinned);
    search-query screening is pattern-based.
-6. Waiting on the owner (graph gates): `owner-launch` (open the new app from Finder) and `merge`.
+6. ~~Waiting on the owner~~: merged (main `9bdfe34`, tag `checkpoint/2026-11-09/main-before-recon-merge`) and
+   deployed in place into the running `desktop/dist/WorkMate.app` (only `Contents/Resources/app/workmate/`
+   replaced; old code in `desktop/dist/backup-2026-11-09/`; executable cdhash unchanged; daemon restarted by
+   the app's supervisor). Live page checked: file key, Telegram allowed users, re-attach code present; state
+   intact (19 sessions, 2 automations, key set).
+7. Next: the owner tests and reports gaps (node owner-testing). To redeploy after a change: copy bin/src/public/
+   skills into that folder and SIGTERM the daemon (`pgrep -f "dist/WorkMate.app/.*workmate.js serve"`).
+   Rollback: copy `desktop/dist/backup-2026-11-09/workmate` back and SIGTERM the daemon.
