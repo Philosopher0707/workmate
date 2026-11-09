@@ -23,6 +23,10 @@ const MIME = { ".html": "text/html", ".htm": "text/html", ".md": "text/plain; ch
 
 export async function startServer({ workspace, config, port = 4317, host = "127.0.0.1", mcp = true, channels = true, scheduler = true, chat, app: givenApp } = {}) {
   const token = crypto.randomBytes(16).toString("hex");
+  // File links (<a>, <img>) cannot send a header, so they carry a separate key that can only read
+  // workspace files. The API token itself is accepted only in the x-workmate-token header, so it never
+  // ends up in a URL, the history or a log.
+  const fileKey = crypto.randomBytes(16).toString("hex");
   const app = givenApp || createApp({ workspace, config, chat });
   await app.start({ mcp, channels });
   const pending = new Map(); // `${sessionId}:${id}` -> resolve, for approvals and questions
@@ -117,15 +121,15 @@ export async function startServer({ workspace, config, port = 4317, host = "127.
       // Host check blocks DNS rebinding; the token blocks cross-site requests.
       if (!/^(127\.0\.0\.1|localhost)(:\d+)?$/.test(req.headers.host || "")) return json(res, 403, { error: "bad host" });
       if (req.method === "GET" && url.pathname === "/") {
-        const html = fs.readFileSync(path.join(PUBLIC, "index.html"), "utf8").replace("__WORKMATE_TOKEN__", token);
+        const html = fs.readFileSync(path.join(PUBLIC, "index.html"), "utf8").replace("__WORKMATE_TOKEN__", token).replace("__WORKMATE_FILE_KEY__", fileKey);
         res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" });
         return res.end(html);
       }
       if (!url.pathname.startsWith("/api/")) return json(res, 404, { error: "not found" });
-      if (req.headers["x-workmate-token"] !== token && url.searchParams.get("token") !== token) return json(res, 401, { error: "bad token" });
-
       const parts = url.pathname.split("/").filter(Boolean); // ["api", ...]
       const [, area, id, action] = parts;
+      const fileRead = req.method === "GET" && area === "file" && url.searchParams.get("key") === fileKey;
+      if (req.headers["x-workmate-token"] !== token && !fileRead) return json(res, 401, { error: "bad token" });
 
       if (req.method === "GET" && area === "state") return json(res, 200, state());
 

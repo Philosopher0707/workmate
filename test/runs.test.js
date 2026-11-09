@@ -94,3 +94,20 @@ test("'run now' on an automation answers at once and the run can be followed", a
     assert.ok(evs.at(-1).type === "done");
   });
 });
+
+test("the API token is refused in a URL; file links use a key that only reads files", async () => {
+  await withServer([{ content: "x" }], async ({ srv, call }) => {
+    fs.writeFileSync(path.join(dirs.workspace, "shown.txt"), "visible");
+    const html = await (await fetch(srv.url)).text();
+    const key = html.match(/const FILE_KEY = "([0-9a-f]{32})"/)[1];
+    assert.notEqual(key, srv.token);
+    assert.equal((await fetch(new URL(`/api/state?token=${srv.token}`, srv.url))).status, 401);
+    assert.equal((await fetch(new URL(`/api/file?path=shown.txt&token=${srv.token}`, srv.url))).status, 401);
+    const f = await fetch(new URL(`/api/file?path=shown.txt&key=${key}`, srv.url));
+    assert.equal(f.status, 200);
+    assert.equal(await f.text(), "visible");
+    assert.equal((await fetch(new URL(`/api/state?key=${key}`, srv.url))).status, 401, "the file key opens nothing else");
+    assert.equal((await fetch(new URL(`/api/sessions?key=${key}`, srv.url), { method: "POST" })).status, 401);
+    assert.equal((await call("/api/state")).status, 200);
+  });
+});

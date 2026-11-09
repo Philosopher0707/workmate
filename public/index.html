@@ -158,6 +158,7 @@ pre.mem { white-space: pre-wrap; background: var(--code); padding: 10px; border-
 
 <script>
 const TOKEN = "__WORKMATE_TOKEN__";
+const FILE_KEY = "__WORKMATE_FILE_KEY__"; // read-only key for file links; the API token never goes in a URL
 const desktop = window.workmateDesktop || null;
 const $ = (s) => document.querySelector(s);
 const api = async (p, opts = {}) => {
@@ -186,7 +187,7 @@ function md(src) {
       .replace(/\n/g, "<br>");
   }).join("");
 }
-const fileUrl = (p) => `/api/file?path=${encodeURIComponent(p)}&token=${TOKEN}`;
+const fileUrl = (p) => `/api/file?path=${encodeURIComponent(p)}&key=${FILE_KEY}`;
 const fileLink = (p) => /\.(png|jpe?g|webp|gif)$/i.test(p) ? `<a href="${fileUrl(p)}" target="_blank" rel="noopener">🖼 ${esc(p)}<img src="${fileUrl(p)}" alt=""></a>` : `<a href="${fileUrl(p)}" target="_blank" rel="noopener">📄 ${esc(p)}</a>`;
 
 function add(html, cls = "") { const d = document.createElement("div"); d.className = cls; d.innerHTML = html; $("#log").appendChild(d); $("#log").scrollTop = 1e9; return d; }
