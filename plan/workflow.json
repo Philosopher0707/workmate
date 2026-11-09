@@ -1,0 +1,165 @@
+{
+ "about": "The work plan for workmate as a dependency graph. Each session: check the checkout is at the head of the work (git branch --show-current; git worktree list), run `python3 scripts/workflow.py next`, take the first ready node, do its steps, run its done_when and the common checks, then mark it done. Stop only at a node whose gate is not approved, and ask the owner once. Owner decisions are recorded under gates.",
+ "goal": "2026-11-09, owner: 'now continue the required work end to end' after the recon (knowledge/recon-2026-11-09.md): close the confirmed gaps with tests, and get the user running a verified, current WorkMate.app.",
+ "common_checks": [
+  "npm test passes (node --test via package.json glob); record count",
+  "new behaviour has a test that fails without it",
+  "CONTEXT.md and AGENTS_LEARNING.md updated; plan/WORKFLOW.md regenerated (workflow.py graph)",
+  "never print keys or .env contents"
+ ],
+ "gates": {
+  "plan": {
+   "approved": true,
+   "note": "Writing or revising this plan needs no approval; the owner reviews it."
+  },
+  "commit": {
+   "approved": true,
+   "note": "2026-11-09: owner asked for the work end to end; Claude commits on branch fix/recon-gaps after each node (owner-level decision, reported)."
+  },
+  "merge": {
+   "approved": false,
+   "note": "Owner decides: merging into the default branch."
+  },
+  "paid-model": {
+   "approved": false,
+   "note": "Owner decides: anything that spends money (paid APIs, cloud runs)."
+  },
+  "download": {
+   "approved": false,
+   "note": "Owner decides: large downloads or installs."
+  },
+  "delete": {
+   "approved": false,
+   "note": "Owner decides: deleting data, branches or files that may hold work."
+  }
+ },
+ "nodes": [
+  {
+   "id": "first-plan",
+   "title": "Write the first plan: goal, gates and the first nodes",
+   "deps": [],
+   "gate": "plan",
+   "steps": [
+    "read the repo (README, build and test commands, open issues/PRs) and CONTEXT.md",
+    "write the owner's goal into `goal`; ask the owner only what the repo cannot answer",
+    "add the first 3-7 nodes: each with deps, a gate, small steps and a checkable done_when",
+    "record the test/build commands in common_checks; regenerate plan/WORKFLOW.md"
+   ],
+   "done_when": "workflow.py next lists at least one real node, and the owner has seen the plan",
+   "status": "done",
+   "log": [
+    "2026-11-09: goal and nodes from the recon"
+   ]
+  },
+  {
+   "id": "boundary",
+   "title": "Workspace boundary: dangling symlinks and grep (P1, P2)",
+   "deps": [
+    "first-plan"
+   ],
+   "gate": "commit",
+   "steps": [
+    "resolveInWorkspace refuses a dangling link",
+    "grep reads only files that resolve inside"
+   ],
+   "done_when": "tests for both fail on the old code and pass",
+   "status": "todo",
+   "log": []
+  },
+  {
+   "id": "bash-group",
+   "title": "bash tool: process group kill, return on exit (P3)",
+   "deps": [
+    "first-plan"
+   ],
+   "gate": "commit",
+   "steps": [
+    "detached group, kill -pid, SIGKILL escalation",
+    "resolve on exit with bounded drain"
+   ],
+   "done_when": "background job and pipeline-abort tests return in < 2 s",
+   "status": "todo",
+   "log": []
+  },
+  {
+   "id": "stream-idle",
+   "title": "LLM stream idle timeout and finish_reason length (P4)",
+   "deps": [
+    "first-plan"
+   ],
+   "gate": "commit",
+   "steps": [
+    "idle timer around readStream and headers",
+    "truncated tool call reported clearly"
+   ],
+   "done_when": "stalled-stub test errors within the configured limit",
+   "status": "todo",
+   "log": []
+  },
+  {
+   "id": "egress",
+   "title": "Network guard and memory gate (P5)",
+   "deps": [
+    "first-plan"
+   ],
+   "gate": "commit",
+   "steps": [
+    "refuse loopback/private/link-local targets for web_fetch (each redirect) and browser_navigate",
+    "long-term memory writes need approval; daily log stays free"
+   ],
+   "done_when": "tests show refusals and allowed public URLs",
+   "status": "todo",
+   "log": []
+  },
+  {
+   "id": "args",
+   "title": "Validate tool arguments against their schema",
+   "deps": [
+    "first-plan"
+   ],
+   "gate": "commit",
+   "steps": [
+    "small validator in executeCall",
+    "automation_update cannot set workspace from the model"
+   ],
+   "done_when": "invalid args return an error to the model; tests",
+   "status": "todo",
+   "log": []
+  },
+  {
+   "id": "context",
+   "title": "Bound the context sent to the model and the shared run lock",
+   "deps": [
+    "first-plan"
+   ],
+   "gate": "commit",
+   "steps": [
+    "old tool outputs elided over a character budget, pairs kept",
+    "one running registry for UI and channels"
+   ],
+   "done_when": "tests",
+   "status": "todo",
+   "log": []
+  },
+  {
+   "id": "rebuild",
+   "title": "Rebuild and verify WorkMate.app; docs",
+   "deps": [
+    "boundary",
+    "bash-group",
+    "stream-idle",
+    "egress",
+    "args",
+    "context"
+   ],
+   "gate": "commit",
+   "steps": [
+    "npm run package:mac (build to a side path while the old app runs)",
+    "README/CONTEXT/AGENTS_LEARNING updated"
+   ],
+   "done_when": "verify-packaged.mjs passes on the new app",
+   "status": "todo",
+   "log": []
+  }
+ ]
+}
