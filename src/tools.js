@@ -188,10 +188,13 @@ export const BUILTIN_TOOLS = [
   {
     name: "grep", access: "read",
     description: "Search workspace files for a regular expression. Returns file:line: text.",
-    parameters: obj({ pattern: str("JavaScript regular expression"), path: str("Directory or file; default '.'") }, ["pattern"]),
-    run: ({ pattern, path: p = "." }, ctx) => {
+    parameters: obj({ pattern: str("JavaScript regular expression"), path: str("Directory or file; default '.'"), ignore_case: { type: "boolean", description: "Match regardless of case" } }, ["pattern"]),
+    run: ({ pattern, path: p = ".", ignore_case = false }, ctx) => {
       let re;
-      try { re = new RegExp(pattern); } catch (e) { throw new ToolError(`invalid pattern: ${e.message}`); }
+      // Models often write PCRE-style inline flags ("(?i)error"), which JavaScript rejects; honour a leading one.
+      const inline = pattern.match(/^\(\?([imsx]+)\)/);
+      const flags = new Set([...(inline ? inline[1].replace(/x/g, "") : ""), ...(ignore_case ? "i" : "")]);
+      try { re = new RegExp(inline ? pattern.slice(inline[0].length) : pattern, [...flags].join("")); } catch (e) { throw new ToolError(`invalid pattern: ${e.message}`); }
       const start = resolveInWorkspace(ctx.workspace, p);
       const files = fs.statSync(start).isDirectory() ? (() => { const o = []; walk(start, o, 5000); return o.filter((x) => !x.endsWith("/")); })() : [start];
       const root = fs.realpathSync(ctx.workspace);

@@ -353,3 +353,10 @@ test("allowed local origins: the user's own dev server opens without asking; oth
   const { saveSettings } = await import("../src/config.js");
   assert.throws(() => saveSettings({ localOrigins: "192.168.1.1:80" }), /local host:port/);
 });
+
+test("grep accepts a leading (?i) and ignore_case, as models write them", () => {
+  fs.writeFileSync(path.join(dirs.workspace, "log.txt"), "all fine\nHTTP 429 Too Many\nERROR: boom\n");
+  assert.match(tool("grep").run({ pattern: "(?i)429|error", path: "log.txt" }, ctx()), /log\.txt:2: HTTP 429[\s\S]*log\.txt:3: ERROR/);
+  assert.match(tool("grep").run({ pattern: "error", path: "log.txt", ignore_case: true }, ctx()), /log\.txt:3: ERROR/);
+  assert.equal(tool("grep").run({ pattern: "error", path: "log.txt" }, ctx()), "no matches");
+});

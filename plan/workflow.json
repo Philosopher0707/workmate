@@ -348,8 +348,11 @@
         "translate leading inline flags"
       ],
       "done_when": "test",
-      "status": "todo",
-      "log": []
+      "status": "done",
+      "log": [
+        "2026-11-09 start",
+        "2026-11-09 done"
+      ]
     }
   ]
 }
