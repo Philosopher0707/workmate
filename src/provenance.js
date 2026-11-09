@@ -37,3 +37,20 @@ export function isKnownUrl(session, raw) {
   const u = new URL(href);
   return u.pathname === "/" && !u.search && known.some((k) => new URL(k).host === u.host);
 }
+
+// Search queries go to a third party without approval, so a query must not be a vehicle for data.
+// A query is held for approval when it is very long or contains something shaped like a secret:
+// key prefixes, private-key blocks, long unbroken tokens (keys, hashes, base64) or long digit runs.
+const QUERY_MAX = 200;
+const SECRET_SHAPES = [
+  /\b(sk|pk|rk)-[A-Za-z0-9_-]{8,}/, /\bxox[abpr]-/, /\bgh[pousr]_[A-Za-z0-9]{10,}/, /\bAKIA[0-9A-Z]{12,}/, /\bAIza[0-9A-Za-z_-]{20,}/,
+  /-----BEGIN [A-Z ]*PRIVATE KEY/, /[A-Za-z0-9+/=_-]{32,}/, /\d{12,}/,
+];
+
+/** Why a search query should be shown to the user first, or null when it can go out as is. */
+export function queryConcern(query) {
+  const q = String(query || "");
+  if (q.length > QUERY_MAX) return `it is longer than ${QUERY_MAX} characters`;
+  if (SECRET_SHAPES.some((re) => re.test(q))) return "it contains something shaped like a key, token or long number";
+  return null;
+}

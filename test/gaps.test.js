@@ -283,3 +283,15 @@ test("URL provenance: seen URLs are fetched freely; a constructed URL needs appr
     } finally { await stub2.close(); }
   } finally { globalThis.fetch = realFetch; await stub.close(); }
 });
+
+test("a search query shaped like it carries data needs approval; plain queries go out freely", async () => {
+  const { queryConcern } = await import("../src/provenance.js");
+  for (const q of ["best espresso grinder 2026", "node.js child_process detached process group", "WorkMate MCP restart policy"]) assert.equal(queryConcern(q), null, q);
+  for (const q of ["sk-or-v1-abcdef1234567890", "my token xoxb-1234-5678", "AKIAABCDEFGHIJKLMNOP", "d41d8cd98f00b204e9800998ecf8427e", "card 4111111111111111", "x".repeat(201)]) assert.ok(queryConcern(q), q);
+
+  const stub = await stubModel([{ toolCalls: [{ name: "web_search", args: { query: "status of key sk-proj-ABCDEFGHIJKLMNOP" } }] }, { content: "ok" }]);
+  try {
+    await runTurn({ session: createSession(dirs.workspace), text: "go", mode: "ask", config: { ...testConfig(stub.apiBase), searchUrl: "http://127.0.0.1:9/never" } });
+    assert.match(stub.requests[1].body.messages.at(-1).content, /search query was held because it contains something shaped like a key/);
+  } finally { await stub.close(); }
+});
