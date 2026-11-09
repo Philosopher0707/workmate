@@ -261,23 +261,32 @@ async function refresh() {
 const prefs = (() => { try { return JSON.parse(localStorage.getItem("wm-prefs") || "{}"); } catch { return {}; } })();
 const savePrefs = () => { try { localStorage.setItem("wm-prefs", JSON.stringify(prefs)); } catch { /* private window */ } };
 let renaming = null;
+let rerendering = false; // replacing the list removes the rename box; that is not the user finishing the rename
 function renderSessions() {
   const st = state.st; if (!st) return;
+  const box = renaming ? $("#sessions [data-rename]") : null; // keep what is typed and selected across a re-render
+  const typed = box ? { value: box.value, start: box.selectionStart, end: box.selectionEnd } : undefined;
   const q = ($("#sessionSearch").value || "").trim().toLowerCase();
   const runs = st.sessions.filter((s) => s.automation).length;
   const visible = st.sessions.filter((s) => (!q || String(s.title).toLowerCase().includes(q)) && (prefs.showRuns || q || !s.automation || s.pinned || st.running.includes(s.id) || state.session?.id === s.id));
   $("#toggleRuns").textContent = runs ? (prefs.showRuns ? `hide ${runs} scheduled runs` : `show ${runs} scheduled runs`) : "";
+  rerendering = true;
   $("#sessions").innerHTML = visible.slice(0, 200).map((s) => `<div class="item sess ${state.session?.id === s.id ? "active" : ""}" data-id="${s.id}" title="${esc(s.title)}">${renaming === s.id
     ? `<input data-rename="${s.id}" value="${esc(s.title)}" maxlength="120">`
     : `<span class="t">${s.pinned ? "📌 " : ""}${st.running.includes(s.id) ? "◐ " : ""}${esc(s.title)}</span><button class="dots" data-menu="${s.id}" aria-label="Task actions">⋯</button>`}</div>`).join("")
     || `<div class="small" style="padding:0 8px">${q ? "no matching tasks" : "none yet"}</div>`;
+  rerendering = false;
   const inp = $("#sessions [data-rename]");
-  if (inp) { inp.focus(); inp.select(); }
+  if (inp) {
+    if (typed !== undefined) { inp.value = typed.value; inp.focus(); inp.setSelectionRange(typed.start, typed.end); }
+    else { inp.focus(); inp.select(); }
+  }
 }
 const patchSession = (id, body) => getJson(`/api/sessions/${id}`, { method: "PATCH", body: JSON.stringify(body) });
 async function finishRename(id, value, save) {
   renaming = null;
-  if (save && value.trim()) {
+  const current = state.st?.sessions.find((x) => x.id === id)?.title;
+  if (save && value.trim() && value.trim() !== current) {
     try { const s = await patchSession(id, { title: value }); if (state.session?.id === id) state.session.title = s.title; }
     catch (err) { alert(err.message); }
   }
@@ -498,7 +507,12 @@ $("#sessions").addEventListener("keydown", (e) => {
   if (e.key === "Enter") { e.preventDefault(); finishRename(id, e.target.value, true); }
   if (e.key === "Escape") finishRename(id, "", false);
 });
-$("#sessions").addEventListener("focusout", (e) => { const id = e.target.dataset?.rename; if (id && renaming === id) finishRename(id, e.target.value, true); });
+$("#sessions").addEventListener("focusout", (e) => {
+  const id = e.target.dataset?.rename;
+  if (!id || renaming !== id || rerendering) return;
+  // Clicking elsewhere ends the rename; the box being replaced by a list refresh does not.
+  setTimeout(() => { if (renaming === id && !document.querySelector("#sessions [data-rename]:focus")) finishRename(id, e.target.value, true); }, 0);
+});
 $("#autos").onclick = async (e) => {
   if (e.target.dataset.run) { const { sessionId } = await getJson(`/api/automations/${e.target.dataset.run}/run`, { method: "POST" }); openSession(sessionId); }
   if (e.target.dataset.perm) {

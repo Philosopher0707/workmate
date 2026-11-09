@@ -89,3 +89,15 @@ test("export gives the conversation as Markdown", async () => {
     assert.match(md, /^# Summarise it\n[\s\S]*## You\n\nSummarise it\n[\s\S]*## WorkMate\n\nHere is the summary\./);
   });
 });
+
+test("renaming or pinning a task does not move it in the activity order", async () => {
+  await withServer([{ content: "x" }], async ({ call }) => {
+    const a = await (await call("/api/sessions", { method: "POST" })).json();
+    await new Promise((r) => setTimeout(r, 30));
+    const b = await (await call("/api/sessions", { method: "POST" })).json();
+    await call(`/api/sessions/${a.id}`, { method: "PATCH", body: JSON.stringify({ title: "Older task, renamed" }) });
+    const st = await state(call);
+    assert.deepEqual(st.sessions.filter((s) => [a.id, b.id].includes(s.id)).map((s) => s.id), [b.id, a.id], "rename is not activity");
+    assert.equal(st.sessions.find((s) => s.id === a.id).title, "Older task, renamed");
+  });
+});

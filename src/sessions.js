@@ -68,7 +68,11 @@ export function updateSessionMeta(id, { title, pinned } = {}) {
   const s = getSession(id);
   if (!s) return null;
   applyMeta(s, { title, pinned });
+  // The list is ordered by activity (file time); renaming or pinning is not activity, so keep the old time.
+  const f = path.join(dir(), `${id}.json`);
+  const before = fs.statSync(f).mtime;
   saveSession(s);
+  fs.utimesSync(f, new Date(), before);
   return s;
 }
 
