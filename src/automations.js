@@ -112,6 +112,14 @@ export function automationUpdate(input, workspace) {
   for (const k of ["title", "prompt", "scheduleType", "scheduledAt", "rrule", "validFrom", "validUntil", "enabled", "workspace"]) {
     if (input[k] !== undefined) a[k] = input[k];
   }
+  // Tools this automation may use with nobody present. Granted by the user (in the UI, or by approving
+  // an automation_update that lists them); runs refuse every other gated tool.
+  if (input.allowedTools !== undefined) {
+    const list = Array.isArray(input.allowedTools) ? input.allowedTools : String(input.allowedTools).split(/[\s,]+/);
+    const clean = [...new Set(list.map((t) => String(t).trim()).filter(Boolean))];
+    if (clean.length > 30 || clean.some((t) => !/^[A-Za-z0-9_-]{1,64}$/.test(t))) throw new Error("allowedTools must be tool names, e.g. bash, edit_file");
+    a.allowedTools = clean;
+  }
   if (!a.prompt || !a.title) throw new Error("title and prompt are required");
   if (!["once", "recurring"].includes(a.scheduleType)) throw new Error("scheduleType must be 'once' or 'recurring'");
   const n = nextRun(a); // throws on an invalid schedule
@@ -121,12 +129,15 @@ export function automationUpdate(input, workspace) {
 }
 
 /** Mark a run and compute the next one. */
-export function recordRun(id, at = new Date(), outcome = "ok") {
+export function recordRun(id, at = new Date(), outcome = "ok", problems = []) {
   const list = loadAutomations();
   const a = list.find((x) => x.id === id);
   if (!a) return;
   a.lastRunAt = at.toISOString();
   a.lastOutcome = outcome;
+  // Steps that failed or were refused: a run that "completed" without doing them did not succeed.
+  a.lastProblems = problems.length;
+  a.lastProblemSample = problems.slice(0, 3).map((p) => String(p).slice(0, 200));
   const n = a.scheduleType === "once" ? null : nextRun(a, at);
   a.nextRunAt = n ? n.toISOString() : null;
   if (!n) a.enabled = a.scheduleType === "once" ? false : a.enabled;

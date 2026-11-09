@@ -135,3 +135,42 @@ test("a crashed MCP server drops its tools, restarts a bounded number of times, 
     assert.ok(m.clients.has("flaky"));
   } finally { m.closeAll(); fs.rmSync(cfg, { force: true }); fs.rmSync(path.join(dirs.home, "mcp-trust.json"), { force: true }); }
 });
+
+test("an automation may use exactly the tools the user allowed for it", async () => {
+  const { loadAutomations } = await import("../src/automations.js");
+  await withServer([
+    { toolCalls: [{ name: "bash", args: { command: "echo ran > allowed.txt" } }, { name: "write_file", args: { path: "denied.txt", content: "x" } }] },
+    { content: "bash done; write_file was refused, so that step is not done." },
+  ], async ({ call }) => {
+    const a = automationUpdate({ mode: "create", title: "perm", prompt: "do both", scheduleType: "once", scheduledAt: "2099-01-01T00:00:00Z", allowedTools: "bash" }, dirs.workspace);
+    assert.deepEqual(a.allowedTools, ["bash"]);
+    const { sessionId } = await (await call(`/api/automations/${a.id}/run`, { method: "POST" })).json();
+    await events(await call(`/api/sessions/${sessionId}/events`));
+    await waitUntil(() => loadAutomations().find((x) => x.id === a.id).lastRunAt);
+    assert.equal(fs.readFileSync(path.join(dirs.workspace, "allowed.txt"), "utf8"), "ran\n");
+    assert.equal(fs.existsSync(path.join(dirs.workspace, "denied.txt")), false);
+    const ran = loadAutomations().find((x) => x.id === a.id);
+    assert.equal(ran.lastProblems, 1);
+    // The UI edits the list through the API; junk is refused.
+    const upd = await (await call("/api/automations", { method: "POST", body: JSON.stringify({ mode: "update", id: a.id, allowedTools: ["bash", "edit_file"] }) })).json();
+    assert.deepEqual(upd.allowedTools, ["bash", "edit_file"]);
+    assert.equal((await call("/api/automations", { method: "POST", body: JSON.stringify({ mode: "update", id: a.id, allowedTools: ["rm -rf /"] }) })).status, 400);
+  });
+});
+
+test("granting tools to an automation is asked every time, even after 'always allow'", async () => {
+  const { runTurn } = await import("../src/agent.js");
+  const { createSession } = await import("../src/sessions.js");
+  const { stubModel: sm } = await import("./helpers.js");
+  const stub = await sm([
+    { toolCalls: [{ name: "automation_update", args: { mode: "create", title: "a", prompt: "p", scheduleType: "once", scheduledAt: "2099-01-01T00:00:00Z" } }] },
+    { toolCalls: [{ name: "automation_update", args: { mode: "create", title: "b", prompt: "p", scheduleType: "once", scheduledAt: "2099-01-01T00:00:00Z", allowedTools: ["bash"] } }] },
+    { content: "ok" },
+  ]);
+  try {
+    const asked = [];
+    const session = createSession(dirs.workspace);
+    await runTurn({ session, text: "go", mode: "agent", config: testConfig(stub.apiBase), approve: async (c) => { asked.push(c.args.title); return c.args.title === "a" ? "always" : false; } });
+    assert.deepEqual(asked, ["a", "b"], "the grant was shown although automation_update was 'always' allowed");
+  } finally { await stub.close(); }
+});

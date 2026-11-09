@@ -42,7 +42,7 @@ export async function startServer({ workspace, config, port = 4317, host = "127.
 
   // Runs belong to the daemon, not to an HTTP response: closing or reloading the page leaves the run going,
   // and any page can attach to it again (GET /api/sessions/:id/events) and replay what it missed.
-  function startRun(session, text, mode, { attended = true } = {}) {
+  function startRun(session, text, mode, { attended = true, approver } = {}) {
     const run = { ac: new AbortController(), events: [], listeners: new Set(), done: false };
     const push = (evt) => {
       const last = run.events.at(-1);
@@ -69,7 +69,7 @@ export async function startServer({ workspace, config, port = 4317, host = "127.
     push({ type: "user", text, mode, messageIndex: session.messages.length });
     runs.set(session.id, run);
     // Unattended runs (automations) get no approver and nobody to ask, so anything that changes things is refused.
-    run.promise = app.runTurn({ session, text, mode, emit: push, signal: run.ac.signal, ...(attended ? { approve, ask } : {}) })
+    run.promise = app.runTurn({ session, text, mode, emit: push, signal: run.ac.signal, ...(attended ? { approve, ask } : approver ? { approve: approver } : {}) })
       .catch((err) => { push({ type: "error", message: err.message }); push({ type: "done", reason: "error" }); return "error"; })
       .finally(() => { run.done = true; runs.delete(session.id); for (const l of run.listeners) l(null); });
     return run;
@@ -89,8 +89,12 @@ export async function startServer({ workspace, config, port = 4317, host = "127.
 
   function runAutomation(a) {
     const session = createSession(a.workspace || app.workspace, `⏰ ${a.title}`);
-    const run = startRun(session, a.prompt, "agent", { attended: false });
-    const finished = run.promise.then((outcome) => recordRun(a.id, new Date(), outcome), () => recordRun(a.id, new Date(), "error"));
+    const allowed = new Set(a.allowedTools || []);
+    // Nobody is present: the automation's own permission list (granted by the user) is the approver.
+    const approver = async ({ name }) => allowed.has(name) || `Refused: this automation is not allowed to use ${name} with nobody present. Report the step as not done. The user can allow it under Automations → permissions.`;
+    const run = startRun(session, a.prompt, "agent", { attended: false, approver });
+    const problems = () => run.events.filter((e) => e.type === "tool_result" && !e.ok).map((e) => `${e.name}: ${e.output.split("\n")[0]}`);
+    const finished = run.promise.then((outcome) => recordRun(a.id, new Date(), outcome, problems()), () => recordRun(a.id, new Date(), "error", problems()));
     return { sessionId: session.id, finished };
   }
 

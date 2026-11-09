@@ -296,9 +296,10 @@
         "pre-set localhost:3000,3001 for the owner (restores what the watchdog used)"
       ],
       "done_when": "tests; watchdog's localhost:3001 fetch allowed, other local ports refused",
-      "status": "in_progress",
+      "status": "done",
       "log": [
-        "2026-11-09 start"
+        "2026-11-09 start",
+        "2026-11-09 done"
       ]
     },
     {
@@ -313,8 +314,11 @@
         "UI shows and edits them; the model can only propose them through an approved automation_update"
       ],
       "done_when": "tests: allowed tool runs unattended, others refused with a clear message",
-      "status": "todo",
-      "log": []
+      "status": "done",
+      "log": [
+        "2026-11-09 start",
+        "2026-11-09 done"
+      ]
     },
     {
       "id": "run-honesty",
@@ -327,8 +331,11 @@
         "recordRun stores problems; UI shows them"
       ],
       "done_when": "test: a run with a refused call is not plain 'completed'",
-      "status": "todo",
-      "log": []
+      "status": "done",
+      "log": [
+        "2026-11-09 start",
+        "2026-11-09 done"
+      ]
     },
     {
       "id": "grep-flags",

@@ -161,7 +161,7 @@ export async function runTurn(o) {
 
   for (let turn = 1; turn <= config.maxTurns; turn++) {
     if (signal?.aborted) { emit({ type: "done", reason: "aborted" }); return "aborted"; }
-    const system = buildSystemPrompt({ workspace, mode, config, extraToolNames: extraTools.map((t) => t.name), subagent: depth > 0 });
+    const system = buildSystemPrompt({ workspace, mode, config, extraToolNames: extraTools.map((t) => t.name), subagent: depth > 0, unattended: depth === 0 && !ask });
     // On the last allowed turn, ask for an answer instead of more tool calls, so a budget
     // stop still yields what was found.
     const last = turn === config.maxTurns && turn > 1;
@@ -250,13 +250,16 @@ async function executeCall(call, { byName, offered, mode, workspace, session, em
   // Write tools are gated unless this call changes nothing; a read tool may still ask for approval
   // for a particular call (an unseen URL, see provenance.js).
   const gated = (tool.access === "write" && !(tool.readOnly && tool.readOnly(args))) || Boolean(tool.needsApproval?.(args, { session, config }));
-  if (gated && !(session.allowedTools || []).includes(name)) {
-    // No approver is not an approval: unattended runs cannot use gated tools.
+  const sticky = !tool.alwaysAsk?.(args); // some calls are asked every time, whatever was "always" allowed
+  if (gated && !(sticky && (session.allowedTools || []).includes(name))) {
+    // No approver is not an approval: unattended runs cannot use gated tools. An approver may answer
+    // with a string, which is the reason it refused (an automation's permission list, for example).
     const answer = approve ? await approve({ id: call.id, name, args }) : false;
-    if (answer === "always") {
+    if (answer === "always" && sticky) {
       session.allowedTools = [...new Set([...(session.allowedTools || []), name])];
-    } else if (answer !== true) {
-      return result(emit, call, name, false, approve ? "The user declined this action." : (tool.refusedText?.(args) || "Refused: this run has no one to approve actions that change things."));
+    } else if (answer !== true && answer !== "always") {
+      const why = typeof answer === "string" ? answer : approve ? "The user declined this action." : (tool.refusedText?.(args) || "Refused: this run has no one to approve actions that change things.");
+      return result(emit, call, name, false, why);
     }
   }
   try {

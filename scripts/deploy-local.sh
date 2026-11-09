@@ -1,0 +1,32 @@
+#!/bin/bash
+# Deploy the current source into the running desktop app without touching its executables
+# (macOS will not launch a freshly built ad-hoc bundle on this machine; see AGENTS_LEARNING.md).
+# Refuses while a task is running. Backup of the replaced code: desktop/dist/backup-<date>/.
+set -euo pipefail
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+APP="$ROOT/desktop/dist/WorkMate.app/Contents/Resources/app/workmate"
+PAT="dist/WorkMate.app/Contents/Resources/app/workmate/bin/workmate.js serve"
+D=$(pgrep -f "$PAT" || true)
+if [ -n "$D" ]; then
+  PORT=$(lsof -nP -a -p "$D" -iTCP -sTCP:LISTEN | awk 'NR>1{print $9}' | sed 's/.*://' | head -1)
+  BUSY=$(python3 - "$PORT" <<'PY'
+import json, re, sys, urllib.request
+port = sys.argv[1]
+page = urllib.request.urlopen(f"http://127.0.0.1:{port}/").read().decode()
+tok = re.search(r'const TOKEN = "([0-9a-f]{32})"', page).group(1)
+st = json.load(urllib.request.urlopen(urllib.request.Request(f"http://127.0.0.1:{port}/api/state", headers={"x-workmate-token": tok})))
+print(len(st["running"]))
+PY
+)
+  if [ "$BUSY" != "0" ]; then echo "refused: $BUSY task(s) running; try again when they finish" >&2; exit 2; fi
+fi
+BK="$ROOT/desktop/dist/backup-$(date +%Y-%m-%d)"
+[ -d "$BK/workmate" ] || { mkdir -p "$BK"; ditto "$APP" "$BK/workmate"; }
+for d in bin src public skills; do /bin/rm -rf "${APP:?}/$d"; ditto "$ROOT/$d" "$APP/$d"; done
+/bin/cp -f "$ROOT/package.json" "$ROOT/README.md" "$APP/"
+diff -rq "$ROOT/src" "$APP/src" >/dev/null && echo "deployed $(git -C "$ROOT" rev-parse --short HEAD)"
+if [ -n "$D" ]; then
+  kill -TERM "$D"
+  for _ in $(seq 1 40); do N=$(pgrep -f "$PAT" || true); [ -n "$N" ] && [ "$N" != "$D" ] && { echo "daemon restarted ($D -> $N)"; exit 0; }; /bin/sleep 0.5; done
+  echo "daemon did not come back; open WorkMate again" >&2; exit 1
+fi

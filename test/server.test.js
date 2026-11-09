@@ -241,6 +241,8 @@ test("scheduler: a due automation runs unattended and cannot write", async () =>
     assert.equal(ran.lastOutcome, "completed");
     assert.equal(ran.enabled, false);
     const s = getSession(listSessions().find((x) => x.title === "⏰ nightly").id);
-    assert.match(s.messages.find((m) => m.role === "tool").content, /no one to approve/);
+    assert.match(s.messages.find((m) => m.role === "tool").content, /not allowed to use write_file with nobody present/);
+    assert.equal(ran.lastProblems, 1, "the refused step is recorded, not hidden behind 'completed'");
+    assert.match(ran.lastProblemSample[0], /^write_file: Refused/);
   });
 });

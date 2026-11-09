@@ -9,7 +9,7 @@ const MODE_TEXT = {
   ask: `You are in **Ask** mode: talk only. Answer questions, read files and analyse information. Do not change files, run commands or schedule anything. If the user wants something done, suggest switching to Agent mode.`,
 };
 
-export function buildSystemPrompt({ workspace, mode, config, extraToolNames = [], subagent = false, now = new Date() }) {
+export function buildSystemPrompt({ workspace, mode, config, extraToolNames = [], subagent = false, unattended = false, now = new Date() }) {
   const memory = loadMemory(workspace, now);
   const skills = listSkills(workspace);
   const parts = [];
@@ -74,6 +74,9 @@ ${skills.map((s) => `- ${s.name} (${s.level}): ${s.description}`).join("\n")}
   }
   if (extraToolNames.some((n) => n.startsWith("computer_"))) {
     parts.push(`<computer_use>\nThe computer_* tools see and control the user's screen. Take a computer_screenshot first; click and type using coordinates in that screenshot's pixel space; take a new screenshot after each action to confirm the effect. Never enter credentials or payment details, never change system or security settings, and stop to ask before anything irreversible (sending, deleting, purchasing).\n</computer_use>`);
+  }
+  if (unattended) {
+    parts.push(`<unattended_run>\nThis is a scheduled run and nobody is watching. Tools you are not allowed to use are refused. Report each step as done, failed or not checked, using only what you observed in this run; never mark a step as passing from memory or an earlier run.\n</unattended_run>`);
   }
   if (subagent) {
     parts.push(`<subagent>\nYou are a sub-agent doing one delegated research task with read-only tools. Nobody will answer questions. Finish with a concise, self-contained report of what you found, with sources (paths or URLs), and say what you could not establish.\n</subagent>`);
