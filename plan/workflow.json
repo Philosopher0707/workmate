@@ -420,9 +420,10 @@
         "ended with the daemon"
       ],
       "done_when": "tests: start, read, stop; listed in Agent mode only",
-      "status": "in_progress",
+      "status": "done",
       "log": [
-        "2026-11-09 start"
+        "2026-11-09 start",
+        "2026-11-09 done"
       ]
     },
     {
@@ -436,8 +437,10 @@
         "listSessions reads only changed files"
       ],
       "done_when": "test: unchanged files are not re-read",
-      "status": "todo",
-      "log": []
+      "status": "in_progress",
+      "log": [
+        "2026-11-09 start"
+      ]
     }
   ]
 }

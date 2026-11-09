@@ -405,3 +405,22 @@ test("background jobs: start, wait for readiness, read, stop; ended with the app
   const askNames = toolsForMode("ask", BUILTIN_TOOLS).map((t) => t.name);
   assert.ok(!askNames.includes("bash") && !askNames.includes("job_stop"));
 });
+
+test("the session list re-reads only files that changed", async () => {
+  const { listSessions, saveSession } = await import("../src/sessions.js");
+  const a = createSession(dirs.workspace, "first");
+  createSession(dirs.workspace, "second");
+  assert.ok(listSessions().some((s) => s.title === "first"));
+  const fsMod = (await import("node:fs")).default;
+  const real = fsMod.readFileSync;
+  let reads = 0;
+  fsMod.readFileSync = (f, ...r) => { if (String(f).includes(`${path.sep}sessions${path.sep}`)) reads++; return real(f, ...r); };
+  try {
+    listSessions();
+    assert.equal(reads, 0, "nothing changed, nothing re-read");
+    a.title = "renamed"; a.messages.push({ role: "user", content: "x".repeat(10) });
+    saveSession(a);
+    assert.ok(listSessions().some((s) => s.title === "renamed"));
+    assert.equal(reads, 1, "only the changed file");
+  } finally { fsMod.readFileSync = real; }
+});
