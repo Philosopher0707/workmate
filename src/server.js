@@ -14,7 +14,7 @@ import { listAllSkills, setSkillEnabled } from "./skills.js";
 import { loadMemory, memoryDir } from "./memory.js";
 import { resolveInWorkspace } from "./tools.js";
 import { logEvent, pruneLogs, readProblems, logDir } from "./log.js";
-import { writeAudit } from "./audit.js";
+import { writeAudit, auditFile } from "./audit.js";
 import { checkModel } from "./llm.js";
 import { spawn } from "node:child_process";
 
@@ -181,7 +181,7 @@ export async function startServer({ workspace, config, port = 4317, host = "127.
       const r = writeAudit({ contextChars: app.config.contextChars });
       const problems = r.findings.filter((f) => f.level !== "info");
       for (const f of problems.slice(0, 10)) logEvent(f.level, "audit", { session: f.session, title: f.title, finding: `${f.kind}: ${f.detail}` });
-      logEvent(problems.length ? "warn" : "info", "audit_done", { sessions: r.sessions, problems: problems.length, report: path.join(logDir(), `audit-${r.generatedAt.slice(0, 10)}.md`) });
+      logEvent(problems.length ? "warn" : "info", "audit_done", { sessions: r.sessions, problems: problems.length, report: auditFile() });
       return r;
     } catch (err) { logEvent("error", "audit_error", { message: err.message }); return null; }
   };
@@ -197,7 +197,7 @@ export async function startServer({ workspace, config, port = 4317, host = "127.
     return r;
   };
   let lastModelCheck = 0;
-  const auditDue = () => !fs.existsSync(path.join(logDir(), `audit-${new Date().toISOString().slice(0, 10)}.md`));
+  const auditDue = () => !fs.existsSync(auditFile());
   const daily = () => {
     if (auditDue()) audit();
     if (Date.now() - lastModelCheck > 24 * 3600000) { lastModelCheck = Date.now(); checkModelNow(); }

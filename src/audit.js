@@ -99,10 +99,13 @@ export function auditMarkdown(r) {
   return lines.join("\n") + "\n";
 }
 
+/** Today's report file, named by the local date like the daemon log. */
+export const auditFile = (d = new Date()) => path.join(logDir(), `audit-${dayStamp(d)}.md`);
+
 /** Run the audit and write ~/.workmate/logs/audit-YYYY-MM-DD.md; returns the result. */
 export function writeAudit(opts = {}) {
   const r = runAudit(opts);
   fs.mkdirSync(logDir(), { recursive: true });
-  fs.writeFileSync(path.join(logDir(), `audit-${r.generatedAt.slice(0, 10)}.md`), auditMarkdown(r));
+  fs.writeFileSync(auditFile(), auditMarkdown(r));
   return r;
 }
