@@ -530,9 +530,10 @@
         "morning brief without a model"
       ],
       "done_when": "tests; real-browser notification check",
-      "status": "in_progress",
+      "status": "done",
       "log": [
-        "2026-11-10 start"
+        "2026-11-10 start",
+        "2026-11-10 done"
       ]
     },
     {
@@ -548,8 +549,10 @@
         "list bash commands that cannot be undone"
       ],
       "done_when": "tests; real-UI undo check",
-      "status": "todo",
-      "log": []
+      "status": "in_progress",
+      "log": [
+        "2026-11-10 start"
+      ]
     }
   ]
 }

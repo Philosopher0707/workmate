@@ -59,6 +59,12 @@ main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
 .files a { display: inline-block; margin: 4px 8px 4px 0; padding: 6px 10px; border: 1px solid var(--line); border-radius: 8px; color: var(--accent); text-decoration: none; background: var(--panel); }
 .files img { max-width: 320px; border-radius: 8px; display: block; margin-top: 6px; }
 .error { color: var(--bad); }
+.changes .frow { display: flex; gap: 8px; align-items: baseline; font-size: 13px; padding: 2px 0; }
+.changes .frow .p { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: ui-monospace, Menlo, monospace; font-size: 12.5px; }
+.changes .num { font-size: 12px; } .changes .num .a { color: var(--ok); } .changes .num .r { color: var(--bad); }
+.changes .undone .p { text-decoration: line-through; color: var(--muted); }
+.diff { white-space: pre; overflow-x: auto; max-height: 320px; background: var(--code); padding: 8px; border-radius: 6px; font-size: 12px; margin: 4px 0 8px; }
+.diff .add { color: var(--ok); } .diff .del { color: var(--bad); } .diff .hunk { color: var(--muted); }
 .sub { font-size: 12.5px; color: var(--muted); margin: 2px 0 2px 12px; }
 #todos { border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; margin: 0 max(16px, calc(50% - 380px)) 8px; background: var(--panel); display: none; font-size: 13px; }
 #todos div.completed { text-decoration: line-through; color: var(--muted); }
@@ -357,11 +363,51 @@ $("#sessionSearch").addEventListener("input", renderSessions);
 $("#toggleRuns").onclick = () => { prefs.showRuns = !prefs.showRuns; savePrefs(); renderSessions(); };
 document.addEventListener("click", (e) => { if (!e.target.closest(".menu") && !e.target.dataset.menu) closeMenus(); });
 
+// ---- Changes made by a task: review (diff) and undo, per file or all at once ----
+function renderChanges(sessionId, c) {
+  const live = c.files.filter((f) => !f.undone);
+  const sum = (k) => live.reduce((n, f) => n + (f[k] || 0), 0);
+  const el = add("", "card changes");
+  const draw = (note = "") => {
+    const left = c.files.filter((f) => !f.undone);
+    el.innerHTML = `<div class="row" style="justify-content:space-between"><strong>📝 ${c.files.length ? `Changed ${c.files.length} file(s)` : "No file changes recorded"} <span class="num"><span class="a">+${sum("added")}</span> <span class="r">−${sum("removed")}</span></span></strong>${left.length > 1 ? `<button data-undo-all>Undo all</button>` : ""}</div>
+      ${c.files.map((f) => `<div class="frow ${f.undone ? "undone" : ""}" data-path="${esc(f.path)}"><span>${{ created: "＋", modified: "✎", deleted: "－" }[f.status] || "✎"}</span><span class="p" title="${esc(f.path)}">${esc(f.path)}</span><span class="num">${f.big ? "large" : `<span class="a">+${f.added}</span> <span class="r">−${f.removed}</span>`}</span>${f.big ? "" : `<button class="link" data-diff>diff</button>`}${f.undone ? `<span class="small">undone</span>` : `<button class="link" data-undo>undo</button>`}</div><div class="diffbox"></div>`).join("")}
+      ${c.commands.length ? `<div class="small" style="margin-top:6px">Also ran ${c.commands.length} shell command(s); their effects cannot be undone here: ${c.commands.map((x) => `<code>${esc(x.slice(0, 80))}</code>`).join(", ")}</div>` : ""}
+      ${note ? `<div class="small" style="margin-top:6px">${note}</div>` : ""}`;
+  };
+  const undo = async (p) => {
+    let r;
+    try { r = await getJson(`/api/sessions/${sessionId}/changes/${c.id}/undo`, { method: "POST", body: JSON.stringify(p ? { path: p } : {}) }); }
+    catch (err) { draw(`<span class="error">${esc(err.message)}</span>`); return; }
+    for (const f of c.files) if (r.restored.includes(f.path)) f.undone = true;
+    draw([r.restored.length ? `Restored ${r.restored.length} file(s).` : "", ...r.conflicts.map((x) => `<span class="error">Not undone: ${esc(x.path)} — ${esc(x.reason)}</span>`)].filter(Boolean).join("<br>"));
+  };
+  el.addEventListener("click", async (e) => {
+    const row = e.target.closest(".frow");
+    if (e.target.dataset.undoAll !== undefined) return undo(null);
+    if (!row) return;
+    const p = row.dataset.path;
+    if (e.target.dataset.undo !== undefined) return undo(p);
+    if (e.target.dataset.diff !== undefined) {
+      const box = row.nextElementSibling;
+      if (box.innerHTML) { box.innerHTML = ""; return; }
+      const { diff } = await getJson(`/api/sessions/${sessionId}/changes/${c.id}/diff?path=${encodeURIComponent(p)}`);
+      box.innerHTML = `<div class="diff">${diff.split("\n").map((l) => `<span class="${l.startsWith("@@") ? "hunk" : l.startsWith("+") && !l.startsWith("+++") ? "add" : l.startsWith("-") && !l.startsWith("---") ? "del" : ""}">${esc(l)}</span>`).join("\n")}</div>`;
+    }
+  });
+  draw();
+  $("#log").scrollTop = 1e9; // the card is filled after add() scrolled; bring all of it into view
+}
+
 async function openSession(id) {
   state.session = await getJson(`/api/sessions/${id}`);
   const st = await getJson("/api/state");
   if (st.running.includes(id)) return attachRun(id); // a run still going (for example after a reload)
   renderSession(state.session); refresh();
+  getJson(`/api/sessions/${id}/changes`).then(({ changes }) => {
+    if (state.session?.id !== id) return;
+    for (const c of changes) if (c.files.some((f) => !f.undone) || c.commands.length) renderChanges(id, c);
+  }).catch(() => {});
   const le = state.session.lastError;
   if (le) add(`Last run ended with an error (${esc(new Date(le.at).toLocaleString())}): ${esc(le.message)}`, "msg error");
 }
@@ -405,6 +451,7 @@ async function follow(res, { onUser } = {}) {
         else if (e.type === "notice") add(`ⓘ ${esc(e.message)}`, "sub");
         else if (e.type === "todos") renderTodos(e.todos);
         else if (e.type === "present_files") add(e.paths.map(fileLink).join(""), "files");
+        else if (e.type === "changes") renderChanges(state.session.id, e);
         else if (e.type === "error") add(esc(e.message), "msg error");
         else if (e.type === "done") { reason = e.reason; completed = e.reason === "completed"; }
       }

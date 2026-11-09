@@ -230,6 +230,7 @@ export const BUILTIN_TOOLS = [
   },
   {
     name: "write_file", access: "write",
+    touches: (args) => [args.path], // recorded before and after, so the change can be reviewed and undone
     description: "Create or overwrite a file in the workspace. For a large file, write the first part, then add the rest with append=true in further calls (one reply has an output limit).",
     parameters: obj({ path: str("Path relative to the workspace"), content: str("File content (or the part to add when append=true)"), append: { type: "boolean", description: "Add content to the end of the file instead of replacing it" } }, ["path", "content"]),
     run: ({ path: p, content, append = false }, ctx) => {
@@ -244,6 +245,7 @@ export const BUILTIN_TOOLS = [
   },
   {
     name: "edit_file", access: "write",
+    touches: (args) => [args.path], // recorded before and after, so the change can be reviewed and undone
     description: "Replace one exact, unique occurrence of old_string with new_string in a workspace file.",
     parameters: obj({ path: str("Path relative to the workspace"), old_string: str("Exact text to replace (must occur once)"), new_string: str("Replacement text") }, ["path", "old_string", "new_string"]),
     run: ({ path: p, old_string, new_string }, ctx) => {
@@ -399,6 +401,7 @@ export const BUILTIN_TOOLS = [
   },
   {
     name: "image_gen", access: "write",
+    touches: (args) => [args.path], // recorded before and after, so the change can be reviewed and undone
     description: "Generate an image from a text prompt with the configured image model and save it as a PNG in the workspace.",
     parameters: obj({ prompt: str("Detailed description of the image"), path: str("Where to save it, e.g. images/cover.png") }, ["prompt", "path"]),
     run: async ({ prompt, path: p }, ctx) => {

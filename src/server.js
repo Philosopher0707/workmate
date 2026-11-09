@@ -8,6 +8,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { MODES } from "./agent.js";
 import { createApp } from "./app.js";
+import { listChanges, fileDiff, undoChanges, pruneCheckpoints } from "./checkpoints.js";
 import { createSession, getSession, listSessions, updateSessionMeta, applyMeta, deleteSession, restoreSession, pruneTrash, sessionMarkdown } from "./sessions.js";
 import { automationUpdate, dueAutomations, loadAutomations, recordRun } from "./automations.js";
 import { listAllSkills, setSkillEnabled } from "./skills.js";
@@ -40,6 +41,7 @@ export async function startServer({ workspace, config, port = 4317, host = "127.
   await app.start({ mcp, channels });
   pruneLogs();
   pruneTrash();
+  pruneCheckpoints();
   logEvent("info", "daemon_start", { workspace: app.workspace, pid: process.pid, model: app.config.model });
   const pending = new Map(); // `${sessionId}:${id}` -> resolve, for approvals and questions
   const runs = new Map(); // session id -> { ac, events, listeners, done, promise }
@@ -285,6 +287,23 @@ export async function startServer({ workspace, config, port = 4317, host = "127.
           if (runs.has(id) || app.busy.has(id)) return json(res, 409, { error: "stop this task before deleting it" });
           deleteSession(id);
           return json(res, 200, { ok: true, restorable: true });
+        }
+        // What each run of this task changed: list, diff, undo (GET .../changes, GET .../changes/:run/diff?path=,
+        // POST .../changes/:run/undo { path? }).
+        if (action === "changes") {
+          const [, , , , runId, op] = parts;
+          if (req.method === "GET" && !runId) return json(res, 200, { changes: listChanges(id) });
+          if (req.method === "GET" && op === "diff") {
+            const d = fileDiff(id, runId, url.searchParams.get("path") || "");
+            return d === null ? json(res, 404, { error: "no such change" }) : json(res, 200, { diff: d });
+          }
+          if (req.method === "POST" && op === "undo") {
+            if (runs.has(id) || app.busy.has(id)) return json(res, 409, { error: "stop this task before undoing its changes" });
+            const body = await readBody(req);
+            const r = undoChanges(id, runId, body.path);
+            logEvent(r.conflicts.length ? "warn" : "info", "undo", { session: id, run: runId, restored: r.restored.length, conflicts: r.conflicts.map((c) => `${c.path}: ${c.reason}`).join(" | ") });
+            return json(res, 200, r);
+          }
         }
         if (req.method === "GET" && action === "export") {
           const name = (session.title || "task").replace(/[^\w.-]+/g, "-").slice(0, 60) || "task";

@@ -7,6 +7,8 @@ import { saveSession } from "./sessions.js";
 import { schemaProblem } from "./schema.js";
 import { noteUrls } from "./provenance.js";
 import { chatWithFallback } from "./models.js";
+import { createRecorder } from "./checkpoints.js";
+import { resolveInWorkspace } from "./tools.js";
 
 export const MODES = ["agent", "plan", "ask"];
 const KEEP_IMAGES = 2; // only the newest screenshots are sent back to the model
@@ -168,13 +170,17 @@ export async function runTurn(o) {
   const schemas = tools.map(toSchema);
   const persist = () => { if (!session.ephemeral) saveSession(session); };
 
+  // What this turn changes in the workspace is recorded so it can be reviewed and undone (top level only:
+  // sub-agents cannot write).
+  const recorder = depth === 0 && workspace ? createRecorder({ sessionId: session.id, workspace, prompt: text }) : null;
+  const finishChanges = () => { const c = recorder?.finish(); if (c) emit({ type: "changes", ...c }); };
   if (session.messages.length === 0 && session.title === "New task") session.title = text.slice(0, 60);
   session.messages.push({ role: "user", content: text });
   noteUrls(session, text);
   persist();
 
   for (let turn = 1; turn <= config.maxTurns; turn++) {
-    if (signal?.aborted) { emit({ type: "done", reason: "aborted" }); return "aborted"; }
+    if (signal?.aborted) { finishChanges(); emit({ type: "done", reason: "aborted" }); return "aborted"; }
     const system = buildSystemPrompt({ workspace, mode, config, extraToolNames: extraTools.map((t) => t.name), subagent: depth > 0, unattended: depth === 0 && !ask });
     // On the last allowed turn, ask for an answer instead of more tool calls, so a budget
     // stop still yields what was found.
@@ -195,8 +201,9 @@ export async function runTurn(o) {
         },
       });
     } catch (err) {
-      if (signal?.aborted) { emit({ type: "done", reason: "aborted" }); return "aborted"; }
+      if (signal?.aborted) { finishChanges(); emit({ type: "done", reason: "aborted" }); return "aborted"; }
       emit({ type: "error", message: err.message });
+      finishChanges();
       emit({ type: "done", reason: "error" });
       persist();
       return "error";
@@ -208,6 +215,7 @@ export async function runTurn(o) {
       emit({ type: "assistant_done" });
       persist();
       emit({ type: reply.content ? "notice" : "error", message: `Stopped after ${config.maxTurns} model turns (the per-message limit in Settings).${reply.content ? " The answer above is what was found so far." : " No final answer was produced."}` });
+      finishChanges();
       emit({ type: "done", reason: "turn_limit" });
       return "turn_limit";
     }
@@ -221,13 +229,14 @@ export async function runTurn(o) {
 
     if (!reply.toolCalls.length) {
       persist();
+      finishChanges();
       emit({ type: "done", reason: "completed" });
       return "completed";
     }
 
     const images = [];
     for (const call of reply.toolCalls) {
-      const out = await executeCall(call, { byName, offered, mode, workspace, session, emit, approve, ask, signal, config, truncated: reply.finishReason === "length" });
+      const out = await executeCall(call, { byName, offered, mode, workspace, session, emit, approve, ask, signal, config, truncated: reply.finishReason === "length", recorder });
       session.messages.push({ role: "tool", tool_call_id: call.id, content: out.text });
       noteUrls(session, out.text);
       for (const url of out.images) images.push({ tool: call.function.name, url });
@@ -241,12 +250,13 @@ export async function runTurn(o) {
     }
     persist();
   }
+  finishChanges();
   emit({ type: "error", message: `Stopped after ${config.maxTurns} model turns without a final answer (WORKMATE_MAX_TURNS).` });
   emit({ type: "done", reason: "turn_limit" });
   return "turn_limit";
 }
 
-async function executeCall(call, { byName, offered, mode, workspace, session, emit, approve, ask, signal, config, truncated }) {
+async function executeCall(call, { byName, offered, mode, workspace, session, emit, approve, ask, signal, config, truncated, recorder }) {
   const name = call.function.name;
   let args;
   try {
@@ -291,8 +301,13 @@ async function executeCall(call, { byName, offered, mode, workspace, session, em
       return result(emit, call, name, false, why);
     }
   }
+  // Files this call will write: keep their current content first (the tool itself checks the boundary).
+  const touched = [];
+  if (recorder && tool.touches) for (const p of tool.touches(args) || []) { try { const abs = resolveInWorkspace(workspace, p); recorder.before(abs); touched.push(abs); } catch { /* the tool reports it */ } }
   try {
     const out = await tool.run(args, { workspace, session, emit, signal, ask, config });
+    for (const abs of touched) recorder.after(abs, name);
+    if (recorder && name === "bash") recorder.command(args.command);
     if (out && typeof out === "object" && !Array.isArray(out)) return result(emit, call, name, true, String(out.text ?? ""), out.images || []);
     return result(emit, call, name, true, String(out));
   } catch (err) {
