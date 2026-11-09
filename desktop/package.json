@@ -1,0 +1,17 @@
+{
+  "name": "workmate-desktop",
+  "productName": "WorkMate",
+  "version": "0.2.0",
+  "description": "WorkMate desktop shell: a window, tray and menu around the WorkMate agent daemon.",
+  "main": "main.cjs",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "package": "node scripts/package-mac.mjs",
+    "verify": "node scripts/verify-packaged.mjs"
+  },
+  "license": "MIT",
+  "devDependencies": {
+    "electron": "^44.7.0"
+  }
+}

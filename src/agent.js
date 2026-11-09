@@ -1,0 +1,237 @@
+// The agent loop: model -> tool calls -> observations -> model, until the model
+// answers without calling a tool, the turn budget runs out, or the run is aborted.
+import { streamChat } from "./llm.js";
+import { buildSystemPrompt } from "./prompt.js";
+import { BUILTIN_TOOLS, ToolError, toSchema } from "./tools.js";
+import { saveSession } from "./sessions.js";
+
+export const MODES = ["agent", "plan", "ask"];
+const KEEP_IMAGES = 2; // only the newest screenshots are sent back to the model
+const SUBAGENT_MAX_TURNS = 15;
+const SUBAGENT_STAGGER_MS = 400; // spread sub-agent starts so free-tier providers are not hit all at once
+const FINAL_TURN_NOTE = "[WorkMate: this is your last model turn for this message. Do not call tools. Give your best final answer now from what you already have, and say plainly what is missing or unverified.]";
+
+/** Which tools a mode offers. Ask and Plan get read-only tools; Plan may also keep a task list. */
+export function toolsForMode(mode, all) {
+  return all.filter((t) => {
+    if (mode === "agent") return true;
+    if (t.access === "read") return true;
+    if (mode === "plan" && t.name === "todo_write") return true;
+    return false;
+  });
+}
+
+/** Wrap connected MCP clients as tools. Their side effects are unknown, so they need approval. */
+export function mcpToTools(clients) {
+  const out = [];
+  for (const c of clients) {
+    for (const t of c.tools) {
+      out.push({
+        name: `mcp__${c.name}__${t.name}`.replace(/[^A-Za-z0-9_-]/g, "_").slice(0, 64),
+        access: "write",
+        description: `[${c.name}] ${t.description || t.name}`,
+        parameters: t.inputSchema || { type: "object", properties: {} },
+        run: (args) => c.call(t.name, args),
+      });
+    }
+  }
+  return out;
+}
+
+/** The sub-agent tool. Children read and research only: they have no approver and cannot spawn. */
+function taskTool(parent) {
+  return {
+    name: "task",
+    access: "read",
+    description: "Delegate self-contained research to sub-agents that run with read-only tools (files, web search, web fetch) and return their findings. Pass several tasks to run them in parallel. Each prompt must contain everything the sub-agent needs; it does not see this conversation.",
+    parameters: {
+      type: "object",
+      properties: { tasks: { type: "array", items: { type: "object", properties: { description: { type: "string" }, prompt: { type: "string" } }, required: ["description", "prompt"] }, minItems: 1, maxItems: 8 } },
+      required: ["tasks"],
+    },
+    run: async ({ tasks }, ctx) => {
+      const results = new Array(tasks.length);
+      const parallel = Math.max(1, Math.min(8, Number(parent.config.subagentParallel) || 3));
+      let next = 0;
+      const worker = async (w) => {
+        if (w) await new Promise((r) => setTimeout(r, w * SUBAGENT_STAGGER_MS));
+        while (next < tasks.length) {
+          const i = next++;
+          const child = { id: `${ctx.session.id}-sub${i}`, workspace: ctx.workspace, title: tasks[i].description, messages: [], todos: [], ephemeral: true };
+          ctx.emit({ type: "subagent", index: i, description: tasks[i].description, status: "running" });
+          let answer = "";
+          const errors = [];
+          const outcome = await runTurn({
+            session: child, text: tasks[i].prompt, mode: "ask", depth: (parent.depth || 0) + 1,
+            config: { ...parent.config, maxTurns: Math.min(parent.config.maxTurns, SUBAGENT_MAX_TURNS) },
+            extraTools: (parent.extraTools || []).filter((t) => t.access === "read" && !t.name.startsWith("browser_") && !t.name.startsWith("computer_")),
+            chat: parent.chat, signal: ctx.signal,
+            emit: (e) => {
+              if (e.type === "text") answer += e.delta;
+              if (e.type === "assistant_done") answer += "\n";
+              if (e.type === "error") errors.push(e.message);
+              if (e.type === "notice") ctx.emit({ ...e, message: `sub-agent ${i + 1}: ${e.message}` });
+            },
+          });
+          const final = child.messages.filter((m) => m.role === "assistant" && m.content).at(-1)?.content || answer.trim();
+          const why = errors.length ? `\n(${outcome}: ${errors.at(-1)})` : "";
+          results[i] = `## ${tasks[i].description} (${outcome})\n${final || "(no answer)"}${why}`;
+          ctx.emit({ type: "subagent", index: i, description: tasks[i].description, status: outcome, ...(errors.length ? { error: errors.at(-1) } : {}) });
+        }
+      };
+      await Promise.all(Array.from({ length: Math.min(parallel, tasks.length) }, (_, w) => worker(w)));
+      return results.join("\n\n");
+    },
+  };
+}
+
+/** Drop image payloads from all but the newest KEEP_IMAGES image messages. */
+export function withRecentImages(messages) {
+  let seen = 0;
+  const out = [];
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const m = messages[i];
+    if (m.role === "user" && Array.isArray(m.content) && m.content.some((p) => p.type === "image_url")) {
+      seen++;
+      if (seen > KEEP_IMAGES) {
+        out.unshift({ ...m, content: m.content.map((p) => (p.type === "image_url" ? { type: "text", text: "[earlier screenshot omitted]" } : p)) });
+        continue;
+      }
+    }
+    out.unshift(m);
+  }
+  return out;
+}
+
+/**
+ * Run one user turn.
+ * @param {object} o
+ * @param {object} o.session     persisted session (messages are appended in place)
+ * @param {string} o.text        the user's message
+ * @param {string} o.mode        agent | plan | ask
+ * @param {object} o.config      model configuration
+ * @param {Function} o.emit      receives UI events
+ * @param {Function} [o.approve] async ({id,name,args}) => boolean | "always"; absent means nothing gated runs
+ * @param {Function} [o.ask]     async ({question, options}) => string; absent means nobody can answer
+ * @param {Array} [o.extraTools] MCP, browser, computer and other tools beyond the built-ins
+ * @param {AbortSignal} [o.signal]
+ */
+export async function runTurn(o) {
+  const { session, text, mode = "agent", config, emit = () => {}, approve, ask, extraTools = [], signal, chat = streamChat, depth = 0 } = o;
+  if (!MODES.includes(mode)) throw new Error(`unknown mode: ${mode}`);
+  const workspace = session.workspace;
+  const all = [...BUILTIN_TOOLS, ...extraTools, ...(depth === 0 ? [taskTool(o)] : [])];
+  const tools = toolsForMode(mode, all);
+  const byName = new Map(all.map((t) => [t.name, t]));
+  const offered = new Set(tools.map((t) => t.name));
+  const schemas = tools.map(toSchema);
+  const persist = () => { if (!session.ephemeral) saveSession(session); };
+
+  if (session.messages.length === 0 && session.title === "New task") session.title = text.slice(0, 60);
+  session.messages.push({ role: "user", content: text });
+  persist();
+
+  for (let turn = 1; turn <= config.maxTurns; turn++) {
+    if (signal?.aborted) { emit({ type: "done", reason: "aborted" }); return "aborted"; }
+    const system = buildSystemPrompt({ workspace, mode, config, extraToolNames: extraTools.map((t) => t.name), subagent: depth > 0 });
+    // On the last allowed turn, ask for an answer instead of more tool calls, so a budget
+    // stop still yields what was found.
+    const last = turn === config.maxTurns && turn > 1;
+    let reply;
+    try {
+      reply = await chat(config, {
+        messages: [{ role: "system", content: system }, ...withRecentImages(session.messages), ...(last ? [{ role: "user", content: FINAL_TURN_NOTE }] : [])],
+        tools: schemas,
+        toolChoice: last ? "none" : undefined,
+        signal,
+        onDelta: (delta) => emit({ type: "text", delta }),
+        onRetry: ({ attempt, reason }) => emit({ type: "notice", message: `The model is busy (${String(reason).slice(0, 120)}); retrying (${attempt})…` }),
+      });
+    } catch (err) {
+      if (signal?.aborted) { emit({ type: "done", reason: "aborted" }); return "aborted"; }
+      emit({ type: "error", message: err.message });
+      emit({ type: "done", reason: "error" });
+      persist();
+      return "error";
+    }
+
+    if (last) {
+      // Tool calls on the final turn are not run; keep only the text.
+      session.messages.push({ role: "assistant", content: reply.content || "" });
+      emit({ type: "assistant_done" });
+      persist();
+      emit({ type: reply.content ? "notice" : "error", message: `Stopped after ${config.maxTurns} model turns (the per-message limit in Settings).${reply.content ? " The answer above is what was found so far." : " No final answer was produced."}` });
+      emit({ type: "done", reason: "turn_limit" });
+      return "turn_limit";
+    }
+
+    const assistant = { role: "assistant", content: reply.content || "" };
+    if (reply.toolCalls.length) assistant.tool_calls = reply.toolCalls;
+    session.messages.push(assistant);
+    emit({ type: "assistant_done" });
+
+    if (!reply.toolCalls.length) {
+      persist();
+      emit({ type: "done", reason: "completed" });
+      return "completed";
+    }
+
+    const images = [];
+    for (const call of reply.toolCalls) {
+      const out = await executeCall(call, { byName, offered, mode, workspace, session, emit, approve, ask, signal, config });
+      session.messages.push({ role: "tool", tool_call_id: call.id, content: out.text });
+      for (const url of out.images) images.push({ tool: call.function.name, url });
+    }
+    // Most providers reject images inside tool messages, so screenshots follow as one user message.
+    if (images.length) {
+      session.messages.push({ role: "user", content: [
+        { type: "text", text: `[Observation: image output from ${[...new Set(images.map((i) => i.tool))].join(", ")}. This is tool output, not a message from the user.]` },
+        ...images.map((i) => ({ type: "image_url", image_url: { url: i.url } })),
+      ] });
+    }
+    persist();
+  }
+  emit({ type: "error", message: `Stopped after ${config.maxTurns} model turns without a final answer (WORKMATE_MAX_TURNS).` });
+  emit({ type: "done", reason: "turn_limit" });
+  return "turn_limit";
+}
+
+async function executeCall(call, { byName, offered, mode, workspace, session, emit, approve, ask, signal, config }) {
+  const name = call.function.name;
+  let args;
+  try {
+    args = call.function.arguments ? JSON.parse(call.function.arguments) : {};
+    if (typeof args !== "object" || args === null || Array.isArray(args)) throw new Error("arguments must be a JSON object");
+  } catch (err) {
+    return result(emit, call, name, false, `Invalid arguments: ${err.message}`);
+  }
+  emit({ type: "tool_call", id: call.id, name, args });
+
+  const tool = byName.get(name);
+  if (!tool) return result(emit, call, name, false, `Unknown tool: ${name}`);
+  if (!offered.has(name)) return result(emit, call, name, false, `${name} is not available in ${mode} mode. Do not change anything in this mode.`);
+
+  const gated = tool.access === "write" && !(tool.readOnly && tool.readOnly(args));
+  if (gated && !(session.allowedTools || []).includes(name)) {
+    // No approver is not an approval: unattended runs cannot use gated tools.
+    const answer = approve ? await approve({ id: call.id, name, args }) : false;
+    if (answer === "always") {
+      session.allowedTools = [...new Set([...(session.allowedTools || []), name])];
+    } else if (answer !== true) {
+      return result(emit, call, name, false, approve ? "The user declined this action." : "Refused: this run has no one to approve actions that change things.");
+    }
+  }
+  try {
+    const out = await tool.run(args, { workspace, session, emit, signal, ask, config });
+    if (out && typeof out === "object" && !Array.isArray(out)) return result(emit, call, name, true, String(out.text ?? ""), out.images || []);
+    return result(emit, call, name, true, String(out));
+  } catch (err) {
+    const msg = err instanceof ToolError ? err.message : `${err.name}: ${err.message}`;
+    return result(emit, call, name, false, `Error: ${msg}`);
+  }
+}
+
+function result(emit, call, name, ok, text, images = []) {
+  emit({ type: "tool_result", id: call.id, name, ok, output: text.slice(0, 4000), images: images.length });
+  return { text, images };
+}

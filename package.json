@@ -1,0 +1,19 @@
+{
+  "name": "workmate",
+  "version": "0.2.0",
+  "description": "A local AI work agent and desktop app: agent loop, Agent/Plan/Ask, sub-agents, web search, browser and computer use, memory, skills, MCP connectors, automations, Telegram and Slack.",
+  "type": "module",
+  "bin": {
+    "workmate": "bin/workmate.js"
+  },
+  "scripts": {
+    "start": "node bin/workmate.js serve",
+    "test": "node --test --test-timeout=90000 test/*.test.js",
+    "desktop": "npm --prefix desktop start",
+    "package:mac": "npm --prefix desktop run package && npm --prefix desktop run verify"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "license": "MIT"
+}

@@ -1,0 +1,120 @@
+// OpenAI-compatible chat-completions client with streaming and tool calls.
+// Works with OpenRouter and any other OpenAI-compatible endpoint.
+
+export class LLMError extends Error {
+  constructor(message, { status, retryable = false } = {}) {
+    super(message);
+    this.name = "LLMError";
+    this.status = status;
+    this.retryable = retryable;
+  }
+}
+
+export const RETRY_DELAYS_MS = [1000, 2000, 4000, 8000]; // one retry per entry, then give up
+const MAX_RETRY_AFTER_MS = 30000;
+// Errors a provider reports inside the stream that are worth waiting out.
+const TRANSIENT_RE = /overload|temporarily|rate.?limit|too many requests|capacity|timeout|timed out|unavailable|\b(429|500|502|503|504|529)\b/i;
+
+function explain(status, body) {
+  const snippet = String(body).slice(0, 400);
+  if (status === 401) return `Authentication failed (401). Check the API key in Settings. ${snippet}`;
+  if (status === 402) return `The provider refused for lack of credit (402); requests reserve max_tokens, so a lower max tokens setting or a top-up may help. ${snippet}`;
+  if (status === 429) return `Rate limited (429) after ${RETRY_DELAYS_MS.length} retries. Free models are often rate limited; try again later or pick another model. ${snippet}`;
+  return `Model request failed with HTTP ${status}. ${snippet}`;
+}
+
+const sleep = (ms, signal) => new Promise((resolve, reject) => {
+  if (signal?.aborted) return reject(signal.reason);
+  const t = setTimeout(resolve, ms);
+  signal?.addEventListener("abort", () => { clearTimeout(t); reject(signal.reason); }, { once: true });
+});
+
+function retryAfterMs(res, fallback) {
+  const v = res?.headers?.get("retry-after");
+  const s = v && Number(v);
+  return Number.isFinite(s) && s > 0 ? Math.min(s * 1000, MAX_RETRY_AFTER_MS) : fallback;
+}
+
+/**
+ * Stream one completion. Calls onDelta(text) for content as it arrives and
+ * returns { content, toolCalls, finishReason }. Transient failures are retried
+ * with backoff, but only while nothing has been streamed to the caller yet.
+ */
+export async function streamChat(config, { messages, tools, toolChoice, signal, onDelta = () => {}, onRetry = () => {} }) {
+  if (!config.apiKey) throw new LLMError("No API key: set OPENROUTER_API_KEY (or WORKMATE_API_KEY).");
+  const body = { model: config.model, messages, stream: true, max_tokens: config.maxTokens };
+  if (tools && tools.length) body.tools = tools;
+  if (toolChoice && body.tools) body.tool_choice = toolChoice;
+  const delays = config.retryDelaysMs ?? RETRY_DELAYS_MS;
+
+  for (let attempt = 0; ; attempt++) {
+    const canRetry = attempt < delays.length;
+    let res;
+    try {
+      res = await fetch(`${config.apiBase.replace(/\/$/, "")}/chat/completions`, {
+        method: "POST",
+        headers: { "content-type": "application/json", authorization: `Bearer ${config.apiKey}`, "x-title": "WorkMate" },
+        body: JSON.stringify(body),
+        signal,
+      });
+    } catch (err) {
+      if (signal?.aborted) throw err;
+      if (canRetry) { onRetry({ attempt: attempt + 1, reason: `network error: ${err.cause?.code || err.message}` }); await sleep(delays[attempt], signal); continue; }
+      throw new LLMError(`Network error: ${err.message}`, { retryable: true });
+    }
+    if (!res.ok) {
+      const text = await res.text().catch(() => "");
+      const retryable = res.status === 429 || res.status >= 500;
+      if (retryable && canRetry) { onRetry({ attempt: attempt + 1, reason: `HTTP ${res.status}` }); await sleep(retryAfterMs(res, delays[attempt]), signal); continue; }
+      throw new LLMError(explain(res.status, text), { status: res.status, retryable });
+    }
+    const out = { streamed: false };
+    try {
+      return await readStream(res, (d) => { out.streamed = true; onDelta(d); });
+    } catch (err) {
+      if (signal?.aborted) throw err;
+      const transient = err instanceof LLMError ? err.retryable : true; // a dropped stream is transient
+      if (transient && !out.streamed && canRetry) { onRetry({ attempt: attempt + 1, reason: err.message }); await sleep(delays[attempt], signal); continue; }
+      throw err instanceof LLMError ? err : new LLMError(`The model stream broke: ${err.message}`, { retryable: true });
+    }
+  }
+}
+
+async function readStream(res, onDelta) {
+  let content = "";
+  let finishReason = null;
+  const calls = []; // indexed by tool_call index
+  const decoder = new TextDecoder();
+  let buf = "";
+  for await (const chunk of res.body) {
+    buf += decoder.decode(chunk, { stream: true });
+    let nl;
+    while ((nl = buf.indexOf("\n")) >= 0) {
+      const line = buf.slice(0, nl).trim();
+      buf = buf.slice(nl + 1);
+      if (!line.startsWith("data:")) continue; // SSE comments such as ": OPENROUTER PROCESSING"
+      const data = line.slice(5).trim();
+      if (data === "[DONE]") continue;
+      let evt;
+      try { evt = JSON.parse(data); } catch { continue; }
+      if (evt.error) {
+        const msg = evt.error.message || JSON.stringify(evt.error);
+        throw new LLMError(`Provider error: ${msg}`, { status: evt.error.code, retryable: TRANSIENT_RE.test(`${msg} ${evt.error.code ?? ""}`) });
+      }
+      const choice = evt.choices?.[0];
+      if (!choice) continue;
+      const d = choice.delta || {};
+      if (d.content) { content += d.content; onDelta(d.content); }
+      for (const tc of d.tool_calls || []) {
+        const i = tc.index ?? calls.length;
+        calls[i] ??= { id: "", type: "function", function: { name: "", arguments: "" } };
+        if (tc.id) calls[i].id = tc.id;
+        if (tc.function?.name) calls[i].function.name += tc.function.name;
+        if (tc.function?.arguments) calls[i].function.arguments += tc.function.arguments;
+      }
+      if (choice.finish_reason) finishReason = choice.finish_reason;
+    }
+  }
+  const toolCalls = calls.filter(Boolean).map((c, i) => ({ ...c, id: c.id || `call_${i}` }));
+  return { content, toolCalls, finishReason };
+}

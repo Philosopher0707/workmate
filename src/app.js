@@ -1,0 +1,93 @@
+// The running application: one owner for live state (workspace, config, connectors,
+// channels, browser, computer) and for which tools a turn gets.
+import fs from "node:fs";
+import path from "node:path";
+import { runTurn as agentRunTurn, mcpToTools } from "./agent.js";
+import { loadConfig, saveSettings, publicSettings, parseEnvFile, envFile } from "./config.js";
+import { McpManager } from "./mcp.js";
+import { ChannelManager, saveChannelConfig } from "./channels.js";
+import { BrowserSession, browserTools, findBrowser } from "./browser.js";
+import { Computer, computerTools } from "./computer.js";
+
+export function createApp({ workspace, config = loadConfig(), chat, browser, computer } = {}) {
+  const app = {
+    workspace,
+    config,
+    chat,
+    mcp: new McpManager(),
+    browser: browser || new BrowserSession(),
+    computer: computer || new Computer(),
+    channels: null,
+
+    features() {
+      const env = { ...parseEnvFile(envFile()), ...process.env };
+      return {
+        browserUse: env.WORKMATE_BROWSER_USE !== "0",
+        computerUse: env.WORKMATE_COMPUTER_USE === "1" && process.platform === "darwin",
+        browserFound: Boolean(findBrowser()),
+      };
+    },
+
+    extraTools() {
+      const f = app.features();
+      return [
+        ...mcpToTools(app.mcp.connected()),
+        ...(f.browserUse ? browserTools(app.browser) : []),
+        ...(f.computerUse ? computerTools(app.computer) : []),
+      ];
+    },
+
+    runTurn(opts) {
+      return agentRunTurn({ config: app.config, extraTools: app.extraTools(), chat: app.chat, ...opts });
+    },
+
+    /** Persist settings and apply them to the running app (an explicit change beats the environment). */
+    updateSettings(changes) {
+      const { channels, features, ...model } = changes;
+      if (Object.keys(model).length) {
+        const fresh = saveSettings(model);
+        for (const [k, v] of Object.entries(model)) {
+          if (v === undefined) continue;
+          const s = String(v).trim();
+          // A cleared value falls back to the environment or default; a set value applies now.
+          app.config[k] = s === "" ? fresh[k] : (["maxTokens", "maxTurns", "subagentParallel"].includes(k) ? Number(s) : s);
+        }
+      }
+      if (features) {
+        const env = {};
+        if (features.browserUse !== undefined) env.WORKMATE_BROWSER_USE = features.browserUse ? "1" : "0";
+        if (features.computerUse !== undefined) env.WORKMATE_COMPUTER_USE = features.computerUse ? "1" : "0";
+        saveFeatureEnv(env);
+        for (const [k, v] of Object.entries(env)) process.env[k] = v;
+      }
+      if (channels) saveChannelConfig(channels);
+      return app.settings();
+    },
+
+    settings() {
+      return { ...publicSettings(app.config), features: app.features(), channels: app.channels?.status() };
+    },
+
+    async start({ mcp = true, channels = true } = {}) {
+      if (mcp) await app.mcp.startAll();
+      app.channels = new ChannelManager(app);
+      if (channels) await app.channels.restart();
+      return app;
+    },
+
+    async close() {
+      app.channels?.stopAll();
+      app.mcp.closeAll();
+      await app.browser.close();
+    },
+  };
+  return app;
+}
+
+// Feature flags live in ~/.workmate/.env next to the model settings.
+function saveFeatureEnv(env) {
+  fs.mkdirSync(path.dirname(envFile()), { recursive: true });
+  const current = parseEnvFile(envFile());
+  Object.assign(current, env);
+  fs.writeFileSync(envFile(), Object.entries(current).map(([k, v]) => `${k}=${v}`).join("\n") + "\n", { mode: 0o600 });
+}

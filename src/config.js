@@ -1,0 +1,116 @@
+// Configuration: one place decides where data lives and which model is used.
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+
+export const DATA_FOLDER = ".workmate";
+
+/** User-level data folder (~/.workmate), overridable for tests with WORKMATE_HOME. */
+export function userDir() {
+  return process.env.WORKMATE_HOME || path.join(os.homedir(), DATA_FOLDER);
+}
+
+/** Project-level data folder ({workspace}/.workmate). */
+export function projectDir(workspace) {
+  return path.join(workspace, DATA_FOLDER);
+}
+
+export const envFile = () => path.join(userDir(), ".env");
+
+/** Parse a dotenv-style file into an object. Values are never logged. */
+export function parseEnvFile(file) {
+  const out = {};
+  if (!file || !fs.existsSync(file)) return out;
+  for (const line of fs.readFileSync(file, "utf8").split(/\r?\n/)) {
+    const m = line.match(/^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)\s*$/);
+    if (!m) continue;
+    let v = m[2];
+    if ((v.startsWith('"') && v.endsWith('"')) || (v.startsWith("'") && v.endsWith("'"))) v = v.slice(1, -1);
+    out[m[1]] = v;
+  }
+  return out;
+}
+
+/** Write a JSON file atomically, private to the user when it may hold secrets. */
+export function writeJsonFile(file, value, { secret = false } = {}) {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const tmp = `${file}.${process.pid}.tmp`;
+  fs.writeFileSync(tmp, JSON.stringify(value, null, 1), { mode: secret ? 0o600 : 0o644 });
+  fs.renameSync(tmp, file);
+}
+
+export function readJsonFile(file, fallback) {
+  if (!fs.existsSync(file)) return fallback;
+  return JSON.parse(fs.readFileSync(file, "utf8"));
+}
+
+// Settings the UI may change, mapped to their environment names.
+export const SETTING_KEYS = {
+  apiKey: "WORKMATE_API_KEY",
+  apiBase: "WORKMATE_API_BASE",
+  model: "WORKMATE_MODEL",
+  imageModel: "WORKMATE_IMAGE_MODEL",
+  maxTokens: "WORKMATE_MAX_TOKENS",
+  maxTurns: "WORKMATE_MAX_TURNS",
+  language: "WORKMATE_LANGUAGE",
+  tavilyKey: "TAVILY_API_KEY",
+  braveKey: "BRAVE_API_KEY",
+  searchProvider: "WORKMATE_SEARCH_PROVIDER",
+  subagentParallel: "WORKMATE_SUBAGENT_PARALLEL",
+};
+export const SECRET_SETTINGS = new Set(["apiKey", "tavilyKey", "braveKey"]);
+
+/**
+ * Resolve the model configuration. Precedence: explicit overrides, then process
+ * environment, then ~/.workmate/.env, then defaults.
+ */
+export function loadConfig(overrides = {}) {
+  const fileEnv = parseEnvFile(envFile());
+  const get = (k) => overrides[k] ?? process.env[k] ?? fileEnv[k];
+  return {
+    apiBase: get("WORKMATE_API_BASE") || "https://openrouter.ai/api/v1",
+    apiKey: get("WORKMATE_API_KEY") || get("OPENROUTER_API_KEY") || "",
+    model: get("WORKMATE_MODEL") || "openai/gpt-4o-mini",
+    imageModel: get("WORKMATE_IMAGE_MODEL") || "google/gemini-2.5-flash-image",
+    maxTokens: Number(get("WORKMATE_MAX_TOKENS") || 4096),
+    maxTurns: Number(get("WORKMATE_MAX_TURNS") || 25),
+    language: get("WORKMATE_LANGUAGE") || "the same language the user writes in",
+    tavilyKey: get("TAVILY_API_KEY") || "",
+    braveKey: get("BRAVE_API_KEY") || "",
+    searchUrl: get("WORKMATE_SEARCH_URL") || "https://html.duckduckgo.com/html/",
+    // auto: Tavily or Brave when a key is set, else DuckDuckGo. openrouter: OpenRouter's paid web search.
+    searchProvider: get("WORKMATE_SEARCH_PROVIDER") || "auto",
+    subagentParallel: Number(get("WORKMATE_SUBAGENT_PARALLEL") || 3),
+  };
+}
+
+/** Validate and persist settings to ~/.workmate/.env (mode 600), then return the new config. */
+export function saveSettings(changes) {
+  const current = parseEnvFile(envFile());
+  for (const [k, v] of Object.entries(changes)) {
+    const env = SETTING_KEYS[k];
+    if (!env) throw new Error(`unknown setting: ${k}`);
+    if (v === undefined) continue;
+    const s = String(v).trim();
+    if (/[\r\n]/.test(s)) throw new Error(`${k} must be a single line`);
+    if (k === "searchProvider" && s && !["auto", "tavily", "brave", "duckduckgo", "openrouter"].includes(s)) throw new Error("searchProvider must be auto, tavily, brave, duckduckgo or openrouter");
+    if (k === "subagentParallel" && s && !(Number.isInteger(Number(s)) && Number(s) >= 1 && Number(s) <= 8)) throw new Error("subagentParallel must be 1-8");
+    if ((k === "maxTokens" || k === "maxTurns") && s && !(Number.isInteger(Number(s)) && Number(s) > 0 && Number(s) <= 1_000_000)) throw new Error(`${k} must be a positive integer`);
+    if (k === "apiBase" && s && !/^https?:\/\//.test(s)) throw new Error("apiBase must be an http(s) URL");
+    if (s) current[env] = s; else delete current[env];
+  }
+  fs.mkdirSync(userDir(), { recursive: true });
+  const tmp = `${envFile()}.${process.pid}.tmp`;
+  fs.writeFileSync(tmp, Object.entries(current).map(([k, v]) => `${k}=${v}`).join("\n") + "\n", { mode: 0o600 });
+  fs.renameSync(tmp, envFile());
+  return loadConfig();
+}
+
+/** Settings as the UI may see them: secrets reduced to whether they are set. */
+export function publicSettings(config) {
+  const out = {};
+  for (const k of Object.keys(SETTING_KEYS)) {
+    out[k] = SECRET_SETTINGS.has(k) ? Boolean(config[k]) : config[k];
+  }
+  return out;
+}

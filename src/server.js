@@ -1,0 +1,210 @@
+// The agent daemon: serves the UI, streams agent events over SSE, holds pending
+// approvals and questions, runs the automation scheduler, and exposes settings,
+// connectors, skills and channels. Binds to 127.0.0.1 only.
+import crypto from "node:crypto";
+import fs from "node:fs";
+import http from "node:http";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { MODES } from "./agent.js";
+import { createApp } from "./app.js";
+import { createSession, getSession, listSessions } from "./sessions.js";
+import { automationUpdate, dueAutomations, loadAutomations, recordRun } from "./automations.js";
+import { listAllSkills, setSkillEnabled } from "./skills.js";
+import { loadMemory, memoryDir } from "./memory.js";
+import { resolveInWorkspace } from "./tools.js";
+
+const PUBLIC = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "public");
+const BODY_LIMIT = 1_000_000;
+const WAIT_TIMEOUT_MS = 10 * 60 * 1000;
+const SCHEDULER_TICK_MS = 30000;
+const MIME = { ".html": "text/html", ".htm": "text/html", ".md": "text/plain; charset=utf-8", ".txt": "text/plain; charset=utf-8", ".json": "application/json", ".csv": "text/csv", ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp", ".gif": "image/gif", ".svg": "image/svg+xml", ".pdf": "application/pdf" };
+
+export async function startServer({ workspace, config, port = 4317, host = "127.0.0.1", mcp = true, channels = true, scheduler = true, chat, app: givenApp } = {}) {
+  const token = crypto.randomBytes(16).toString("hex");
+  const app = givenApp || createApp({ workspace, config, chat });
+  await app.start({ mcp, channels });
+  const pending = new Map(); // `${sessionId}:${id}` -> resolve, for approvals and questions
+  const running = new Map(); // session id -> AbortController
+
+  const json = (res, code, body) => { res.writeHead(code, { "content-type": "application/json" }); res.end(JSON.stringify(body)); };
+  const readBody = (req) => new Promise((resolve, reject) => {
+    let size = 0; const chunks = [];
+    req.on("data", (c) => { size += c.length; if (size > BODY_LIMIT) { reject(new Error("body too large")); req.destroy(); } else chunks.push(c); });
+    req.on("end", () => { try { resolve(chunks.length ? JSON.parse(Buffer.concat(chunks)) : {}); } catch { reject(new Error("invalid JSON")); } });
+    req.on("error", reject);
+  });
+
+  async function runAutomation(a) {
+    const session = createSession(a.workspace || app.workspace, `⏰ ${a.title}`);
+    let outcome = "error";
+    try {
+      // Unattended: no approver and nobody to ask, so anything that changes things is refused.
+      outcome = await app.runTurn({ session, text: a.prompt, mode: "agent" });
+    } finally {
+      recordRun(a.id, new Date(), outcome);
+    }
+    return session.id;
+  }
+
+  let tickBusy = false;
+  const tick = async () => {
+    if (tickBusy) return;
+    tickBusy = true;
+    try { for (const a of dueAutomations()) await runAutomation(a); }
+    catch (err) { console.error("scheduler:", err.message); }
+    finally { tickBusy = false; }
+  };
+  const timer = scheduler ? setInterval(tick, SCHEDULER_TICK_MS) : null;
+
+  const state = () => ({
+    workspace: app.workspace, model: app.config.model, hasKey: Boolean(app.config.apiKey), modes: MODES,
+    sessions: listSessions(),
+    skills: listAllSkills(app.workspace).map(({ name, description, level, enabled }) => ({ name, description, level, enabled })),
+    memory: loadMemory(app.workspace).map(({ scope, kind, file }) => ({ scope, kind, file })),
+    automations: loadAutomations(),
+    mcp: app.mcp.status(),
+    settings: app.settings(),
+    running: [...running.keys()],
+  });
+
+  const server = http.createServer(async (req, res) => {
+    const url = new URL(req.url, `http://${req.headers.host}`);
+    try {
+      // Host check blocks DNS rebinding; the token blocks cross-site requests.
+      if (!/^(127\.0\.0\.1|localhost)(:\d+)?$/.test(req.headers.host || "")) return json(res, 403, { error: "bad host" });
+      if (req.method === "GET" && url.pathname === "/") {
+        const html = fs.readFileSync(path.join(PUBLIC, "index.html"), "utf8").replace("__WORKMATE_TOKEN__", token);
+        res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" });
+        return res.end(html);
+      }
+      if (!url.pathname.startsWith("/api/")) return json(res, 404, { error: "not found" });
+      if (req.headers["x-workmate-token"] !== token && url.searchParams.get("token") !== token) return json(res, 401, { error: "bad token" });
+
+      const parts = url.pathname.split("/").filter(Boolean); // ["api", ...]
+      const [, area, id, action] = parts;
+
+      if (req.method === "GET" && area === "state") return json(res, 200, state());
+
+      if (area === "settings") {
+        if (req.method === "GET") return json(res, 200, app.settings());
+        if (req.method === "POST") {
+          const body = await readBody(req);
+          const out = app.updateSettings(body);
+          if (body.channels) await app.channels.restart();
+          return json(res, 200, body.channels ? app.settings() : out);
+        }
+      }
+
+      if (area === "sessions") {
+        if (req.method === "POST" && !id) return json(res, 200, createSession(app.workspace));
+        const session = id && getSession(id);
+        if (!session) return json(res, 404, { error: "no such session" });
+        if (req.method === "GET" && !action) return json(res, 200, session);
+        if (req.method === "POST" && action === "stop") { running.get(id)?.abort(); return json(res, 200, { ok: true }); }
+        if (req.method === "POST" && action === "messages") {
+          if (running.has(session.id)) return json(res, 409, { error: "this session is already running" });
+          const { text, mode = "agent" } = await readBody(req);
+          if (typeof text !== "string" || !text.trim()) return json(res, 400, { error: "text is required" });
+          if (!MODES.includes(mode)) return json(res, 400, { error: "unknown mode" });
+
+          res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-store", connection: "keep-alive" });
+          const send = (evt) => res.write(`data: ${JSON.stringify(evt)}\n\n`);
+          const ac = new AbortController();
+          running.set(session.id, ac);
+          res.on("close", () => { if (!res.writableEnded) ac.abort(); });
+          const wait = (key, event) => new Promise((resolve) => {
+            const pid = `${session.id}:${key}`;
+            const t = setTimeout(() => done(null), WAIT_TIMEOUT_MS);
+            const done = (v) => { clearTimeout(t); pending.delete(pid); resolve(v); };
+            pending.set(pid, done);
+            ac.signal.addEventListener("abort", () => done(null), { once: true });
+            send({ ...event, pendingId: pid });
+          });
+          const approve = async ({ id: callId, name, args }) => {
+            const v = await wait(callId, { type: "approval", name, args });
+            return v === "always" ? "always" : v === true;
+          };
+          const ask = async ({ question, options }) => (await wait(crypto.randomBytes(4).toString("hex"), { type: "question", question, options })) || "";
+          try { await app.runTurn({ session, text, mode, emit: send, approve, ask, signal: ac.signal }); }
+          finally { running.delete(session.id); res.end(); }
+          return;
+        }
+      }
+
+      // Answers to approvals ({ value: true | false | "always" }) and questions ({ value: "text" }).
+      if (req.method === "POST" && (area === "approvals" || area === "answers")) {
+        const body = await readBody(req);
+        const pid = body.pendingId ?? body.approvalId;
+        const done = pending.get(pid);
+        if (!done) return json(res, 404, { error: "nothing is waiting for this answer" });
+        const value = area === "approvals" ? (body.value === "always" ? "always" : body.value === true || body.approve === true) : String(body.value ?? "");
+        done(value);
+        return json(res, 200, { ok: true });
+      }
+
+      if (req.method === "GET" && area === "file") {
+        const f = resolveInWorkspace(app.workspace, url.searchParams.get("path"));
+        if (!fs.existsSync(f) || !fs.statSync(f).isFile()) return json(res, 404, { error: "no such file" });
+        const type = MIME[path.extname(f).toLowerCase()] || "application/octet-stream";
+        // Served files are sandboxed: no scripts from deliverables run with the app's token.
+        res.writeHead(200, { "content-type": type, "content-security-policy": "sandbox", "x-content-type-options": "nosniff" });
+        return fs.createReadStream(f).pipe(res);
+      }
+
+      if (area === "automations") {
+        if (req.method === "GET") return json(res, 200, loadAutomations());
+        if (req.method === "POST" && action === "run") {
+          const a = loadAutomations().find((x) => x.id === id);
+          if (!a) return json(res, 404, { error: "no such automation" });
+          return json(res, 200, { sessionId: await runAutomation(a) });
+        }
+        if (req.method === "POST") return json(res, 200, automationUpdate(await readBody(req), app.workspace));
+        if (req.method === "DELETE" && id) return json(res, 200, automationUpdate({ mode: "delete", id }, app.workspace));
+      }
+
+      if (area === "mcp" && req.method === "POST" && id) {
+        if (action === "trust") return json(res, 200, await app.mcp.trust(id));
+        if (action === "untrust") { app.mcp.untrust(id); return json(res, 200, { ok: true }); }
+      }
+
+      if (area === "skills" && req.method === "POST" && id && (action === "enable" || action === "disable")) {
+        if (!listAllSkills(app.workspace).some((s) => s.name === id)) return json(res, 404, { error: "no such skill" });
+        setSkillEnabled(id, action === "enable");
+        return json(res, 200, { ok: true });
+      }
+
+      if (area === "channels" && req.method === "POST" && id === "restart") return json(res, 200, await app.channels.restart());
+
+      if (area === "memory" && req.method === "GET") {
+        const scope = url.searchParams.get("scope") === "user" ? "user" : "project";
+        const name = url.searchParams.get("name") || "MEMORY.md";
+        if (!/^(MEMORY|\d{4}-\d{2}-\d{2})\.md$/.test(name)) return json(res, 400, { error: "bad memory file" });
+        const f = path.join(memoryDir(scope, app.workspace), name);
+        return json(res, 200, { file: f, text: fs.existsSync(f) ? fs.readFileSync(f, "utf8") : "" });
+      }
+
+      return json(res, 404, { error: "not found" });
+    } catch (err) {
+      if (!res.headersSent) json(res, 400, { error: err.message });
+      else res.end();
+    }
+  });
+
+  await new Promise((resolve, reject) => { server.once("error", reject); server.listen(port, host, resolve); });
+  const actualPort = server.address().port;
+  return {
+    url: `http://${host}:${actualPort}/`,
+    port: actualPort,
+    token,
+    app,
+    tick,
+    close: async () => {
+      if (timer) clearInterval(timer);
+      for (const ac of running.values()) ac.abort();
+      await app.close();
+      server.closeAllConnections?.();
+      await new Promise((r) => server.close(r));
+    },
+  };
+}

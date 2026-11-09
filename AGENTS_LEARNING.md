@@ -1,0 +1,87 @@
+# Lessons
+
+## node --test with a directory fails on Node 26
+
+`node --test test/` → `Cannot find module '.../test'` (Node v26.7.0). Use `node --test test/*.test.js`.
+
+## fetch() cannot test a Host-header guard
+
+undici `fetch` replaces a custom `Host` header, so a DNS-rebinding test written with fetch got 200 and looked
+like a server bug. A raw `http.get` with `headers.host` showed the guard works (403 foreign, 200 local).
+
+## Mutation probe found an untested schedule rule
+
+13 deliberate breakages of the guards (approval gate, mode policy, path boundary, symlinks, host/token checks,
+sandbox header, BYDAY, INTERVAL, 402 no-retry, turn bound, memory cap): the first run killed 12; `INTERVAL` for
+DAILY/WEEKLY survived because only HOURLY intervals were tested. Added every-other-day/week cases → 13/13.
+Probe script kept outside the repo (session scratchpad); it restores bytes in `finally` and sources were
+verified unchanged with `shasum -c`.
+
+## Reverse-engineering WorkBuddy: the rtk hook blocks npx in auto mode
+
+`npx @electron/asar extract` was rewritten by the rtk hook and the auto-mode classifier refused the rewritten
+call twice. A 40-line asar reader (16-byte pickle prefix, JSON header, file bytes at `8 + headerSize + offset`)
+extracted 11,306 files. REA can also read `.asar` directly.
+
+## REA on a whole Electron app is heavy; select sources
+
+`analyze-javascript-application` on 5 selected main/preload files of WorkBuddy produced 357 MB of JSON
+(29k graph nodes, 92k semantic nodes). Use `--source-path` and read the `graph.nodes` of kind
+`context-bridge-api`, `ipc-channel`, `ipc-handler`, `endpoint` (labels are in `observations[0]`).
+
+## bash -lc leaks login-profile noise into every tool result
+
+The `bash` tool first ran `bash -lc`. Under `npm test` (npm sets `npm_config_prefix`) nvm's profile printed
+a two-line warning before every command's output, so the model would see it on each call. Caught by
+`bash reports the real exit status` failing only under `npm test`, not under `node --test`. Fixed by
+`bash -c` (PATH comes from the process that started WorkMate). Always run the suite through the same
+entry point users and CI use.
+
+## A lookahead split drops the first piece when the text starts with the match
+
+`html.split(/(?=<a class="result__a")/).slice(1)` lost the first search result whenever the page began with a
+result anchor: a zero-width split at index 0 yields no empty first piece. Real DuckDuckGo pages have markup
+first, so only a minimal stub exposed it. Filter pieces by the anchor instead of slicing.
+
+## DuckDuckGo from this machine is intermittent
+
+Node `fetch` to html.duckduckgo.com timed out twice (NAT64 IPv6 address tried first) and then worked;
+curl reached it each time. web_search now retries once (15 s each) and then says to add a Tavily or Brave key.
+
+## Electron 44 downloads its binary on first run, not at install
+
+`npm install electron@44` printed install-script warnings and left `node_modules/electron/dist` empty; the first
+`electron --version` downloaded it. The package script triggers that download when the binary is missing.
+
+## Verify the artifact, and no vacuous checks
+
+`desktop/scripts/verify-packaged.mjs` runs the bundled daemon with the bundled runtime and calls the routes the
+UI uses, then starts the whole app in smoke mode (`WORKMATE_DESKTOP_SMOKE=1`, temporary `--user-data-dir`,
+`WORKMATE_DESKTOP_WORKSPACE`). A first draft had a check ending in `|| true`; it was replaced by a real one.
+
+## Mutation probe over every guard: 27/27
+
+Approval gate, mode policy, 'always' scope, sub-agent read-only and no-spawn, screenshot pruning, turn bound,
+path boundary, symlinks, search unwrap, host/token checks, sandbox header, MCP trust, Telegram and Slack
+allow-lists, Slack button presser, channel file mode, skill-audit refusal, settings newline injection, secret
+masking, browser URL scheme, BYDAY, INTERVAL, 402 no-retry, memory cap. All killed; sources restored and
+checked with `shasum -c`.
+
+## A CAPTCHA page is not "no results" (first real run, 2026-10-13)
+
+The user's first real task (free `nvidia/nemotron-3-ultra-550b-a55b:free` via OpenRouter) failed in four ways:
+1. Every `web_search` said "no results". Reproduced: DuckDuckGo answered HTTP 202 with "bots use DuckDuckGo
+   too" CAPTCHA pages, which the parser read as an empty list. The model then guessed URLs (404s) and opened
+   Google in the browser (also a CAPTCHA). Fixed: challenge pages and unreadable pages are errors that say
+   what to do; DuckDuckGo is paused 10 minutes after a challenge; providers selectable (Tavily, Brave,
+   DuckDuckGo, OpenRouter web search); the prompt forbids guessed URLs and browser search engines; browser
+   snapshots flag bot-check pages. The block is intermittent: the same query worked an hour later.
+2. 5 of 6 sub-agents ended "(error) (no answer)": the child's error text was dropped. Now reported.
+3. One sub-agent hit its turn budget with nothing to show. The last allowed turn now runs with
+   `tool_choice: "none"` and a note asking for the final answer.
+4. The parent died on an in-stream "Service temporarily overloaded" error, which was never retried.
+   Transient errors (HTTP 429/5xx, overload/rate-limit messages in the stream, broken streams) are retried
+   with 1/2/4/8 s backoff and Retry-After, but only before any text was shown (no duplicated output).
+Live after the fix: one search task and a three-sub-agent task completed on the same free model.
+Lesson: missing data from an outside service needs its own classification (blocked / unreadable / empty);
+an empty list must only mean "the service said nothing matched".

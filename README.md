@@ -1,0 +1,137 @@
+# WorkMate
+
+A local AI work agent and macOS desktop app, re-engineered from how WorkBuddy AI works and written from
+scratch. It runs an agent loop against any OpenAI-compatible model (OpenRouter by default) inside one folder,
+your workspace.
+
+How WorkBuddy itself is built, as found with REA, and how WorkMate maps to it:
+[knowledge/workbuddy-analysis.md](knowledge/workbuddy-analysis.md).
+
+## What it does
+
+| Area | What you get |
+|---|---|
+| Modes | **Agent** does the work, **Plan** proposes steps first (then *Run this plan*), **Ask** only talks and reads |
+| Files & shell | read, list, grep, write, edit files in the workspace; run shell commands |
+| Research | `web_search` (Tavily, Brave, or keyless DuckDuckGo), `web_fetch`, parallel read-only **sub-agents** (`task`) |
+| Hands-on | **browser use** (its own Chrome window and profile), **computer use** on macOS (screen, mouse, keyboard; off by default) |
+| Output | task list, `present_files` deliverables, `image_gen` through an image-capable model |
+| Asking | `ask_user` questions with option buttons |
+| Memory | `MEMORY.md` + daily logs, per project and per user, injected into every prompt |
+| Skills | built-in `deep-research`, `data-analysis`, `html-slides`, `skill-creator`; install more with a security audit |
+| Connectors | MCP servers over stdio or Streamable HTTP; a new or changed server runs only after you click **Trust** |
+| Automations | one-time or recurring (HOURLY/DAILY/WEEKLY RRULE) tasks run by the daemon's scheduler |
+| Channels | talk to it from **Telegram** or **Slack** (Socket Mode), with approval buttons and allow-lists |
+| Desktop | Electron window, tray, menus, notifications, folder picker; the agent runs in a supervised daemon |
+
+**Approvals.** Anything that writes, runs a command, clicks in a browser, controls the computer, installs a skill,
+calls a connector, generates an image or schedules work waits for *Allow* (or *Always allow in this task*).
+Runs with nobody to approve (automations, sub-agents, `run` without a terminal) are refused those actions.
+
+## Run it
+
+Needs Node 22 or later for the daemon and CLI. No runtime dependencies.
+
+**Desktop app (macOS):**
+
+```bash
+cd desktop && npm install && npm run package && open dist/WorkMate.app
+```
+
+or, without packaging, `npm run desktop` from the project root. Open **Settings** and paste your OpenRouter key.
+
+**Daemon + browser UI:**
+
+```bash
+node bin/workmate.js serve --workspace ~/some/project --open
+```
+
+**One-off from the terminal:**
+
+```bash
+node bin/workmate.js run "Summarise the CSV files here into report.md" --workspace ~/some/project
+```
+
+## Settings
+
+All of these can be set in the app's Settings dialog (saved to `~/.workmate/.env`, mode 600) or the environment:
+
+| Variable | Default |
+|---|---|
+| `OPENROUTER_API_KEY` / `WORKMATE_API_KEY` | none (required) |
+| `WORKMATE_MODEL` | `openai/gpt-4o-mini` (pick a model with good tool calling) |
+| `WORKMATE_IMAGE_MODEL` | `google/gemini-2.5-flash-image` |
+| `WORKMATE_API_BASE` | `https://openrouter.ai/api/v1` |
+| `WORKMATE_MAX_TOKENS` / `WORKMATE_MAX_TURNS` | `4096` / `25` |
+| `TAVILY_API_KEY`, `BRAVE_API_KEY` | optional search providers |
+| `WORKMATE_BROWSER_USE` | on (`0` turns it off) |
+| `WORKMATE_COMPUTER_USE` | off (`1` turns it on) |
+| `WORKMATE_CHROME` | path to a Chrome/Chromium executable (found automatically otherwise) |
+| `WORKMATE_HOME` | `~/.workmate` |
+
+Channels live in `~/.workmate/channels.json` (mode 600), edited from Settings:
+
+- **Telegram:** create a bot with @BotFather, paste the token, enable, then message the bot: it replies with your
+  chat id, which you add to the allow-list. Commands: `/new`, `/mode agent|plan|ask`, `/stop`.
+- **Slack:** create an app with Socket Mode on, an app-level token (`connections:write`) and a bot token
+  (`chat:write`, `app_mentions:read`, `im:history`, `files:write`), subscribe to `app_mention` and `message.im`,
+  enable Interactivity. Add allowed user ids.
+
+Connectors: ask WorkMate to add one ("add the GitHub MCP server"), or edit `~/.workmate/mcp.json`:
+
+```json
+{ "mcpServers": {
+  "filesystem": { "command": "npx", "args": ["-y", "@modelcontextprotocol/server-filesystem", "/Users/me/Documents"] },
+  "remote": { "url": "https://example.com/mcp", "headers": { "Authorization": "Bearer …" } }
+} }
+```
+
+Then click **Trust** next to it in the sidebar.
+
+Computer use needs **Screen Recording** and **Accessibility** permission for the app that runs WorkMate
+(System Settings → Privacy & Security). The input helper is compiled with `swiftc` on first use.
+
+## Test
+
+```bash
+npm test                      # 46 tests: units, agent loop, daemon API, MCP, channels, real browser
+npm run package:mac           # build desktop/dist/WorkMate.app and verify the packaged artifact
+```
+
+Tests drive the real code against local fakes (model API, Telegram, Slack Socket Mode, MCP over stdio and HTTP)
+and a real headless Chromium when one is installed; they need no keys and make no outside calls.
+
+## Layout
+
+```
+bin/workmate.js        CLI: serve | run   (serve --ready-json is the desktop handshake)
+src/app.js             composition root: live config, connectors, channels, browser, computer
+src/agent.js           agent loop, mode → tool policy, approvals, sub-agents, image observations
+src/llm.js             OpenAI-compatible streaming client, bounded retries
+src/tools.js           built-in tools, workspace boundary, web search, image generation
+src/browser.js         browser use over the Chrome DevTools Protocol
+src/computer.js        macOS computer use (screencapture + Swift CoreGraphics helper)
+src/channels.js        Telegram and Slack channels
+src/mcp.js             MCP stdio and HTTP clients, trust manager, mcp_config
+src/skills.js          skill discovery, enable/disable, audit, install
+src/memory.js          MEMORY.md + daily logs
+src/automations.js     schedule store and next-run calculation
+src/prompt.js          system prompt
+src/server.js          the daemon: HTTP API, SSE, approvals, questions, scheduler
+public/index.html      the UI
+skills/                built-in skills
+desktop/               Electron shell (main.cjs, preload.cjs), packaging and verification scripts
+```
+
+## Security model
+
+- The daemon binds to 127.0.0.1; every API call needs the per-start token in the page, and the Host header must be
+  `127.0.0.1` or `localhost`. The desktop window loads only the daemon's origin; its preload exposes two actions.
+- File tools resolve real paths and refuse anything outside the workspace, including through symlinks.
+  Files opened from the UI are served with `Content-Security-Policy: sandbox`.
+- `bash` and computer use act with your user's permissions after you approve them. They are not sandboxes.
+- Browser use runs in its own profile (`~/.workmate/browser-profile`), never your everyday browser.
+- MCP servers get only `PATH`, `HOME` and the `env` you configure. A changed server definition must be trusted again.
+- Skills are audited before install (static patterns: remote code piped to a shell, credential reads, secret
+  exfiltration, instructions to hide actions, …); risky ones need your explicit confirmation.
+- Channel, connector and settings files holding secrets are written with mode 600; the UI never receives secrets back.

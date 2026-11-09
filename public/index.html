@@ -1,0 +1,396 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WorkMate</title>
+<style>
+:root {
+  --bg: #f7f7f5; --panel: #ffffff; --ink: #1d1d1b; --muted: #6b6b66; --line: #e4e4df;
+  --accent: #2f6fde; --accent-ink: #fff; --ok: #1f8a4c; --bad: #c0392b; --warn-bg: #fff6e0; --code: #f1f1ee; --q-bg: #eaf1ff;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #161615; --panel: #1f1f1d; --ink: #ecece8; --muted: #9a9a94; --line: #33332f;
+    --accent: #6c9cff; --accent-ink: #0d0d0c; --ok: #4cc27f; --bad: #ff7a6b; --warn-bg: #3a3220; --code: #2a2a27; --q-bg: #1f2a40; }
+}
+* { box-sizing: border-box; }
+body { margin: 0; font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; background: var(--bg); color: var(--ink); height: 100vh; display: flex; overflow: hidden; }
+button { font: inherit; cursor: pointer; border: 1px solid var(--line); background: var(--panel); color: var(--ink); border-radius: 8px; padding: 6px 12px; }
+button.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+button.link { border: 0; background: none; color: var(--accent); padding: 0; font-size: 12px; }
+button:disabled { opacity: .5; cursor: default; }
+aside { width: 270px; border-right: 1px solid var(--line); padding: 16px 12px; display: flex; flex-direction: column; gap: 14px; overflow-y: auto; flex-shrink: 0; }
+aside h1 { font-size: 17px; margin: 0 4px; display: flex; justify-content: space-between; align-items: center; }
+aside h2 { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 0 4px 4px; display: flex; justify-content: space-between; }
+.item { padding: 6px 8px; border-radius: 6px; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.item:hover, .item.active { background: var(--code); }
+.row-item { display: flex; justify-content: space-between; align-items: center; gap: 6px; padding: 3px 8px; font-size: 12.5px; }
+.row-item span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.small { font-size: 12px; color: var(--muted); }
+main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+#topbar { display: flex; justify-content: space-between; align-items: center; padding: 8px 16px; border-bottom: 1px solid var(--line); font-size: 12.5px; color: var(--muted); gap: 8px; }
+#log { flex: 1; overflow-y: auto; padding: 24px max(16px, calc(50% - 380px)); }
+.msg { margin: 0 0 16px; overflow-wrap: anywhere; }
+.msg.user { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 10px 14px; margin-left: 15%; }
+.msg pre { background: var(--code); padding: 10px; border-radius: 8px; overflow-x: auto; }
+.msg code { background: var(--code); padding: 1px 4px; border-radius: 4px; font-size: 13px; }
+.msg pre code { padding: 0; background: none; }
+.msg table { border-collapse: collapse; margin: 6px 0; } .msg td, .msg th { border: 1px solid var(--line); padding: 4px 8px; }
+.tool { font-size: 12.5px; color: var(--muted); border-left: 2px solid var(--line); padding: 2px 10px; margin: 6px 0; }
+.tool summary { cursor: pointer; }
+.tool .ok { color: var(--ok); } .tool .bad { color: var(--bad); }
+.tool pre { white-space: pre-wrap; max-height: 240px; overflow: auto; background: var(--code); padding: 8px; border-radius: 6px; }
+.card { border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px; margin: 8px 0; }
+.approval { background: var(--warn-bg); } .question { background: var(--q-bg); }
+.card pre { white-space: pre-wrap; max-height: 200px; overflow: auto; font-size: 12px; }
+.actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 6px; }
+.files a { display: inline-block; margin: 4px 8px 4px 0; padding: 6px 10px; border: 1px solid var(--line); border-radius: 8px; color: var(--accent); text-decoration: none; background: var(--panel); }
+.files img { max-width: 320px; border-radius: 8px; display: block; margin-top: 6px; }
+.error { color: var(--bad); }
+.sub { font-size: 12.5px; color: var(--muted); margin: 2px 0 2px 12px; }
+#todos { border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; margin: 0 max(16px, calc(50% - 380px)) 8px; background: var(--panel); display: none; font-size: 13px; }
+#todos div.completed { text-decoration: line-through; color: var(--muted); }
+footer { padding: 12px max(16px, calc(50% - 380px)) 18px; }
+.composer { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 8px; }
+textarea { width: 100%; border: 0; outline: 0; resize: none; background: transparent; color: var(--ink); font: inherit; min-height: 52px; max-height: 240px; padding: 4px 6px; }
+.row { display: flex; align-items: center; gap: 8px; justify-content: space-between; }
+.modes { display: flex; gap: 2px; background: var(--code); border-radius: 8px; padding: 2px; }
+.modes button { border: 0; background: transparent; padding: 4px 10px; }
+.modes button.on { background: var(--panel); box-shadow: 0 1px 2px rgba(0,0,0,.12); }
+#banner { padding: 8px 16px; background: var(--warn-bg); border-bottom: 1px solid var(--line); display: none; }
+.empty { color: var(--muted); text-align: center; margin-top: 14vh; }
+.empty h2 { color: var(--ink); font-weight: 600; }
+.chips { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; margin-top: 16px; }
+.chips button { font-size: 13px; }
+dialog { border: 1px solid var(--line); border-radius: 12px; background: var(--panel); color: var(--ink); width: min(560px, 94vw); max-height: 88vh; }
+dialog label { display: block; margin: 10px 0 2px; font-size: 12px; color: var(--muted); }
+dialog input:not([type=checkbox]), dialog textarea, dialog select { width: 100%; border: 1px solid var(--line); border-radius: 6px; padding: 6px; background: var(--bg); color: var(--ink); font: inherit; }
+dialog fieldset { border: 1px solid var(--line); border-radius: 8px; margin: 12px 0; }
+dialog legend { font-size: 12px; font-weight: 600; padding: 0 4px; }
+.check { display: flex; gap: 8px; align-items: center; margin: 8px 0 2px; font-size: 13px; color: var(--ink); }
+pre.mem { white-space: pre-wrap; background: var(--code); padding: 10px; border-radius: 8px; max-height: 60vh; overflow: auto; font-size: 12.5px; }
+@media (max-width: 720px) { aside { display: none; } }
+</style>
+</head>
+<body>
+<aside>
+  <h1>WorkMate <button class="link" id="openSettings" title="Settings">⚙︎ Settings</button></h1>
+  <button class="primary" id="newTask">+ New task</button>
+  <section><h2>Tasks</h2><div id="sessions"></div></section>
+  <section><h2>Automations <button class="link" id="addAuto">add</button></h2><div id="autos"></div></section>
+  <section><h2>Connectors</h2><div id="mcp"></div></section>
+  <section><h2>Skills</h2><div id="skills"></div></section>
+  <section><h2>Channels</h2><div id="channels" class="small"></div></section>
+  <section><h2>Memory</h2><div id="memory"></div></section>
+</aside>
+<main>
+  <div id="banner"></div>
+  <div id="topbar"><span id="meta"></span><span id="desktopBar"></span></div>
+  <div id="log"></div>
+  <div id="todos"></div>
+  <footer>
+    <div class="composer">
+      <textarea id="input" placeholder="Describe a task… (Enter to send, Shift+Enter for a new line)"></textarea>
+      <div class="row">
+        <div class="modes" id="modes">
+          <button data-mode="agent" class="on" title="You say, I do">Agent</button>
+          <button data-mode="plan" title="Think first, do second">Plan</button>
+          <button data-mode="ask" title="Talk only, hands off">Ask</button>
+        </div>
+        <div><button id="stop" style="display:none">Stop</button> <button class="primary" id="send">Send</button></div>
+      </div>
+    </div>
+  </footer>
+</main>
+
+<dialog id="autoDialog">
+  <form method="dialog" id="autoForm">
+    <h3 style="margin-top:0">New automation</h3>
+    <label>Title</label><input name="title" required>
+    <label>Task prompt (self-contained)</label><textarea name="prompt" rows="4" required></textarea>
+    <label>Schedule</label>
+    <select name="scheduleType"><option value="recurring">Recurring</option><option value="once">Once</option></select>
+    <label>RRULE (recurring), e.g. FREQ=DAILY;BYHOUR=9;BYMINUTE=0 or FREQ=WEEKLY;BYDAY=MO,FR</label><input name="rrule" value="FREQ=DAILY;BYHOUR=9;BYMINUTE=0">
+    <label>Run at (once)</label><input name="scheduledAt" type="datetime-local">
+    <p class="small">Unattended runs cannot write files or run commands: nobody is there to approve them.</p>
+    <div class="row"><span class="error" id="autoErr"></span><span><button value="cancel" formnovalidate>Cancel</button> <button class="primary" value="ok">Save</button></span></div>
+  </form>
+</dialog>
+
+<dialog id="settingsDialog">
+  <form method="dialog" id="settingsForm">
+    <h3 style="margin-top:0">Settings</h3>
+    <fieldset><legend>Model</legend>
+      <label>OpenRouter API key <span id="keyState" class="small"></span></label><input name="apiKey" type="password" autocomplete="off" placeholder="leave empty to keep the current key">
+      <label>Model</label><input name="model" placeholder="openai/gpt-4o-mini">
+      <label>Image model</label><input name="imageModel" placeholder="google/gemini-2.5-flash-image">
+      <label>API base URL (any OpenAI-compatible endpoint)</label><input name="apiBase">
+      <div class="row"><span style="flex:1"><label>Max tokens per reply</label><input name="maxTokens"></span><span style="flex:1"><label>Max model turns per message</label><input name="maxTurns"></span><span style="flex:1"><label>Sub-agents at once (1-8)</label><input name="subagentParallel"></span></div>
+    </fieldset>
+    <fieldset><legend>Web search</legend>
+      <label>Search provider</label>
+      <select name="searchProvider"><option value="auto">Automatic: Tavily or Brave if a key is set, otherwise DuckDuckGo (free, often blocked)</option><option value="tavily">Tavily</option><option value="brave">Brave Search</option><option value="duckduckgo">DuckDuckGo (no key)</option><option value="openrouter">OpenRouter web search (uses your OpenRouter key; billed per search)</option></select>
+      <label>Tavily API key <span id="tavilyState" class="small"></span></label><input name="tavilyKey" type="password" autocomplete="off" placeholder="optional">
+      <label>Brave Search API key <span id="braveState" class="small"></span></label><input name="braveKey" type="password" autocomplete="off" placeholder="optional; DuckDuckGo is used when neither is set">
+    </fieldset>
+    <fieldset><legend>Hands-on tools</legend>
+      <label class="check"><input type="checkbox" name="browserUse"> Browser use: the agent drives its own browser window (separate profile)</label>
+      <div class="small" id="browserState"></div>
+      <label class="check"><input type="checkbox" name="computerUse"> Computer use (macOS): the agent sees the screen and uses mouse and keyboard</label>
+      <div class="small">Needs Screen Recording and Accessibility permission. Every action asks for approval.</div>
+    </fieldset>
+    <fieldset><legend>Telegram</legend>
+      <label class="check"><input type="checkbox" name="tgEnabled"> Enabled <span id="tgState" class="small"></span></label>
+      <label>Bot token from @BotFather <span id="tgTokenState" class="small"></span></label><input name="tgToken" type="password" autocomplete="off" placeholder="leave empty to keep">
+      <label>Allowed chat ids (comma separated; message the bot once to see yours)</label><input name="tgChats">
+    </fieldset>
+    <fieldset><legend>Slack (Socket Mode)</legend>
+      <label class="check"><input type="checkbox" name="slEnabled"> Enabled <span id="slState" class="small"></span></label>
+      <label>App-level token (xapp-…) <span id="slAppState" class="small"></span></label><input name="slApp" type="password" autocomplete="off" placeholder="leave empty to keep">
+      <label>Bot token (xoxb-…) <span id="slBotState" class="small"></span></label><input name="slBot" type="password" autocomplete="off" placeholder="leave empty to keep">
+      <label>Allowed Slack user ids (comma separated)</label><input name="slUsers">
+    </fieldset>
+    <div class="row"><span class="error" id="setErr"></span><span><button value="cancel" formnovalidate>Close</button> <button class="primary" value="ok">Save</button></span></div>
+  </form>
+</dialog>
+
+<dialog id="memDialog"><h3 style="margin-top:0" id="memTitle">Memory</h3><pre class="mem" id="memText"></pre><div class="row"><span class="small" id="memFile"></span><button onclick="this.closest('dialog').close()">Close</button></div></dialog>
+
+<script>
+const TOKEN = "__WORKMATE_TOKEN__";
+const desktop = window.workmateDesktop || null;
+const $ = (s) => document.querySelector(s);
+const api = async (p, opts = {}) => {
+  const r = await fetch(p, { ...opts, headers: { "content-type": "application/json", "x-workmate-token": TOKEN, ...(opts.headers || {}) } });
+  if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || r.statusText);
+  return r;
+};
+const getJson = async (p, opts) => (await api(p, opts)).json();
+let state = { mode: "agent", session: null, busy: false, st: null };
+
+function esc(s) { return String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }
+// Small markdown renderer over escaped text: code blocks, tables, inline code, bold, headings, lists, links.
+function md(src) {
+  return String(src).split(/```/).map((b, i) => {
+    if (i % 2) return `<pre><code>${esc(b.replace(/^[^\n]*\n/, ""))}</code></pre>`;
+    let h = esc(b);
+    h = h.replace(/((?:^\|.*\|\s*$\n?){2,})/gm, (t) => {
+      const rows = t.trim().split("\n").filter((r) => !/^\|\s*:?-+/.test(r));
+      return "<table>" + rows.map((r, j) => "<tr>" + r.replace(/^\||\|$/g, "").split("|").map((c) => j ? `<td>${c.trim()}</td>` : `<th>${c.trim()}</th>`).join("") + "</tr>").join("") + "</table>";
+    });
+    return h.replace(/`([^`]+)`/g, "<code>$1</code>")
+      .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
+      .replace(/^#{1,6} (.*)$/gm, "<strong>$1</strong>")
+      .replace(/^\s*[-*] (.*)$/gm, "• $1")
+      .replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>')
+      .replace(/\n/g, "<br>");
+  }).join("");
+}
+const fileUrl = (p) => `/api/file?path=${encodeURIComponent(p)}&token=${TOKEN}`;
+const fileLink = (p) => /\.(png|jpe?g|webp|gif)$/i.test(p) ? `<a href="${fileUrl(p)}" target="_blank" rel="noopener">🖼 ${esc(p)}<img src="${fileUrl(p)}" alt=""></a>` : `<a href="${fileUrl(p)}" target="_blank" rel="noopener">📄 ${esc(p)}</a>`;
+
+function add(html, cls = "") { const d = document.createElement("div"); d.className = cls; d.innerHTML = html; $("#log").appendChild(d); $("#log").scrollTop = 1e9; return d; }
+function renderTodos(todos) {
+  const el = $("#todos");
+  if (!todos || !todos.length) { el.style.display = "none"; return; }
+  el.style.display = "block";
+  const icon = { pending: "○", in_progress: "◐", completed: "●" };
+  el.innerHTML = todos.map((t) => `<div class="${t.status}">${icon[t.status] || "○"} ${esc(t.content)}</div>`).join("");
+}
+function emptyState() {
+  $("#log").innerHTML = `<div class="empty"><h2>What should we get done?</h2><p>Agent does it, Plan proposes first, Ask only talks.</p>
+    <div class="chips">${["Research the main options for X and write a cited report", "Analyse the CSV files here and chart the trends", "Make a 6-slide deck from my notes", "Every Monday at 9, summarise last week's files"].map((c) => `<button data-chip="${esc(c)}">${esc(c)}</button>`).join("")}</div></div>`;
+}
+
+function renderSession(s) {
+  if (!s.messages.length) { emptyState(); renderTodos([]); return; }
+  $("#log").innerHTML = "";
+  const results = new Map();
+  for (const m of s.messages) if (m.role === "tool") results.set(m.tool_call_id, m.content);
+  for (const m of s.messages) {
+    if (m.role === "user" && typeof m.content === "string") add(esc(m.content).replace(/\n/g, "<br>"), "msg user");
+    if (m.role === "assistant") {
+      if (m.content) add(md(m.content), "msg assistant");
+      for (const c of m.tool_calls || []) {
+        const out = results.get(c.id) || "";
+        add(`<details><summary>${esc(c.function.name)}</summary><pre>${esc(c.function.arguments)}</pre><pre>${esc(out.slice(0, 4000))}</pre></details>`, "tool");
+        if (c.function.name === "present_files") { try { add(JSON.parse(c.function.arguments).paths.map(fileLink).join(""), "files"); } catch {} }
+      }
+    }
+  }
+  renderTodos(s.todos);
+}
+
+async function refresh() {
+  const st = state.st = await getJson("/api/state");
+  $("#meta").textContent = `📁 ${st.workspace} · ${st.model}`;
+  const b = $("#banner");
+  if (!st.hasKey) { b.style.display = "block"; b.innerHTML = 'No API key yet. <button class="link" onclick="openSettings()">Open Settings</button> and paste your OpenRouter key.'; } else b.style.display = "none";
+  $("#sessions").innerHTML = st.sessions.slice(0, 50).map((s) => `<div class="item ${state.session?.id === s.id ? "active" : ""}" data-id="${s.id}" title="${esc(s.title)}">${st.running.includes(s.id) ? "◐ " : ""}${esc(s.title)}</div>`).join("") || '<div class="small" style="padding:0 8px">none yet</div>';
+  $("#autos").innerHTML = st.automations.map((a) => `<div class="item" title="${esc(a.prompt)}">${a.enabled ? "⏰" : "⏸"} ${esc(a.title)}<div class="small">${a.nextRunAt ? "next " + new Date(a.nextRunAt).toLocaleString() : "no next run"} · <button class="link" data-run="${a.id}">run now</button> · <button class="link" data-del="${a.id}">delete</button></div></div>`).join("") || '<div class="small" style="padding:0 8px">none</div>';
+  $("#mcp").innerHTML = st.mcp.map((m) => `<div class="row-item" title="${esc(m.target)}${m.error ? "\n" + esc(m.error) : ""}"><span>${m.connected ? "●" : m.error ? '<span class="error">✗</span>' : "○"} ${esc(m.name)} <span class="small">${m.connected ? m.tools + " tools" : m.trusted ? (m.error ? "failed" : "off") : "not trusted"}</span></span>${m.trusted ? `<button class="link" data-untrust="${esc(m.name)}">untrust</button>` : `<button class="link" data-trust="${esc(m.name)}">Trust</button>`}</div>`).join("") || '<div class="small" style="padding:0 8px">none; ask WorkMate to add one</div>';
+  $("#skills").innerHTML = st.skills.map((s) => `<div class="row-item" title="${esc(s.description)}"><span>${s.enabled ? "●" : "○"} ${esc(s.name)} <span class="small">${s.level}</span></span><button class="link" data-skill="${esc(s.name)}" data-on="${s.enabled ? 0 : 1}">${s.enabled ? "disable" : "enable"}</button></div>`).join("");
+  const ch = st.settings.channels || {};
+  $("#channels").innerHTML = ["telegram", "slack"].map((n) => `<div style="padding:0 8px">${n === "telegram" ? "Telegram" : "Slack"}: ${esc(ch[n]?.status || "off")}</div>`).join("");
+  $("#memory").innerHTML = st.memory.map((m) => `<div class="item small" data-mem-scope="${m.scope}" data-mem-name="${esc(m.file.split("/").pop())}">${m.scope} · ${m.kind === "long_term" ? "MEMORY.md" : esc(m.file.split("/").pop())}</div>`).join("") || '<div class="small" style="padding:0 8px">empty</div>';
+}
+
+async function openSession(id) { state.session = await getJson(`/api/sessions/${id}`); renderSession(state.session); refresh(); }
+
+async function send(textArg, modeArg) {
+  const text = (textArg ?? $("#input").value).trim();
+  const mode = modeArg || state.mode;
+  if (!text || state.busy) return;
+  if (!state.session) state.session = await getJson("/api/sessions", { method: "POST" });
+  if (!state.session.messages.length) $("#log").innerHTML = "";
+  if (textArg === undefined) $("#input").value = "";
+  add(esc(text).replace(/\n/g, "<br>"), "msg user");
+  setBusy(true);
+  let cur = null, buf = "", completed = false;
+  const tools = new Map();
+  try {
+    const res = await api(`/api/sessions/${state.session.id}/messages`, { method: "POST", body: JSON.stringify({ text, mode }) });
+    refresh();
+    const reader = res.body.getReader(); const dec = new TextDecoder(); let pending = "";
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      pending += dec.decode(value, { stream: true });
+      let i;
+      while ((i = pending.indexOf("\n\n")) >= 0) {
+        const line = pending.slice(0, i); pending = pending.slice(i + 2);
+        if (!line.startsWith("data: ")) continue;
+        const e = JSON.parse(line.slice(6));
+        if (e.type === "text") { if (!cur) { cur = add("", "msg assistant"); buf = ""; } buf += e.delta; cur.innerHTML = md(buf); $("#log").scrollTop = 1e9; }
+        else if (e.type === "assistant_done") cur = null;
+        else if (e.type === "tool_call") tools.set(e.id, add(`<details><summary>${esc(e.name)} …</summary><pre>${esc(JSON.stringify(e.args, null, 1))}</pre></details>`, "tool"));
+        else if (e.type === "tool_result") { const el = tools.get(e.id); if (el) { el.querySelector("summary").innerHTML = `<span class="${e.ok ? "ok" : "bad"}">${e.ok ? "✓" : "✗"}</span> ${esc(e.name)}${e.images ? " 🖼" : ""}`; el.querySelector("details").insertAdjacentHTML("beforeend", `<pre>${esc(e.output)}</pre>`); } }
+        else if (e.type === "approval") showApproval(e);
+        else if (e.type === "question") showQuestion(e);
+        else if (e.type === "subagent") add(`↳ sub-agent ${e.index + 1}: ${esc(e.description)} <span class="small">(${esc(e.status)})</span>${e.error ? ` <span class="error small">${esc(e.error.slice(0, 200))}</span>` : ""}`, "sub");
+        else if (e.type === "notice") add(`ⓘ ${esc(e.message)}`, "sub");
+        else if (e.type === "todos") renderTodos(e.todos);
+        else if (e.type === "present_files") add(e.paths.map(fileLink).join(""), "files");
+        else if (e.type === "error") add(esc(e.message), "msg error");
+        else if (e.type === "done") completed = e.reason === "completed";
+      }
+    }
+  } catch (err) { add(esc(err.message), "msg error"); }
+  setBusy(false);
+  if (completed && mode === "plan") {
+    const el = add(`<div class="actions"><button class="primary">▶ Run this plan</button><span class="small">switches to Agent mode</span></div>`, "card");
+    el.querySelector("button").onclick = () => { el.remove(); setMode("agent"); send("The plan looks good. Carry it out now, step by step.", "agent"); };
+  }
+  if (desktop && document.hidden) desktop.notify("WorkMate", completed ? "Task finished" : "Task stopped");
+  state.session = await getJson(`/api/sessions/${state.session.id}`);
+  refresh();
+}
+
+const answer = (area, pendingId, value) => api(`/api/${area}`, { method: "POST", body: JSON.stringify({ pendingId, value }) });
+function showApproval(e) {
+  const detail = e.name === "bash" ? e.args.command : e.name === "write_file" ? `${e.args.path}\n\n${String(e.args.content).slice(0, 1500)}` : JSON.stringify(e.args, null, 1);
+  const el = add(`<div><strong>Allow ${esc(e.name)}?</strong></div><pre>${esc(detail)}</pre><div class="actions"><button class="primary" data-v="1">Allow</button><button data-v="always">Always allow ${esc(e.name)} in this task</button><button data-v="0">Deny</button></div>`, "card approval");
+  if (desktop && document.hidden) desktop.notify("WorkMate needs approval", `Allow ${e.name}?`);
+  el.querySelectorAll("button").forEach((b) => b.onclick = async () => {
+    const v = b.dataset.v === "always" ? "always" : b.dataset.v === "1";
+    el.querySelector(".actions").innerHTML = `<span class="small">${v === "always" ? "Allowed for this task" : v ? "Allowed" : "Denied"}</span>`;
+    await answer("approvals", e.pendingId, v);
+  });
+}
+function showQuestion(e) {
+  const el = add(`<div><strong>❓ ${esc(e.question)}</strong></div><div class="actions">${(e.options || []).map((o) => `<button data-o="${esc(o)}">${esc(o)}</button>`).join("")}</div><div class="row" style="margin-top:6px"><input style="flex:1;padding:6px;border-radius:6px;border:1px solid var(--line);background:var(--bg);color:var(--ink)" placeholder="Or type an answer…"><button class="primary">Answer</button></div>`, "card question");
+  if (desktop && document.hidden) desktop.notify("WorkMate has a question", e.question);
+  const done = async (v) => { el.querySelector(".actions").innerHTML = ""; el.querySelector(".row").innerHTML = `<span class="small">Answered: ${esc(v)}</span>`; await answer("answers", e.pendingId, v); };
+  el.querySelectorAll("[data-o]").forEach((b) => b.onclick = () => done(b.dataset.o));
+  const inp = el.querySelector("input");
+  el.querySelector(".row button").onclick = () => inp.value.trim() && done(inp.value.trim());
+  inp.onkeydown = (k) => { if (k.key === "Enter" && inp.value.trim()) done(inp.value.trim()); };
+  inp.focus();
+}
+
+function setBusy(b) { state.busy = b; $("#send").disabled = b; $("#stop").style.display = b ? "inline-block" : "none"; }
+function setMode(m) { state.mode = m; document.querySelectorAll("#modes button").forEach((b) => b.classList.toggle("on", b.dataset.mode === m)); }
+
+async function openSettings() {
+  const s = await getJson("/api/settings");
+  const f = $("#settingsForm");
+  for (const k of ["model", "imageModel", "apiBase", "maxTokens", "maxTurns", "subagentParallel", "searchProvider"]) f[k].value = s[k] ?? "";
+  for (const k of ["apiKey", "tavilyKey", "braveKey", "tgToken", "slApp", "slBot"]) f[k].value = "";
+  $("#keyState").textContent = s.apiKey ? "(set)" : "(not set)";
+  $("#tavilyState").textContent = s.tavilyKey ? "(set)" : ""; $("#braveState").textContent = s.braveKey ? "(set)" : "";
+  f.browserUse.checked = s.features.browserUse; f.computerUse.checked = s.features.computerUse;
+  $("#browserState").textContent = s.features.browserFound ? "A Chromium-based browser was found." : "No Chromium-based browser found: install Google Chrome to use this.";
+  const c = s.channels || {};
+  f.tgEnabled.checked = !!c.telegram?.enabled; f.tgChats.value = (c.telegram?.allowedChatIds || []).join(", ");
+  $("#tgTokenState").textContent = c.telegram?.hasToken ? "(set)" : "(not set)"; $("#tgState").textContent = c.telegram?.status ? `· ${c.telegram.status}` : "";
+  f.slEnabled.checked = !!c.slack?.enabled; f.slUsers.value = (c.slack?.allowedUserIds || []).join(", ");
+  $("#slAppState").textContent = c.slack?.hasAppToken ? "(set)" : "(not set)"; $("#slBotState").textContent = c.slack?.hasBotToken ? "(set)" : "(not set)"; $("#slState").textContent = c.slack?.status ? `· ${c.slack.status}` : "";
+  $("#setErr").textContent = "";
+  $("#settingsDialog").showModal();
+}
+$("#settingsForm").addEventListener("submit", async (e) => {
+  if (e.submitter?.value !== "ok") return;
+  e.preventDefault();
+  const f = e.target;
+  const body = { features: { browserUse: f.browserUse.checked, computerUse: f.computerUse.checked },
+    channels: { telegram: { enabled: f.tgEnabled.checked, token: f.tgToken.value.trim(), allowedChatIds: f.tgChats.value }, slack: { enabled: f.slEnabled.checked, appToken: f.slApp.value.trim(), botToken: f.slBot.value.trim(), allowedUserIds: f.slUsers.value } } };
+  for (const k of ["model", "imageModel", "apiBase", "maxTokens", "maxTurns", "subagentParallel", "searchProvider"]) body[k] = f[k].value.trim();
+  for (const k of ["apiKey", "tavilyKey", "braveKey"]) if (f[k].value.trim()) body[k] = f[k].value.trim();
+  try { await api("/api/settings", { method: "POST", body: JSON.stringify(body) }); $("#settingsDialog").close(); refresh(); }
+  catch (err) { $("#setErr").textContent = err.message; }
+});
+
+$("#send").onclick = () => send();
+$("#stop").onclick = () => state.session && api(`/api/sessions/${state.session.id}/stop`, { method: "POST" });
+$("#input").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); } });
+$("#modes").onclick = (e) => e.target.dataset.mode && setMode(e.target.dataset.mode);
+$("#newTask").onclick = () => { if (state.busy) return; state.session = null; emptyState(); renderTodos([]); refresh(); $("#input").focus(); };
+$("#openSettings").onclick = openSettings;
+$("#log").addEventListener("click", (e) => {
+  const chip = e.target.dataset.chip;
+  if (!chip) return;
+  const box = $("#input");
+  box.value = chip;
+  box.focus();
+  // Select the placeholder so typing replaces it.
+  const at = chip.indexOf(" X ");
+  if (at >= 0) box.setSelectionRange(at + 1, at + 2);
+});
+$("#sessions").onclick = (e) => { const id = e.target.closest(".item")?.dataset.id; if (id && !state.busy) openSession(id); };
+$("#autos").onclick = async (e) => {
+  if (e.target.dataset.run) { const { sessionId } = await getJson(`/api/automations/${e.target.dataset.run}/run`, { method: "POST" }); openSession(sessionId); }
+  if (e.target.dataset.del && confirm("Delete this automation?")) { await api(`/api/automations/${e.target.dataset.del}`, { method: "DELETE" }); refresh(); }
+};
+$("#mcp").onclick = async (e) => {
+  const t = e.target.dataset.trust, u = e.target.dataset.untrust;
+  if (t) { const m = state.st.mcp.find((x) => x.name === t); if (confirm(`Trust connector "${t}"?\n\nIt will run: ${m.target}\n\nOnly trust connectors you recognise.`)) { e.target.textContent = "starting…"; await api(`/api/mcp/${encodeURIComponent(t)}/trust`, { method: "POST" }).catch((err) => alert(err.message)); refresh(); } }
+  if (u) { await api(`/api/mcp/${encodeURIComponent(u)}/untrust`, { method: "POST" }); refresh(); }
+};
+$("#skills").onclick = async (e) => { const n = e.target.dataset.skill; if (!n) return; await api(`/api/skills/${encodeURIComponent(n)}/${e.target.dataset.on === "1" ? "enable" : "disable"}`, { method: "POST" }); refresh(); };
+$("#memory").onclick = async (e) => {
+  const it = e.target.closest("[data-mem-scope]"); if (!it) return;
+  const m = await getJson(`/api/memory?scope=${it.dataset.memScope}&name=${encodeURIComponent(it.dataset.memName)}`);
+  $("#memTitle").textContent = `${it.dataset.memScope} memory · ${it.dataset.memName}`; $("#memText").textContent = m.text; $("#memFile").textContent = m.file; $("#memDialog").showModal();
+};
+$("#addAuto").onclick = () => { $("#autoErr").textContent = ""; $("#autoDialog").showModal(); };
+$("#autoForm").addEventListener("submit", async (e) => {
+  if (e.submitter?.value !== "ok") return;
+  e.preventDefault();
+  const f = Object.fromEntries(new FormData(e.target));
+  const body = { mode: "create", title: f.title, prompt: f.prompt, scheduleType: f.scheduleType };
+  if (f.scheduleType === "once") body.scheduledAt = f.scheduledAt; else body.rrule = f.rrule;
+  try { await api("/api/automations", { method: "POST", body: JSON.stringify(body) }); $("#autoDialog").close(); refresh(); }
+  catch (err) { $("#autoErr").textContent = err.message; }
+});
+if (desktop) {
+  $("#desktopBar").innerHTML = '<button class="link" id="pickWs">Change folder…</button>';
+  $("#pickWs").onclick = () => desktop.pickWorkspace();
+  desktop.onCommand?.((cmd) => { if (cmd === "new-task") $("#newTask").click(); if (cmd === "settings") openSettings(); });
+}
+window.openSettings = openSettings;
+emptyState();
+refresh().catch((err) => add(esc(err.message), "msg error"));
+setInterval(() => { if (!state.busy) refresh().catch(() => {}); }, 15000);
+</script>
+</body>
+</html>

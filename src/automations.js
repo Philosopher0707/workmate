@@ -1,0 +1,138 @@
+// Automations: one-time or recurring prompts run by the scheduler.
+// Recurring schedules use a small RRULE subset:
+//   FREQ=HOURLY|DAILY|WEEKLY; INTERVAL=n; BYHOUR=h; BYMINUTE=m; BYDAY=MO,TU,...
+import crypto from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
+import { userDir } from "./config.js";
+
+const file = () => path.join(userDir(), "automations.json");
+const DAYS = ["SU", "MO", "TU", "WE", "TH", "FR", "SA"];
+const SEARCH_LIMIT = 800; // candidate slots examined before giving up (bounded search)
+
+export function parseRRule(rrule) {
+  const out = {};
+  for (const part of String(rrule || "").replace(/^RRULE:/i, "").split(";")) {
+    const [k, v] = part.split("=");
+    if (k && v !== undefined) out[k.trim().toUpperCase()] = v.trim().toUpperCase();
+  }
+  const freq = out.FREQ;
+  if (!["HOURLY", "DAILY", "WEEKLY"].includes(freq)) throw new Error(`unsupported FREQ: ${freq ?? "(missing)"}; use HOURLY, DAILY or WEEKLY`);
+  const num = (k, lo, hi, dflt) => {
+    if (out[k] === undefined) return dflt;
+    const n = Number(out[k]);
+    if (!Number.isInteger(n) || n < lo || n > hi) throw new Error(`${k} must be an integer in ${lo}..${hi}`);
+    return n;
+  };
+  const byday = out.BYDAY ? out.BYDAY.split(",").map((d) => {
+    const i = DAYS.indexOf(d.trim());
+    if (i < 0) throw new Error(`unknown BYDAY value: ${d}`);
+    return i;
+  }) : null;
+  return { freq, interval: num("INTERVAL", 1, 1000, 1), hour: num("BYHOUR", 0, 23, 9), minute: num("BYMINUTE", 0, 59, 0), byday };
+}
+
+const parseDate = (s, endOfDay = false) => {
+  if (!s) return null;
+  const d = new Date(/^\d{4}-\d{2}-\d{2}$/.test(s) ? `${s}T${endOfDay ? "23:59:59" : "00:00:00"}` : s);
+  if (Number.isNaN(d.getTime())) throw new Error(`invalid date: ${s}`);
+  return d;
+};
+
+/** Next run strictly after `after`, or null when the automation is finished. */
+export function nextRun(a, after = new Date()) {
+  const validFrom = parseDate(a.validFrom);
+  const validUntil = parseDate(a.validUntil, true);
+  const inWindow = (d) => (!validFrom || d >= validFrom) && (!validUntil || d <= validUntil);
+
+  if (a.scheduleType === "once") {
+    const at = parseDate(a.scheduledAt);
+    if (!at) throw new Error("scheduledAt is required for a one-time automation");
+    return at > after && !a.lastRunAt && inWindow(at) ? at : null;
+  }
+  const r = parseRRule(a.rrule);
+  const anchor = parseDate(a.validFrom) || parseDate(a.createdAt) || after;
+  const start = new Date(Math.max(after.getTime(), validFrom?.getTime() ?? 0));
+
+  if (r.freq === "HOURLY") {
+    const c = new Date(start); c.setMinutes(r.minute, 0, 0);
+    for (let i = 0; i < SEARCH_LIMIT * 24; i++, c.setHours(c.getHours() + 1)) {
+      const hours = Math.floor((c - anchor) / 3600000);
+      if (c > after && inWindow(c) && hours >= 0 && hours % r.interval === 0) return new Date(c);
+      if (validUntil && c > validUntil) return null;
+    }
+    return null;
+  }
+  const c = new Date(start); c.setHours(r.hour, r.minute, 0, 0);
+  const anchorDay = new Date(anchor); anchorDay.setHours(0, 0, 0, 0);
+  const days = r.byday ?? (r.freq === "WEEKLY" ? [anchor.getDay()] : null);
+  for (let i = 0; i < SEARCH_LIMIT; i++, c.setDate(c.getDate() + 1)) {
+    if (validUntil && c > validUntil) return null;
+    const day = new Date(c); day.setHours(0, 0, 0, 0);
+    const dayIdx = Math.round((day - anchorDay) / 86400000);
+    const unit = r.freq === "WEEKLY" ? Math.floor(dayIdx / 7) : dayIdx;
+    if (c <= after || !inWindow(c) || unit < 0 || unit % r.interval !== 0) continue;
+    if (days && !days.includes(c.getDay())) continue;
+    return new Date(c);
+  }
+  return null;
+}
+
+export function loadAutomations() {
+  if (!fs.existsSync(file())) return [];
+  return JSON.parse(fs.readFileSync(file(), "utf8"));
+}
+
+function save(list) {
+  fs.mkdirSync(path.dirname(file()), { recursive: true });
+  const tmp = `${file()}.${process.pid}.tmp`;
+  fs.writeFileSync(tmp, JSON.stringify(list, null, 1));
+  fs.renameSync(tmp, file());
+}
+
+/** Create, update, delete or list automations. Validates before writing. */
+export function automationUpdate(input, workspace) {
+  const list = loadAutomations();
+  const mode = input.mode || "create";
+  if (mode === "list") return list;
+  if (mode === "delete") {
+    const next = list.filter((a) => a.id !== input.id);
+    if (next.length === list.length) throw new Error(`no automation with id ${input.id}`);
+    save(next);
+    return { deleted: input.id };
+  }
+  let a;
+  if (mode === "update") {
+    a = list.find((x) => x.id === input.id);
+    if (!a) throw new Error(`no automation with id ${input.id}`);
+  } else if (mode === "create") {
+    a = { id: crypto.randomUUID().slice(0, 8), createdAt: new Date().toISOString(), workspace, enabled: true, lastRunAt: null };
+    list.push(a);
+  } else throw new Error(`unknown mode: ${mode}`);
+  for (const k of ["title", "prompt", "scheduleType", "scheduledAt", "rrule", "validFrom", "validUntil", "enabled", "workspace"]) {
+    if (input[k] !== undefined) a[k] = input[k];
+  }
+  if (!a.prompt || !a.title) throw new Error("title and prompt are required");
+  if (!["once", "recurring"].includes(a.scheduleType)) throw new Error("scheduleType must be 'once' or 'recurring'");
+  const n = nextRun(a); // throws on an invalid schedule
+  a.nextRunAt = n ? n.toISOString() : null;
+  save(list);
+  return a;
+}
+
+/** Mark a run and compute the next one. */
+export function recordRun(id, at = new Date(), outcome = "ok") {
+  const list = loadAutomations();
+  const a = list.find((x) => x.id === id);
+  if (!a) return;
+  a.lastRunAt = at.toISOString();
+  a.lastOutcome = outcome;
+  const n = a.scheduleType === "once" ? null : nextRun(a, at);
+  a.nextRunAt = n ? n.toISOString() : null;
+  if (!n) a.enabled = a.scheduleType === "once" ? false : a.enabled;
+  save(list);
+}
+
+export function dueAutomations(now = new Date()) {
+  return loadAutomations().filter((a) => a.enabled && a.nextRunAt && new Date(a.nextRunAt) <= now);
+}
