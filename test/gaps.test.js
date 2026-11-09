@@ -3,7 +3,10 @@ import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { tempDirs } from "./helpers.js";
+import { tempDirs, httpStub, testConfig } from "./helpers.js";
+import { streamChat } from "../src/llm.js";
+import { runTurn } from "../src/agent.js";
+import { createSession } from "../src/sessions.js";
 import { resolveInWorkspace, BUILTIN_TOOLS } from "../src/tools.js";
 
 const dirs = tempDirs();
@@ -71,4 +74,61 @@ test("Stop ends the whole command, including a pipeline's other processes", asyn
   let groupAlive = true;
   try { process.kill(-pgid, 0); } catch { groupAlive = false; }
   assert.equal(groupAlive, false, "the command's process group should be gone");
+});
+
+const sse = (res, o) => res.write(`data: ${JSON.stringify(o)}\n\n`);
+
+test("a model request that goes silent is stopped by the idle watchdog and retried a bounded number of times", async () => {
+  let hits = 0;
+  const stub = await httpStub((req, res) => { hits++; req.resume(); if (hits === 1) return; /* never answers */ res.writeHead(200, { "content-type": "text/event-stream" }); res.write(": ok\n\n"); /* then silence */ });
+  try {
+    const t0 = Date.now();
+    await assert.rejects(
+      streamChat({ ...testConfig(`${stub.url}/v1`), streamIdleMs: 300, retryDelaysMs: [5] }, { messages: [] }),
+      /No data from the model for 0 s|No data from the model/,
+    );
+    assert.equal(hits, 2, "one try with no headers, one retry with a stalled body");
+    assert.ok(Date.now() - t0 < 3000, `took ${Date.now() - t0} ms`);
+  } finally { await stub.close(); }
+});
+
+test("keep-alive comments count as life: a slow but live stream is not cut off", async () => {
+  const stub = await httpStub((req, res) => {
+    req.resume();
+    res.writeHead(200, { "content-type": "text/event-stream" });
+    let n = 0;
+    const t = setInterval(() => {
+      if (++n < 6) return res.write(": OPENROUTER PROCESSING\n\n");
+      clearInterval(t);
+      sse(res, { choices: [{ delta: { content: "done" }, finish_reason: "stop" }] });
+      res.end("data: [DONE]\n\n");
+    }, 120);
+  });
+  try {
+    const r = await streamChat({ ...testConfig(`${stub.url}/v1`), streamIdleMs: 400 }, { messages: [] });
+    assert.equal(r.content, "done");
+  } finally { await stub.close(); }
+});
+
+test("a tool call cut off by max_tokens is reported as such, not as invalid arguments", async () => {
+  const bodies = [];
+  let n = 0;
+  const stub = await httpStub((req, res) => {
+    let b = ""; req.on("data", (c) => (b += c)); req.on("end", () => {
+      bodies.push(JSON.parse(b));
+      res.writeHead(200, { "content-type": "text/event-stream" });
+      if (n++ === 0) {
+        sse(res, { choices: [{ delta: { tool_calls: [{ index: 0, id: "c1", function: { name: "write_file", arguments: '{"path":"big.txt","content":"aaaa' } }] } }] });
+        sse(res, { choices: [{ delta: {}, finish_reason: "length" }] });
+      } else sse(res, { choices: [{ delta: { content: "ok" }, finish_reason: "stop" }] });
+      res.end("data: [DONE]\n\n");
+    });
+  });
+  try {
+    const session = createSession(dirs.workspace);
+    const outcome = await runTurn({ session, text: "write it", mode: "agent", config: testConfig(`${stub.url}/v1`), approve: async () => true });
+    assert.equal(outcome, "completed");
+    assert.match(bodies[1].messages.at(-1).content, /hit the output limit \(max_tokens 256\)/);
+    assert.equal(fs.existsSync(path.join(dirs.workspace, "big.txt")), false);
+  } finally { await stub.close(); }
 });

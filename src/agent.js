@@ -178,7 +178,7 @@ export async function runTurn(o) {
 
     const images = [];
     for (const call of reply.toolCalls) {
-      const out = await executeCall(call, { byName, offered, mode, workspace, session, emit, approve, ask, signal, config });
+      const out = await executeCall(call, { byName, offered, mode, workspace, session, emit, approve, ask, signal, config, truncated: reply.finishReason === "length" });
       session.messages.push({ role: "tool", tool_call_id: call.id, content: out.text });
       for (const url of out.images) images.push({ tool: call.function.name, url });
     }
@@ -196,13 +196,16 @@ export async function runTurn(o) {
   return "turn_limit";
 }
 
-async function executeCall(call, { byName, offered, mode, workspace, session, emit, approve, ask, signal, config }) {
+async function executeCall(call, { byName, offered, mode, workspace, session, emit, approve, ask, signal, config, truncated }) {
   const name = call.function.name;
   let args;
   try {
     args = call.function.arguments ? JSON.parse(call.function.arguments) : {};
     if (typeof args !== "object" || args === null || Array.isArray(args)) throw new Error("arguments must be a JSON object");
   } catch (err) {
+    // A reply cut off by max_tokens leaves the last tool call's JSON unfinished; say so, so the model
+    // splits the work instead of retrying the same oversized call.
+    if (truncated) return result(emit, call, name, false, `Not run: your reply hit the output limit (max_tokens ${config.maxTokens}) before this tool call's arguments were complete. Split the work into smaller steps, for example write a large file in several parts.`);
     return result(emit, call, name, false, `Invalid arguments: ${err.message}`);
   }
   emit({ type: "tool_call", id: call.id, name, args });

@@ -12,6 +12,9 @@ export class LLMError extends Error {
 
 export const RETRY_DELAYS_MS = [1000, 2000, 4000, 8000]; // one retry per entry, then give up
 const MAX_RETRY_AFTER_MS = 30000;
+// A request with no bytes at all (not even SSE keep-alive comments) for this long is stalled.
+// Generous on purpose: a provider may be silent while it composes a large tool call.
+export const STREAM_IDLE_MS = 180000;
 // Errors a provider reports inside the stream that are worth waiting out.
 const TRANSIENT_RE = /overload|temporarily|rate.?limit|too many requests|capacity|timeout|timed out|unavailable|\b(429|500|502|503|504|529)\b/i;
 
@@ -46,23 +49,34 @@ export async function streamChat(config, { messages, tools, toolChoice, signal, 
   if (tools && tools.length) body.tools = tools;
   if (toolChoice && body.tools) body.tool_choice = toolChoice;
   const delays = config.retryDelaysMs ?? RETRY_DELAYS_MS;
+  const idleMs = config.streamIdleMs ?? STREAM_IDLE_MS;
 
   for (let attempt = 0; ; attempt++) {
     const canRetry = attempt < delays.length;
+    // One watchdog per attempt: reset by every chunk, it aborts a request that went silent.
+    const idle = new AbortController();
+    let timer = null;
+    const kick = () => { clearTimeout(timer); timer = setTimeout(() => idle.abort(new LLMError(`No data from the model for ${Math.round(idleMs / 1000)} s; the request was stopped.`, { retryable: true })), idleMs); };
+    const reqSignal = signal ? AbortSignal.any([signal, idle.signal]) : idle.signal;
+    const stalled = () => idle.signal.aborted && !signal?.aborted;
+    kick();
     let res;
     try {
       res = await fetch(`${config.apiBase.replace(/\/$/, "")}/chat/completions`, {
         method: "POST",
         headers: { "content-type": "application/json", authorization: `Bearer ${config.apiKey}`, "x-title": "WorkMate" },
         body: JSON.stringify(body),
-        signal,
+        signal: reqSignal,
       });
     } catch (err) {
+      clearTimeout(timer);
       if (signal?.aborted) throw err;
+      if (stalled()) err = idle.signal.reason;
       if (canRetry) { onRetry({ attempt: attempt + 1, reason: `network error: ${err.cause?.code || err.message}` }); await sleep(delays[attempt], signal); continue; }
       throw new LLMError(`Network error: ${err.message}`, { retryable: true });
     }
     if (!res.ok) {
+      clearTimeout(timer);
       const text = await res.text().catch(() => "");
       const retryable = res.status === 429 || res.status >= 500;
       if (retryable && canRetry) { onRetry({ attempt: attempt + 1, reason: `HTTP ${res.status}` }); await sleep(retryAfterMs(res, delays[attempt]), signal); continue; }
@@ -70,23 +84,27 @@ export async function streamChat(config, { messages, tools, toolChoice, signal, 
     }
     const out = { streamed: false };
     try {
-      return await readStream(res, (d) => { out.streamed = true; onDelta(d); });
+      return await readStream(res, (d) => { out.streamed = true; onDelta(d); }, kick);
     } catch (err) {
       if (signal?.aborted) throw err;
+      if (stalled()) err = idle.signal.reason;
       const transient = err instanceof LLMError ? err.retryable : true; // a dropped stream is transient
       if (transient && !out.streamed && canRetry) { onRetry({ attempt: attempt + 1, reason: err.message }); await sleep(delays[attempt], signal); continue; }
       throw err instanceof LLMError ? err : new LLMError(`The model stream broke: ${err.message}`, { retryable: true });
+    } finally {
+      clearTimeout(timer);
     }
   }
 }
 
-async function readStream(res, onDelta) {
+async function readStream(res, onDelta, onBytes = () => {}) {
   let content = "";
   let finishReason = null;
   const calls = []; // indexed by tool_call index
   const decoder = new TextDecoder();
   let buf = "";
   for await (const chunk of res.body) {
+    onBytes();
     buf += decoder.decode(chunk, { stream: true });
     let nl;
     while ((nl = buf.indexOf("\n")) >= 0) {
