@@ -97,8 +97,10 @@
         "truncated tool call reported clearly"
       ],
       "done_when": "stalled-stub test errors within the configured limit",
-      "status": "todo",
-      "log": []
+      "status": "done",
+      "log": [
+        "2026-11-09 done"
+      ]
     },
     {
       "id": "egress",

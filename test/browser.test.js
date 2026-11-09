@@ -7,6 +7,7 @@ import { tempDirs, httpStub } from "./helpers.js";
 import { BrowserSession, browserTools, findBrowser } from "../src/browser.js";
 
 const dirs = tempDirs();
+process.env.WORKMATE_ALLOW_PRIVATE_NETWORK = "1"; // the test site is on 127.0.0.1
 after(() => dirs.cleanup());
 const found = findBrowser();
 
