@@ -9,6 +9,15 @@ const MODE_TEXT = {
   ask: `You are in **Ask** mode: talk only. Answer questions, read files and analyse information. Do not change files, run commands or schedule anything. If the user wants something done, suggest switching to Agent mode.`,
 };
 
+/** Local date and time with weekday and UTC offset, e.g. "Tue 2026-11-10 04:41 (UTC+05:30)". Checks such
+ * as "is this report older than 2 hours?" need the time, not only the date. */
+export function localNow(now = new Date()) {
+  const pad = (n) => String(n).padStart(2, "0");
+  const off = -now.getTimezoneOffset();
+  const sign = off >= 0 ? "+" : "-";
+  return `${now.toString().slice(0, 3)} ${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())} ${pad(now.getHours())}:${pad(now.getMinutes())} (UTC${sign}${pad(Math.floor(Math.abs(off) / 60))}:${pad(Math.abs(off) % 60)})`;
+}
+
 export function buildSystemPrompt({ workspace, mode, config, extraToolNames = [], subagent = false, unattended = false, now = new Date() }) {
   const memory = loadMemory(workspace, now);
   const skills = listSkills(workspace);
@@ -17,7 +26,7 @@ export function buildSystemPrompt({ workspace, mode, config, extraToolNames = []
   parts.push(`You are WorkMate, an AI work agent running on the user's own computer. You help with real work: research, documents, data, code, files and recurring tasks. You work in an agent loop: understand the request, decide the next step, call a tool, read the observation, and repeat until the task is done.`);
 
   parts.push(`<environment>
-Date: ${now.toISOString().slice(0, 10)} (${now.toString().slice(0, 3)})
+Now: ${localNow(now)} (${now.toISOString().slice(0, 16)}Z)
 Workspace: ${workspace}
 OS: ${os.platform()} ${os.release()}
 Model: ${config.model}

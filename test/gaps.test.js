@@ -485,3 +485,11 @@ test("a tool call that arrives with no arguments gets a useful answer and a logg
     assert.deepEqual([d.kind, d.tools, d.finishReason], ["empty_tool_args", "write_file, list_files", "tool_calls"]);
   } finally { server.closeAllConnections(); server.close(); }
 });
+
+test("the system prompt carries the current local time and UTC offset, not only the date", async () => {
+  const { buildSystemPrompt, localNow } = await import("../src/prompt.js");
+  const now = new Date("2026-11-09T23:10:00Z");
+  assert.match(localNow(now), /^\w{3} \d{4}-\d{2}-\d{2} \d{2}:\d{2} \(UTC[+-]\d{2}:\d{2}\)$/);
+  const p = buildSystemPrompt({ workspace: dirs.workspace, mode: "agent", config: { model: "m", language: "English" }, now });
+  assert.match(p, /Now: .* \d{2}:\d{2} \(UTC[+-]\d{2}:\d{2}\) \(2026-11-09T23:10Z\)/);
+});
