@@ -131,8 +131,10 @@
         "automation_update cannot set workspace from the model"
       ],
       "done_when": "invalid args return an error to the model; tests",
-      "status": "todo",
-      "log": []
+      "status": "done",
+      "log": [
+        "2026-11-09 done"
+      ]
     },
     {
       "id": "context",

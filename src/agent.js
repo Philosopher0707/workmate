@@ -104,6 +104,31 @@ export function withRecentImages(messages) {
   return out;
 }
 
+const CONTEXT_CHARS = 400000; // about 100k tokens; the full history stays on disk
+const KEEP_RECENT = 8; // the newest messages are always sent whole
+const IMAGE_CHARS = 3000; // what one image part is counted as
+
+const sizeOf = (m) => (typeof m.content === "string" ? m.content.length : (m.content || []).reduce((n, p) => n + (p.type === "image_url" ? IMAGE_CHARS : String(p.text || "").length), 0))
+  + (m.tool_calls ? JSON.stringify(m.tool_calls).length : 0);
+
+/**
+ * Keep the request inside a character budget: replace the output of the oldest tool calls with a
+ * short note until the rest fits. Messages are never dropped, so every tool call keeps its result.
+ */
+export function fitContext(messages, budget = CONTEXT_CHARS) {
+  let total = messages.reduce((n, m) => n + sizeOf(m), 0);
+  if (total <= budget) return messages;
+  const out = messages.slice();
+  for (let i = 0; i < out.length - KEEP_RECENT && total > budget; i++) {
+    const m = out[i];
+    if (m.role !== "tool" || typeof m.content !== "string" || m.content.length < 400) continue;
+    const note = `[older tool output omitted to fit the context window (${m.content.length} characters); run the tool again if you need it]`;
+    total -= m.content.length - note.length;
+    out[i] = { ...m, content: note };
+  }
+  return out;
+}
+
 /**
  * Run one user turn.
  * @param {object} o
@@ -141,7 +166,7 @@ export async function runTurn(o) {
     let reply;
     try {
       reply = await chat(config, {
-        messages: [{ role: "system", content: system }, ...withRecentImages(session.messages), ...(last ? [{ role: "user", content: FINAL_TURN_NOTE }] : [])],
+        messages: [{ role: "system", content: system }, ...fitContext(withRecentImages(session.messages), config.contextChars || CONTEXT_CHARS), ...(last ? [{ role: "user", content: FINAL_TURN_NOTE }] : [])],
         tools: schemas,
         toolChoice: last ? "none" : undefined,
         signal,

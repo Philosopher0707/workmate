@@ -81,6 +81,8 @@ export function loadConfig(overrides = {}) {
     // auto: Tavily or Brave when a key is set, else DuckDuckGo. openrouter: OpenRouter's paid web search.
     searchProvider: get("WORKMATE_SEARCH_PROVIDER") || "auto",
     subagentParallel: Number(get("WORKMATE_SUBAGENT_PARALLEL") || 3),
+    // Characters of history sent per request (older tool output is elided beyond it).
+    contextChars: Number(get("WORKMATE_CONTEXT_CHARS") || 400000),
   };
 }
 

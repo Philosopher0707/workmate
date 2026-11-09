@@ -6,7 +6,8 @@ import path from "node:path";
 import { tempDirs, httpStub, testConfig, stubModel } from "./helpers.js";
 import { isPrivateAddress, assertPublicUrl } from "../src/netguard.js";
 import { streamChat } from "../src/llm.js";
-import { runTurn } from "../src/agent.js";
+import { runTurn, fitContext } from "../src/agent.js";
+import { createApp } from "../src/app.js";
 import { createSession } from "../src/sessions.js";
 import { resolveInWorkspace, BUILTIN_TOOLS } from "../src/tools.js";
 
@@ -200,4 +201,43 @@ test("tool arguments are checked against the tool's schema before anything runs"
     const { loadAutomations } = await import("../src/automations.js");
     assert.equal(loadAutomations().length, 0);
   } finally { await stub.close(); }
+});
+
+test("old tool output is elided to fit the context budget; recent messages and pairs stay whole", async () => {
+  const big = "x".repeat(5000);
+  const msgs = [{ role: "user", content: "start" }];
+  for (let i = 0; i < 10; i++) {
+    msgs.push({ role: "assistant", content: "", tool_calls: [{ id: `c${i}`, type: "function", function: { name: "read_file", arguments: "{}" } }] });
+    msgs.push({ role: "tool", tool_call_id: `c${i}`, content: big });
+  }
+  const fitted = fitContext(msgs, 30000); // the newest 8 messages (4 outputs, 20k) are never elided
+  assert.equal(fitted.length, msgs.length, "no message is dropped");
+  const size = fitted.reduce((n, m) => n + (m.content?.length || 0) + (m.tool_calls ? JSON.stringify(m.tool_calls).length : 0), 0);
+  assert.ok(size <= 30000, `still ${size}`);
+  assert.match(fitted[2].content, /older tool output omitted/);
+  assert.equal(fitted.at(-1).content, big, "the newest output is sent whole");
+  assert.equal(msgs[2].content, big, "the stored history is not changed");
+  assert.strictEqual(fitContext(msgs.slice(0, 3), 1e6).length, 3);
+
+  // Through the real loop: the request carries the elided history.
+  const stub = await stubModel([{ content: "ok" }]);
+  try {
+    const session = createSession(dirs.workspace);
+    session.messages.push(...msgs);
+    await runTurn({ session, text: "next", mode: "ask", config: { ...testConfig(stub.apiBase), contextChars: 20000 } });
+    assert.match(JSON.stringify(stub.requests[0].body.messages), /older tool output omitted/);
+  } finally { await stub.close(); }
+});
+
+test("one session cannot run twice at once, whichever surface starts it", async () => {
+  let release;
+  const gate = new Promise((r) => (release = r));
+  const chat = async () => { await gate; return { content: "done", toolCalls: [], finishReason: "stop" }; };
+  const app = createApp({ workspace: dirs.workspace, config: { ...testConfig("http://127.0.0.1:9"), maxTurns: 2 }, chat, browser: { close: async () => {} }, computer: {} });
+  const session = createSession(dirs.workspace);
+  const first = app.runTurn({ session, text: "one", mode: "ask" });
+  await assert.rejects(app.runTurn({ session, text: "two", mode: "ask" }), /already running/);
+  release();
+  assert.equal(await first, "completed");
+  assert.equal(await app.runTurn({ session, text: "three", mode: "ask" }), "completed", "free again once the first run ends");
 });

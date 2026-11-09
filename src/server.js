@@ -65,7 +65,7 @@ export async function startServer({ workspace, config, port = 4317, host = "127.
     automations: loadAutomations(),
     mcp: app.mcp.status(),
     settings: app.settings(),
-    running: [...running.keys()],
+    running: [...new Set([...running.keys(), ...app.busy])],
   });
 
   const server = http.createServer(async (req, res) => {
@@ -103,7 +103,7 @@ export async function startServer({ workspace, config, port = 4317, host = "127.
         if (req.method === "GET" && !action) return json(res, 200, session);
         if (req.method === "POST" && action === "stop") { running.get(id)?.abort(); return json(res, 200, { ok: true }); }
         if (req.method === "POST" && action === "messages") {
-          if (running.has(session.id)) return json(res, 409, { error: "this session is already running" });
+          if (running.has(session.id) || app.busy.has(session.id)) return json(res, 409, { error: "this session is already running" });
           const { text, mode = "agent" } = await readBody(req);
           if (typeof text !== "string" || !text.trim()) return json(res, 400, { error: "text is required" });
           if (!MODES.includes(mode)) return json(res, 400, { error: "unknown mode" });

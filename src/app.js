@@ -37,8 +37,16 @@ export function createApp({ workspace, config = loadConfig(), chat, browser, com
       ];
     },
 
-    runTurn(opts) {
-      return agentRunTurn({ config: app.config, extraTools: app.extraTools(), chat: app.chat, ...opts });
+    // One registry of running sessions for every surface (window, channels, automations), so the
+    // same session never runs twice at once (each run saves the whole session; the last save would win).
+    busy: new Set(),
+
+    async runTurn(opts) {
+      const id = opts.session.id;
+      if (app.busy.has(id)) throw new Error("this task is already running; wait for it or stop it first");
+      app.busy.add(id);
+      try { return await agentRunTurn({ config: app.config, extraTools: app.extraTools(), chat: app.chat, ...opts }); }
+      finally { app.busy.delete(id); }
     },
 
     /** Persist settings and apply them to the running app (an explicit change beats the environment). */
