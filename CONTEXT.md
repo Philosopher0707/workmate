@@ -40,8 +40,8 @@
 ## Next
 
 0. Recon 2026-11-09: `knowledge/recon-2026-11-09.md` (confirmed gaps P1-P6 and the suggested order).
-1. ~~Swap in `desktop/dist/next/WorkMate.app`~~: `dist/next/` is empty (checked 2026-11-09) and the running
-   app is the 2026-10-12 build without the 2026-10-13 fixes; rebuild with `npm run package:mac` instead.
+1. Owner opens `desktop/dist/next/WorkMate.app` from Finder (approve if macOS asks); then run
+   `WORKMATE_APP_OUT=dist/next/WorkMate.app node scripts/verify-packaged.mjs` in `desktop/`, then swap it in.
 2. Grant permissions and try computer use on a harmless task.
 3. ~~Not a git repository yet.~~ Done 2026-11-09.
 4. Open from the recon (not fixed): a run dies with its HTTP stream (reload kills a task); Telegram allow-list is
