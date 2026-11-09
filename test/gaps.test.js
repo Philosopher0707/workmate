@@ -37,3 +37,38 @@ test("grep does not read through a symlink that points outside the workspace", (
   assert.match(out, /inside\.txt:1: API_KEY=visible/);
   assert.throws(() => tool("grep").run({ pattern: "API_KEY", path: "notes-link.txt" }, ctx()), /outside the workspace/);
 });
+
+const alive = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
+
+test("bash returns when the shell exits even if a background job holds the output", async () => {
+  const t0 = Date.now();
+  const out = await tool("bash").run({ command: "sleep 7 & echo $! > bg.pid; echo started" }, ctx());
+  assert.ok(Date.now() - t0 < 2500, `took ${Date.now() - t0} ms`);
+  assert.match(out, /^exit: 0\nstarted/);
+  assert.match(out, /background processes are still running/);
+  process.kill(Number(fs.readFileSync(path.join(dirs.workspace, "bg.pid"), "utf8")), "SIGKILL");
+});
+
+test("a redirected background job returns at once and keeps running", async () => {
+  const t0 = Date.now();
+  const out = await tool("bash").run({ command: "sleep 7 > /dev/null 2>&1 & echo $! > bg2.pid" }, ctx());
+  assert.ok(Date.now() - t0 < 800, `took ${Date.now() - t0} ms`);
+  assert.doesNotMatch(out, /background processes/);
+  const pid = Number(fs.readFileSync(path.join(dirs.workspace, "bg2.pid"), "utf8"));
+  assert.ok(alive(pid));
+  process.kill(pid, "SIGKILL");
+});
+
+test("Stop ends the whole command, including a pipeline's other processes", async () => {
+  const ac = new AbortController();
+  const t0 = Date.now();
+  setTimeout(() => ac.abort(), 300);
+  const out = await tool("bash").run({ command: "echo $$ > grp.pid; sleep 9 | cat" }, ctx({ signal: ac.signal }));
+  assert.ok(Date.now() - t0 < 2500, `took ${Date.now() - t0} ms`);
+  assert.match(out, /\[stopped\]/);
+  const pgid = Number(fs.readFileSync(path.join(dirs.workspace, "grp.pid"), "utf8"));
+  await new Promise((r) => setTimeout(r, 200));
+  let groupAlive = true;
+  try { process.kill(-pgid, 0); } catch { groupAlive = false; }
+  assert.equal(groupAlive, false, "the command's process group should be gone");
+});

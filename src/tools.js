@@ -12,6 +12,8 @@ import { mcpConfigUpdate } from "./mcp.js";
 
 const OUTPUT_LIMIT = 30000;
 const BASH_TIMEOUT_MS = 120000;
+const KILL_GRACE_MS = 2000; // SIGTERM to the command's process group, then SIGKILL
+const DRAIN_MS = 1000; // output still arriving after bash exits
 const FETCH_TIMEOUT_MS = 30000;
 const LIST_LIMIT = 500;
 const GREP_LIMIT = 200;
@@ -54,17 +56,53 @@ function runShell(command, cwd, signal) {
   return new Promise((resolve) => {
     // Non-login shell: a login profile prints into every command's output (nvm warnings seen under npm)
     // and costs time; PATH is inherited from the process that started WorkMate.
-    const child = spawn("/bin/bash", ["-c", command], { cwd, stdio: ["ignore", "pipe", "pipe"] });
+    // Own process group, so a timeout or Stop reaches everything the command started, not only bash.
+    const child = spawn("/bin/bash", ["-c", command], { cwd, stdio: ["ignore", "pipe", "pipe"], detached: true });
     let out = "";
+    let note = "";
+    let stopping = false;
+    let done = false;
     const add = (d) => { if (out.length < OUTPUT_LIMIT * 2) out += d; };
     child.stdout.on("data", add);
     child.stderr.on("data", add);
-    const kill = () => child.kill("SIGTERM");
-    const timer = setTimeout(() => { out += `\n[timed out after ${BASH_TIMEOUT_MS / 1000}s]`; kill(); }, BASH_TIMEOUT_MS);
-    signal?.addEventListener("abort", kill, { once: true });
-    child.on("close", (code, sig) => {
+    const killGroup = (sig) => { try { process.kill(-child.pid, sig); } catch { /* group already gone */ } };
+    let hard = null;
+    const stop = (why) => {
+      if (stopping) return;
+      stopping = true;
+      note += why;
+      killGroup("SIGTERM");
+      hard = setTimeout(() => killGroup("SIGKILL"), KILL_GRACE_MS);
+    };
+    const timer = setTimeout(() => stop(`\n[timed out after ${BASH_TIMEOUT_MS / 1000}s]`), BASH_TIMEOUT_MS);
+    const onAbort = () => stop("\n[stopped]");
+    signal?.addEventListener("abort", onAbort, { once: true });
+    let exit = null;
+    const finish = () => {
+      if (done) return;
+      done = true;
       clearTimeout(timer);
-      resolve(`exit: ${code ?? sig}\n${cap(out)}`);
+      clearTimeout(hard);
+      signal?.removeEventListener("abort", onAbort);
+      child.stdout.destroy();
+      child.stderr.destroy();
+      resolve(`exit: ${exit}\n${cap(out)}${note}`);
+    };
+    // "close" waits for every process holding the pipes, so a background job (`server &`) would
+    // block the tool forever. Return on bash's exit, after a short drain of the remaining output.
+    let open = 2;
+    const closed = () => { if (--open === 0 && exit !== null) finish(); };
+    child.stdout.on("close", closed);
+    child.stderr.on("close", closed);
+    child.on("exit", (code, sig) => {
+      exit = code ?? sig;
+      if (stopping) { killGroup("SIGKILL"); return finish(); }
+      if (open === 0) return finish();
+      setTimeout(() => {
+        if (done) return;
+        note += "\n[background processes are still running and holding the output; redirect their output to a file, e.g. `cmd > cmd.log 2>&1 &`]";
+        finish();
+      }, DRAIN_MS);
     });
   });
 }
@@ -155,7 +193,7 @@ export const BUILTIN_TOOLS = [
   },
   {
     name: "bash", access: "write",
-    description: "Run a shell command in the workspace directory. Returns exit status and combined output.",
+    description: "Run a shell command in the workspace directory. Returns exit status and combined output. To leave a process running (a server), redirect its output and background it: `cmd > cmd.log 2>&1 &`.",
     parameters: obj({ command: str("The command to run") }, ["command"]),
     run: ({ command }, ctx) => runShell(command, ctx.workspace, ctx.signal),
   },
