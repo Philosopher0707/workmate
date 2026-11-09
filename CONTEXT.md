@@ -92,3 +92,11 @@
   can hit it. Watch Problems for 429s.
 - Owner's watchdog findings (from the audit): its prompt says `workspace/ai-digest` but the model often tries
   `ai-digest` (5 ENOENT); it tries bash 10 times without permission.
+
+## 2026-11-10: owner's watchdog fixed
+
+- Automation 35f75b96 now runs in the ai-digest root (`…/workspace/workspace/workspace/ai-digest`), read-only (no
+  tools beyond read/list/grep/web_fetch to localhost:3001/3000), 20-minute limit, explicit paths, UTC report date,
+  FAIL on missing receipts. Old definition: `~/.workmate/automations.backup-2026-11-10.json`.
+- Verified with "run now": 5 tool calls, 0 problems, four PASS lines + "all green".
+- WorkMate change: the system prompt carries local time with UTC offset ("Now"), not only the date.
