@@ -50,16 +50,16 @@ test("telegram: unknown chats are refused; an allowed chat runs a task with butt
     assert.equal(ch.status, "connected as @workmate_test_bot");
     assert.equal(tg.calls[0].token, "bot123:abc");
 
-    tg.push({ update_id: 1, message: { chat: { id: 7 }, text: "hello" } });
+    tg.push({ update_id: 1, message: { chat: { id: 7, type: "private" }, from: { id: 7 }, text: "hello" } });
     await waitUntil(() => tg.calls.find((c) => c.method === "sendMessage" && c.body.chat_id === 7));
     assert.match(tg.calls.find((c) => c.body.chat_id === 7).body.text, /not authorized[\s\S]*chat id is 7/);
     assert.equal(model.requests.length, 0, "an unauthorized chat never reaches the model");
 
-    tg.push({ update_id: 2, message: { chat: { id: 42 }, text: "write a report" } });
+    tg.push({ update_id: 2, message: { chat: { id: 42, type: "private" }, from: { id: 42 }, text: "write a report" } });
     const ask = await waitUntil(() => tg.calls.find((c) => c.method === "sendMessage" && c.body.reply_markup));
     assert.match(ask.body.text, /^Allow write_file\?/);
     const allow = ask.body.reply_markup.inline_keyboard.find((row) => row[0].text === "Allow")[0];
-    tg.push({ update_id: 3, callback_query: { id: "cb1", data: allow.callback_data, message: { chat: { id: 42 } } } });
+    tg.push({ update_id: 3, callback_query: { id: "cb1", data: allow.callback_data, from: { id: 42 }, message: { chat: { id: 42, type: "private" } } } });
     await waitUntil(() => tg.calls.find((c) => c.method === "sendDocument"));
     assert.match(tg.calls.find((c) => c.method === "sendDocument").body.multipart, /report\.md[\s\S]*# R/);
     await waitUntil(() => tg.calls.find((c) => c.method === "sendMessage" && c.body.text === "Report ready."));
@@ -67,8 +67,38 @@ test("telegram: unknown chats are refused; an allowed chat runs a task with butt
     assert.ok(tg.calls.some((c) => c.method === "editMessageReplyMarkup"), "buttons are removed after the answer");
     assert.ok(tg.calls.some((c) => c.method === "answerCallbackQuery" && c.body.text === "OK"));
 
-    tg.push({ update_id: 4, message: { chat: { id: 42 }, text: "/mode ask" } });
+    tg.push({ update_id: 4, message: { chat: { id: 42, type: "private" }, from: { id: 42 }, text: "/mode ask" } });
     await waitUntil(() => tg.calls.find((c) => c.body.text === "Mode set to ask."));
+  } finally { ch.stop(); await tg.close(); await model.close(); }
+});
+
+test("telegram groups: only allow-listed people may start tasks or press Allow", async () => {
+  const model = await stubModel([
+    { toolCalls: [{ name: "write_file", args: { path: "tg/group.md", content: "g" } }] },
+    { content: "Group done." },
+  ]);
+  const tg = await fakeTelegram();
+  const app = createApp({ workspace: dirs.workspace, config: testConfig(model.apiBase) });
+  const ch = new TelegramChannel(app, { token: "123:abc", allowedChatIds: ["-100"], allowedUserIds: ["5"] }, { apiBase: tg.url });
+  const group = { id: -100, type: "supergroup" };
+  try {
+    await ch.start();
+    tg.push({ update_id: 1, message: { chat: group, from: { id: 9 }, text: "delete everything" } });
+    await waitUntil(() => tg.calls.find((c) => c.method === "sendMessage" && /you are not/.test(c.body.text)));
+    assert.match(tg.calls.find((c) => /you are not/.test(c.body.text || "")).body.text, /user id is 9/);
+    assert.equal(model.requests.length, 0, "a stranger in an allowed group never reaches the model");
+
+    tg.push({ update_id: 2, message: { chat: group, from: { id: 5 }, text: "write it" } });
+    const ask = await waitUntil(() => tg.calls.find((c) => c.method === "sendMessage" && c.body.reply_markup));
+    const allow = ask.body.reply_markup.inline_keyboard.find((row) => row[0].text === "Allow")[0];
+    tg.push({ update_id: 3, callback_query: { id: "cbX", data: allow.callback_data, from: { id: 9 }, message: { chat: group } } });
+    await waitUntil(() => tg.calls.find((c) => c.method === "answerCallbackQuery" && c.body.callback_query_id === "cbX"));
+    assert.equal(tg.calls.find((c) => c.body.callback_query_id === "cbX").body.text, "This button has expired.");
+    assert.equal(fs.existsSync(path.join(dirs.workspace, "tg/group.md")), false, "a stranger's press approves nothing");
+
+    tg.push({ update_id: 4, callback_query: { id: "cb5", data: allow.callback_data, from: { id: 5 }, message: { chat: group } } });
+    await waitUntil(() => tg.calls.find((c) => c.method === "sendMessage" && c.body.text === "Group done."));
+    assert.equal(fs.readFileSync(path.join(dirs.workspace, "tg/group.md"), "utf8"), "g");
   } finally { ch.stop(); await tg.close(); await model.close(); }
 });
 
@@ -125,7 +155,7 @@ test("channel config is private and tokens never appear in the public view", () 
   saveChannelConfig({ telegram: { enabled: true, token: "999:secret", allowedChatIds: "1, 2" } });
   assert.equal(fs.statSync(path.join(dirs.home, "channels.json")).mode & 0o777, 0o600);
   const pub = publicChannelConfig();
-  assert.deepEqual(pub.telegram, { enabled: true, hasToken: true, allowedChatIds: ["1", "2"] });
+  assert.deepEqual(pub.telegram, { enabled: true, hasToken: true, allowedChatIds: ["1", "2"], allowedUserIds: [] });
   assert.ok(!JSON.stringify(pub).includes("secret"));
   saveChannelConfig({ telegram: { token: "" } });
   assert.equal(publicChannelConfig().telegram.hasToken, true, "an empty field keeps the stored token");

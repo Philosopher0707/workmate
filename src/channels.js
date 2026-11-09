@@ -2,7 +2,7 @@
 // WorkMate session; approvals and questions become buttons. Only allow-listed chats or
 // users are served (an empty allow-list serves nobody).
 // Config: ~/.workmate/channels.json (mode 600)
-//   { telegram: { enabled, token, allowedChatIds: [] }, slack: { enabled, appToken, botToken, allowedUserIds: [] } }
+//   { telegram: { enabled, token, allowedChatIds: [], allowedUserIds: [] (who may act in group chats) }, slack: { enabled, appToken, botToken, allowedUserIds: [] } }
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
@@ -35,7 +35,7 @@ export function saveChannelConfig(changes) {
 
 export function publicChannelConfig(cfg = loadChannelConfig()) {
   return {
-    telegram: { enabled: Boolean(cfg.telegram?.enabled), hasToken: Boolean(cfg.telegram?.token), allowedChatIds: cfg.telegram?.allowedChatIds || [] },
+    telegram: { enabled: Boolean(cfg.telegram?.enabled), hasToken: Boolean(cfg.telegram?.token), allowedChatIds: cfg.telegram?.allowedChatIds || [], allowedUserIds: cfg.telegram?.allowedUserIds || [] },
     slack: { enabled: Boolean(cfg.slack?.enabled), hasAppToken: Boolean(cfg.slack?.appToken), hasBotToken: Boolean(cfg.slack?.botToken), allowedUserIds: cfg.slack?.allowedUserIds || [] },
   };
 }
@@ -179,7 +179,16 @@ export class TelegramChannel {
     };
   }
 
-  allowed(chatId) { return (this.cfg.allowedChatIds || []).map(String).includes(String(chatId)); }
+  /**
+   * Who may use the bot. A private chat's id is the person's id, so allowing it allows them. In a group
+   * the chat must be allowed AND the sender must be in allowedUserIds: otherwise anyone in the group
+   * could start tasks or press Allow. Returns null when authorized, else what is missing.
+   */
+  refusal(chat, from) {
+    if (!(this.cfg.allowedChatIds || []).map(String).includes(String(chat?.id))) return "chat";
+    if (chat.type !== "private" && !(this.cfg.allowedUserIds || []).map(String).includes(String(from?.id))) return "user";
+    return null;
+  }
 
   async start() {
     const me = await this.api("getMe", {});
@@ -208,15 +217,20 @@ export class TelegramChannel {
         offset = u.update_id + 1;
         if (u.callback_query) {
           const q = u.callback_query;
-          const ok = this.allowed(q.message?.chat?.id) && this.conv.press(q.data);
+          const ok = !this.refusal(q.message?.chat, q.from) && this.conv.press(q.data);
           this.api("answerCallbackQuery", { callback_query_id: q.id, text: ok ? "OK" : "This button has expired." }).catch(() => {});
           continue;
         }
         const m = u.message;
         if (!m?.text) continue;
         const conv = { key: String(m.chat.id), chatId: m.chat.id };
-        if (!this.allowed(m.chat.id)) {
+        const why = this.refusal(m.chat, m.from);
+        if (why === "chat") {
           t.send(conv, `This chat is not authorized. Its chat id is ${m.chat.id}; add it under Settings → Channels → Telegram in WorkMate.`).catch(() => {});
+          continue;
+        }
+        if (why === "user") {
+          t.send(conv, `This group is allowed, but you are not. Your Telegram user id is ${m.from?.id ?? "unknown"}; add it under Settings → Channels → Telegram → Allowed users in WorkMate.`).catch(() => {});
           continue;
         }
         this.conv.handleText(t, conv, m.text).catch((err) => t.send(conv, `⚠️ ${err.message}`).catch(() => {}));

@@ -143,6 +143,7 @@ pre.mem { white-space: pre-wrap; background: var(--code); padding: 10px; border-
       <label class="check"><input type="checkbox" name="tgEnabled"> Enabled <span id="tgState" class="small"></span></label>
       <label>Bot token from @BotFather <span id="tgTokenState" class="small"></span></label><input name="tgToken" type="password" autocomplete="off" placeholder="leave empty to keep">
       <label>Allowed chat ids (comma separated; message the bot once to see yours)</label><input name="tgChats">
+      <label>Allowed users in group chats (Telegram user ids; a group also needs its chat id above)</label><input name="tgUsers">
     </fieldset>
     <fieldset><legend>Slack (Socket Mode)</legend>
       <label class="check"><input type="checkbox" name="slEnabled"> Enabled <span id="slState" class="small"></span></label>
@@ -354,7 +355,7 @@ async function openSettings() {
   f.browserUse.checked = s.features.browserUse; f.computerUse.checked = s.features.computerUse;
   $("#browserState").textContent = s.features.browserFound ? "A Chromium-based browser was found." : "No Chromium-based browser found: install Google Chrome to use this.";
   const c = s.channels || {};
-  f.tgEnabled.checked = !!c.telegram?.enabled; f.tgChats.value = (c.telegram?.allowedChatIds || []).join(", ");
+  f.tgEnabled.checked = !!c.telegram?.enabled; f.tgChats.value = (c.telegram?.allowedChatIds || []).join(", "); f.tgUsers.value = (c.telegram?.allowedUserIds || []).join(", ");
   $("#tgTokenState").textContent = c.telegram?.hasToken ? "(set)" : "(not set)"; $("#tgState").textContent = c.telegram?.status ? `· ${c.telegram.status}` : "";
   f.slEnabled.checked = !!c.slack?.enabled; f.slUsers.value = (c.slack?.allowedUserIds || []).join(", ");
   $("#slAppState").textContent = c.slack?.hasAppToken ? "(set)" : "(not set)"; $("#slBotState").textContent = c.slack?.hasBotToken ? "(set)" : "(not set)"; $("#slState").textContent = c.slack?.status ? `· ${c.slack.status}` : "";
@@ -366,7 +367,7 @@ $("#settingsForm").addEventListener("submit", async (e) => {
   e.preventDefault();
   const f = e.target;
   const body = { features: { browserUse: f.browserUse.checked, computerUse: f.computerUse.checked },
-    channels: { telegram: { enabled: f.tgEnabled.checked, token: f.tgToken.value.trim(), allowedChatIds: f.tgChats.value }, slack: { enabled: f.slEnabled.checked, appToken: f.slApp.value.trim(), botToken: f.slBot.value.trim(), allowedUserIds: f.slUsers.value } } };
+    channels: { telegram: { enabled: f.tgEnabled.checked, token: f.tgToken.value.trim(), allowedChatIds: f.tgChats.value, allowedUserIds: f.tgUsers.value }, slack: { enabled: f.slEnabled.checked, appToken: f.slApp.value.trim(), botToken: f.slBot.value.trim(), allowedUserIds: f.slUsers.value } } };
   for (const k of ["model", "imageModel", "apiBase", "maxTokens", "maxTurns", "subagentParallel", "searchProvider"]) body[k] = f[k].value.trim();
   for (const k of ["apiKey", "tavilyKey", "braveKey"]) if (f[k].value.trim()) body[k] = f[k].value.trim();
   try { await api("/api/settings", { method: "POST", body: JSON.stringify(body) }); $("#settingsDialog").close(); refresh(); }
