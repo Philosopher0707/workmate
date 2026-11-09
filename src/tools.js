@@ -101,7 +101,7 @@ function runShell(command, cwd, signal) {
     // Non-login shell: a login profile prints into every command's output (nvm warnings seen under npm)
     // and costs time; PATH is inherited from the process that started WorkMate.
     // Own process group, so a timeout or Stop reaches everything the command started, not only bash.
-    const child = spawn("/bin/bash", ["-c", command], { cwd, stdio: ["ignore", "pipe", "pipe"], detached: true });
+    const child = spawn("/bin/bash", ["-c", command], { cwd, env: { ...process.env, PYTHONUNBUFFERED: "1" }, stdio: ["ignore", "pipe", "pipe"], detached: true });
     shellGroups.add(child.pid);
     let out = "";
     let note = "";
@@ -235,8 +235,11 @@ export const BUILTIN_TOOLS = [
     run: ({ path: p, content, append = false }, ctx) => {
       const f = resolveInWorkspace(ctx.workspace, p);
       fs.mkdirSync(path.dirname(f), { recursive: true });
+      // Appending to a file that does not end in a newline joins the new text onto its last line; say so.
+      const joined = append && content && !/^\n/.test(content) && fs.existsSync(f) && fs.statSync(f).size > 0 && !fs.readFileSync(f, "utf8").endsWith("\n");
       if (append) fs.appendFileSync(f, content); else fs.writeFileSync(f, content);
-      return append ? `appended ${content.length} characters to ${p} (now ${fs.statSync(f).size} bytes)` : `wrote ${content.length} characters to ${p}`;
+      const note = joined ? " Note: the file did not end with a newline, so this text was joined onto its last line; start the next part with \\n if you meant a new line." : "";
+      return (append ? `appended ${content.length} characters to ${p} (now ${fs.statSync(f).size} bytes).` : `wrote ${content.length} characters to ${p}`) + note;
     },
   },
   {

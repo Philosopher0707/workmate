@@ -18,7 +18,10 @@ export function startJob(command, cwd) {
   const running = [...jobs.values()].filter((j) => j.exit === null);
   if (running.length >= MAX_RUNNING) throw new ToolError(`${MAX_RUNNING} background jobs are already running; stop one with job_stop first`);
   const id = `job-${crypto.randomBytes(3).toString("hex")}`;
-  const child = spawn("/bin/bash", ["-c", command], { cwd, stdio: ["ignore", "pipe", "pipe"], detached: true });
+  // Programs block-buffer output into a pipe, so a job's log stays empty until it fills (python -m
+  // http.server printed nothing in a live run). Ask the common runtimes to write output as it happens.
+  const env = { ...process.env, PYTHONUNBUFFERED: "1", NODE_NO_READLINE: "1", FORCE_COLOR: "0" };
+  const child = spawn("/bin/bash", ["-c", command], { cwd, env, stdio: ["ignore", "pipe", "pipe"], detached: true });
   const job = { id, command, pid: child.pid, cwd, startedAt: new Date(), exit: null, out: "", dropped: 0, waiters: new Set() };
   const add = (d) => {
     job.out += d;

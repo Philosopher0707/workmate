@@ -377,7 +377,9 @@ test("network failures read as reasons, not 'AggregateError:'", async () => {
 test("write_file can build a large file in parts", () => {
   tool("write_file").run({ path: "big/part.md", content: "one\n" }, ctx());
   const out = tool("write_file").run({ path: "big/part.md", content: "two\n", append: true }, ctx());
-  assert.match(out, /appended 4 characters to big\/part\.md \(now 8 bytes\)/);
+  assert.match(out, /appended 4 characters to big\/part\.md \(now 8 bytes\)\.$/);
+  tool("write_file").run({ path: "big/nl.md", content: "part one" }, ctx());
+  assert.match(tool("write_file").run({ path: "big/nl.md", content: "part two", append: true }, ctx()), /joined onto its last line/);
   assert.equal(fs.readFileSync(path.join(dirs.workspace, "big/part.md"), "utf8"), "one\ntwo\n");
 });
 
@@ -423,4 +425,13 @@ test("the session list re-reads only files that changed", async () => {
     assert.ok(listSessions().some((s) => s.title === "renamed"));
     assert.equal(reads, 1, "only the changed file");
   } finally { fsMod.readFileSync = real; }
+});
+
+test("a background job's Python output is visible while it runs (no pipe buffering)", async () => {
+  const started = await tool("bash").run({ command: "python3 -c \"import time; print('serving now'); time.sleep(30)\"", background: true }, ctx());
+  const id = started.match(/job-[0-9a-f]{6}/)[0];
+  try {
+    const out = await tool("job_output").run({ id, wait: 10, until: "serving now" }, ctx());
+    assert.match(out, /\[until pattern matched\]/);
+  } finally { await tool("job_stop").run({ id }, ctx()); }
 });
