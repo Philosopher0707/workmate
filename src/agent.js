@@ -87,6 +87,19 @@ function taskTool(parent) {
   };
 }
 
+/**
+ * Providers reject a request whose history holds a tool call with arguments that are not a JSON object
+ * (a model once sent write_file with arguments "", and every later message in that session got HTTP 400).
+ * The stored history keeps what the model sent; the request carries "{}" in its place.
+ */
+export function withValidToolArgs(messages) {
+  const valid = (a) => { try { const v = JSON.parse(a); return v !== null && typeof v === "object" && !Array.isArray(v); } catch { return false; } };
+  return messages.map((m) => {
+    if (m.role !== "assistant" || !m.tool_calls?.some((c) => !valid(c.function?.arguments))) return m;
+    return { ...m, tool_calls: m.tool_calls.map((c) => (valid(c.function?.arguments) ? c : { ...c, function: { ...c.function, arguments: "{}" } })) };
+  });
+}
+
 /** Drop image payloads from all but the newest KEEP_IMAGES image messages. */
 export function withRecentImages(messages) {
   let seen = 0;
@@ -168,7 +181,7 @@ export async function runTurn(o) {
     let reply;
     try {
       reply = await chat(config, {
-        messages: [{ role: "system", content: system }, ...fitContext(withRecentImages(session.messages), config.contextChars || CONTEXT_CHARS), ...(last ? [{ role: "user", content: FINAL_TURN_NOTE }] : [])],
+        messages: [{ role: "system", content: system }, ...fitContext(withValidToolArgs(withRecentImages(session.messages)), config.contextChars || CONTEXT_CHARS), ...(last ? [{ role: "user", content: FINAL_TURN_NOTE }] : [])],
         tools: schemas,
         toolChoice: last ? "none" : undefined,
         signal,
@@ -229,6 +242,8 @@ async function executeCall(call, { byName, offered, mode, workspace, session, em
   const name = call.function.name;
   let args;
   try {
+    // Empty arguments on a reply cut off by max_tokens mean the call never got written.
+    if (truncated && !call.function.arguments) throw new Error("no arguments");
     args = call.function.arguments ? JSON.parse(call.function.arguments) : {};
     if (typeof args !== "object" || args === null || Array.isArray(args)) throw new Error("arguments must be a JSON object");
   } catch (err) {

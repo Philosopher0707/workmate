@@ -435,3 +435,28 @@ test("a background job's Python output is visible while it runs (no pipe bufferi
     assert.match(out, /\[until pattern matched\]/);
   } finally { await tool("job_stop").run({ id }, ctx()); }
 });
+
+test("a stored tool call with empty or broken arguments does not poison the session's later requests", async () => {
+  const { withValidToolArgs } = await import("../src/agent.js");
+  const hist = [
+    { role: "user", content: "write it" },
+    { role: "assistant", content: "", tool_calls: [{ id: "c1", type: "function", function: { name: "write_file", arguments: "" } }, { id: "c2", type: "function", function: { name: "read_file", arguments: '{"path":"a"}' } }, { id: "c3", type: "function", function: { name: "write_file", arguments: '{"path":"x","content":"unterminated' } }] },
+    { role: "tool", tool_call_id: "c1", content: "Invalid arguments: arguments.path is required" },
+    { role: "tool", tool_call_id: "c2", content: "ok" },
+    { role: "tool", tool_call_id: "c3", content: "Invalid arguments" },
+  ];
+  const fixed = withValidToolArgs(hist);
+  assert.deepEqual(fixed[1].tool_calls.map((c) => c.function.arguments), ["{}", '{"path":"a"}', "{}"]);
+  assert.equal(hist[1].tool_calls[0].function.arguments, "", "the stored history is untouched");
+
+  // Through the real loop: the session that holds such a call keeps working.
+  const stub = await stubModel([{ content: "fine" }]);
+  try {
+    const session = createSession(dirs.workspace);
+    session.messages.push(...hist);
+    const outcome = await runTurn({ session, text: "next", mode: "ask", config: testConfig(stub.apiBase) });
+    assert.equal(outcome, "completed");
+    const sent = stub.requests[0].body.messages.find((m) => m.tool_calls);
+    assert.ok(sent.tool_calls.every((c) => { try { JSON.parse(c.function.arguments); return true; } catch { return false; } }));
+  } finally { await stub.close(); }
+});

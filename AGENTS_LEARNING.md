@@ -124,3 +124,13 @@ The daemon is plain JS inside the bundle, so new code can go into the running ap
 the app's own supervisor restarts the daemon on SIGTERM (window reloads). Resource-seal checks are static
 (Gatekeeper, `codesign --verify`), so a relaunch from Finder is the one unverified step. Also: `curl` output went
 through the rtk filter and hid the page body (all checks read false); `rtk proxy curl` showed the real page.
+
+## A tool call with empty arguments poisons every later request (2026-11-10)
+
+Owner: "HTTP 400 Provider returned error" in two sessions, always after write_file; new sessions fine. Replayed
+the session against the real provider and bisected by valid cut points: the first failing prefix ended at an
+assistant `write_file` call whose `arguments` was `""` (answered with "path is required"). The provider rejects
+any history holding non-JSON tool arguments, so the session was dead from then on. Size was not it (a 51k-char
+version still failed; the model's context is 1M). Fix: `withValidToolArgs` sends `{}` for invalid arguments
+(stored history unchanged), which also revived the broken sessions. Lesson: what you replay to a provider must
+satisfy its schema, not only what you received from it.
