@@ -254,9 +254,26 @@ export const BUILTIN_TOOLS = [
   },
   {
     name: "bash", access: "write",
-    description: "Run a shell command in the workspace directory. Returns exit status and combined output. To leave a process running (a server), redirect its output and background it: `cmd > cmd.log 2>&1 &`.",
-    parameters: obj({ command: str("The command to run") }, ["command"]),
-    run: ({ command }, ctx) => runShell(command, ctx.workspace, ctx.signal),
+    description: "Run a shell command in the workspace directory. Returns exit status and combined output (2-minute limit). For anything that keeps running (a dev server, a watcher, a long build) pass background=true: it returns a job id at once; read it with job_output (wait/until to wait for 'ready'), end it with job_stop.",
+    parameters: obj({ command: str("The command to run"), background: { type: "boolean", description: "Start as a background job and return its id instead of waiting" } }, ["command"]),
+    run: async ({ command, background = false }, ctx) => {
+      if (!background) return runShell(command, ctx.workspace, ctx.signal);
+      const { startJob } = await import("./jobs.js");
+      const j = startJob(command, ctx.workspace);
+      return `started background job ${j.id} (pid ${j.pid}). Read its output with job_output {"id":"${j.id}"}; wait for readiness with wait/until; stop it with job_stop.`;
+    },
+  },
+  {
+    name: "job_output", access: "read",
+    description: "Read a background job's recent output (or list jobs when no id is given). wait (seconds, up to 60) waits for new output; with until (a regular expression, e.g. 'ready|listening') it returns as soon as that appears or the job ends.",
+    parameters: obj({ id: str("Job id from bash background=true; omit to list jobs"), lines: { type: "integer", description: "Newest lines to return (default 80)" }, wait: { type: "integer", description: "Seconds to wait (0-60)" }, until: str("Regular expression to wait for") }),
+    run: async (args, ctx) => (await import("./jobs.js")).jobOutput(args.id, { ...args, signal: ctx.signal }),
+  },
+  {
+    name: "job_stop", access: "state",
+    description: "Stop a background job started with bash background=true (the whole process group).",
+    parameters: obj({ id: str("Job id") }, ["id"]),
+    run: async ({ id }) => (await import("./jobs.js")).stopJob(id),
   },
   {
     name: "web_fetch", access: "read", ...UNSEEN_URL,

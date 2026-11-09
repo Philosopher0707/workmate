@@ -380,3 +380,28 @@ test("write_file can build a large file in parts", () => {
   assert.match(out, /appended 4 characters to big\/part\.md \(now 8 bytes\)/);
   assert.equal(fs.readFileSync(path.join(dirs.workspace, "big/part.md"), "utf8"), "one\ntwo\n");
 });
+
+test("background jobs: start, wait for readiness, read, stop; ended with the app", async () => {
+  const started = await tool("bash").run({ command: "echo booting; sleep 0.3; echo 'ready on :4999'; sleep 30", background: true }, ctx());
+  const id = started.match(/job-[0-9a-f]{6}/)[0];
+  const t0 = Date.now();
+  const out = await tool("job_output").run({ id, wait: 10, until: "ready on" }, ctx());
+  assert.ok(Date.now() - t0 < 3000, "returns as soon as the pattern appears");
+  assert.match(out, /\[running\][\s\S]*booting[\s\S]*ready on :4999[\s\S]*\[until pattern matched\]/);
+  assert.match(await tool("job_output").run({}, ctx()), new RegExp(`${id} \\[running\\]`));
+  assert.equal(await tool("job_stop").run({ id }, ctx()), `stopped ${id}`);
+  await new Promise((r) => setTimeout(r, 100));
+  assert.match(await tool("job_output").run({ id }, ctx()), /\[exited SIGTERM\]/);
+
+  // A job still running when the app closes is ended.
+  const s2 = await tool("bash").run({ command: "sleep 30", background: true }, ctx());
+  const pid = Number(s2.match(/pid (\d+)/)[1]);
+  const app = createApp({ workspace: dirs.workspace, config: testConfig("http://127.0.0.1:9"), browser: { close: async () => {} }, computer: {} });
+  await app.close();
+  await new Promise((r) => setTimeout(r, 100));
+  assert.equal(alive(pid), false);
+  // Background jobs are a bash feature, so Ask mode cannot start them.
+  const { toolsForMode } = await import("../src/agent.js");
+  const askNames = toolsForMode("ask", BUILTIN_TOOLS).map((t) => t.name);
+  assert.ok(!askNames.includes("bash") && !askNames.includes("job_stop"));
+});

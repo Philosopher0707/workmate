@@ -402,9 +402,10 @@
         "per-run wall-clock limit (default 2 h)"
       ],
       "done_when": "tests: a long run does not block another; a run past its limit is stopped",
-      "status": "in_progress",
+      "status": "done",
       "log": [
-        "2026-11-09 start"
+        "2026-11-09 start",
+        "2026-11-09 done"
       ]
     },
     {
@@ -419,8 +420,10 @@
         "ended with the daemon"
       ],
       "done_when": "tests: start, read, stop; listed in Agent mode only",
-      "status": "todo",
-      "log": []
+      "status": "in_progress",
+      "log": [
+        "2026-11-09 start"
+      ]
     },
     {
       "id": "sessions-fast",
