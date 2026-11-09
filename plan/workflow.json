@@ -222,8 +222,11 @@
         "daemon close kills groups still alive"
       ],
       "done_when": "test: a backgrounded sleep is gone after app.close()",
-      "status": "todo",
-      "log": []
+      "status": "done",
+      "log": [
+        "2026-11-09 start",
+        "2026-11-09 done"
+      ]
     },
     {
       "id": "dns-pin",

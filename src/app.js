@@ -8,6 +8,7 @@ import { McpManager } from "./mcp.js";
 import { ChannelManager, saveChannelConfig } from "./channels.js";
 import { BrowserSession, browserTools, findBrowser } from "./browser.js";
 import { Computer, computerTools } from "./computer.js";
+import { killShellGroups } from "./tools.js";
 
 export function createApp({ workspace, config = loadConfig(), chat, browser, computer } = {}) {
   const app = {
@@ -87,6 +88,7 @@ export function createApp({ workspace, config = loadConfig(), chat, browser, com
       app.channels?.stopAll();
       app.mcp.closeAll();
       await app.browser.close();
+      await killShellGroups();
     },
   };
   return app;

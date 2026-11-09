@@ -295,3 +295,13 @@ test("a search query shaped like it carries data needs approval; plain queries g
     assert.match(stub.requests[1].body.messages.at(-1).content, /search query was held because it contains something shaped like a key/);
   } finally { await stub.close(); }
 });
+
+test("processes a bash command left running end when the app closes", async () => {
+  const app = createApp({ workspace: dirs.workspace, config: testConfig("http://127.0.0.1:9"), browser: { close: async () => {} }, computer: {} });
+  await tool("bash").run({ command: "sleep 30 > /dev/null 2>&1 & echo $! > reaped.pid" }, ctx());
+  const pid = Number(fs.readFileSync(path.join(dirs.workspace, "reaped.pid"), "utf8"));
+  assert.ok(alive(pid), "still running after the command returned (as intended)");
+  await app.close();
+  await new Promise((r) => setTimeout(r, 100));
+  assert.equal(alive(pid), false, "ended with the app");
+});

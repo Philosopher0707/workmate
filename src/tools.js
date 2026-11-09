@@ -62,12 +62,30 @@ function walk(dir, out, limit) {
   }
 }
 
+// Process groups of bash commands that may still have members (a `cmd &` left running). The daemon
+// ends them when it stops, so nothing the agent started outlives WorkMate.
+const shellGroups = new Set();
+const groupAlive = (pgid) => { try { process.kill(-pgid, 0); return true; } catch { return false; } };
+
+/** End every process a bash command left running: SIGTERM, then SIGKILL after a grace period. */
+export async function killShellGroups(graceMs = KILL_GRACE_MS) {
+  const live = [...shellGroups].filter(groupAlive);
+  shellGroups.clear();
+  for (const g of live) { try { process.kill(-g, "SIGTERM"); } catch { /* gone */ } }
+  if (!live.length) return 0;
+  const end = Date.now() + graceMs;
+  while (Date.now() < end && live.some(groupAlive)) await new Promise((r) => setTimeout(r, 50));
+  for (const g of live) if (groupAlive(g)) { try { process.kill(-g, "SIGKILL"); } catch { /* gone */ } }
+  return live.length;
+}
+
 function runShell(command, cwd, signal) {
   return new Promise((resolve) => {
     // Non-login shell: a login profile prints into every command's output (nvm warnings seen under npm)
     // and costs time; PATH is inherited from the process that started WorkMate.
     // Own process group, so a timeout or Stop reaches everything the command started, not only bash.
     const child = spawn("/bin/bash", ["-c", command], { cwd, stdio: ["ignore", "pipe", "pipe"], detached: true });
+    shellGroups.add(child.pid);
     let out = "";
     let note = "";
     let stopping = false;
@@ -96,6 +114,7 @@ function runShell(command, cwd, signal) {
       signal?.removeEventListener("abort", onAbort);
       child.stdout.destroy();
       child.stderr.destroy();
+      if (!groupAlive(child.pid)) shellGroups.delete(child.pid); // nothing left running
       resolve(`exit: ${exit}\n${cap(out)}${note}`);
     };
     // "close" waits for every process holding the pipes, so a background job (`server &`) would
