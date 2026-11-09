@@ -27,7 +27,7 @@ export class ToolError extends Error {}
 
 // Shared by web_fetch and browser_navigate: a URL the task has not seen needs the user's approval.
 export const UNSEEN_URL = {
-  needsApproval: (args, { session }) => !isKnownUrl(session, args.url),
+  needsApproval: (args, { session, config }) => !isKnownUrl(session, args.url, config),
   refusedText: () => "Refused: this URL did not come from the user, a search result or a page you read, and nobody is here to approve it. Use URLs exactly as they appeared.",
 };
 

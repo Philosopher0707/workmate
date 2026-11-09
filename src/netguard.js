@@ -8,6 +8,23 @@ import https from "node:https";
 import net from "node:net";
 import { ToolError } from "./tools.js";
 
+/**
+ * Local addresses the user allows (config.localOrigins, "localhost:3000, localhost:3001"): their own dev
+ * servers. Only loopback hosts count, and the port must match. Data sent there stays on this computer,
+ * so these also skip the seen-URL rule.
+ */
+const LOOPBACK_NAMES = new Set(["localhost", "127.0.0.1", "::1", "[::1]"]);
+export function isAllowedLocal(raw, config = {}) {
+  let u;
+  try { u = raw instanceof URL ? raw : new URL(raw); } catch { return false; }
+  if (!LOOPBACK_NAMES.has(u.hostname)) return false;
+  const port = u.port || (u.protocol === "https:" ? "443" : "80");
+  return String(config.localOrigins || "").split(/[\s,]+/).filter(Boolean).some((o) => {
+    const m = o.trim().replace(/^https?:\/\//, "").match(/^(.*):(\d+)$/);
+    return m && LOOPBACK_NAMES.has(m[1]) && m[2] === port;
+  });
+}
+
 export const privateNetworkAllowed = (config = {}) => Boolean(config.allowPrivateNetwork) || process.env.WORKMATE_ALLOW_PRIVATE_NETWORK === "1";
 
 const V4_BLOCKED = [
@@ -44,7 +61,7 @@ export async function assertPublicUrl(url, config = {}) {
   let u;
   try { u = new URL(url); } catch { throw new ToolError("invalid URL"); }
   if (!["http:", "https:"].includes(u.protocol)) throw new ToolError("only http and https URLs are allowed");
-  if (privateNetworkAllowed(config)) return u;
+  if (privateNetworkAllowed(config) || isAllowedLocal(u, config)) return u;
   const host = u.hostname.replace(/^\[|\]$/g, "");
   const refuse = () => new ToolError(`refused: ${u.host} is on this computer or the local network. WorkMate only opens public web addresses without asking; to work with a local service, use bash in Agent mode (it needs your approval).`);
   if (/^localhost$|\.localhost$|\.local$|\.internal$/i.test(host)) throw refuse();
@@ -66,10 +83,12 @@ const lookupAll = async (host, config = {}) => (config.lookup ? await config.loo
  * here, so a host cannot pass assertPublicUrl and then resolve to 127.0.0.1 at connect time
  * (DNS rebinding).
  */
-export function guardedLookup(config = {}) {
+export function guardedLookup(config = {}, { loopbackOk = false } = {}) {
+  const loopback = (a) => /^(127\.|::1$|::ffff:127\.)/.test(a);
   return (hostname, options, cb) => {
     lookupAll(hostname, config).then((addrs) => {
-      if (!addrs.length || (!privateNetworkAllowed(config) && addrs.some((a) => isPrivateAddress(a, config.trustedAddresses)))) {
+      const bad = (a) => isPrivateAddress(a, config.trustedAddresses) && !(loopbackOk && loopback(a));
+      if (!addrs.length || (!privateNetworkAllowed(config) && addrs.some(bad))) {
         return cb(Object.assign(new Error(`refused: ${hostname} resolved to an address on this computer or the local network`), { code: "EWM_PRIVATE" }));
       }
       const fam = (a) => (net.isIPv6(a) ? 6 : 4);
@@ -83,7 +102,8 @@ export function guardedLookup(config = {}) {
 export function guardedGet(u, { config = {}, signal } = {}) {
   return new Promise((resolve, reject) => {
     const mod = u.protocol === "https:" ? https : http;
-    const req = mod.request(u, { method: "GET", lookup: guardedLookup(config), signal, headers: { "user-agent": "Mozilla/5.0 (Macintosh) WorkMate/0.2", accept: "*/*", "accept-encoding": "identity" } });
+    // An allowed local origin may resolve to loopback, and only to loopback.
+    const req = mod.request(u, { method: "GET", lookup: guardedLookup(config, { loopbackOk: isAllowedLocal(u, config) }), signal, headers: { "user-agent": "Mozilla/5.0 (Macintosh) WorkMate/0.2", accept: "*/*", "accept-encoding": "identity" } });
     req.on("response", resolve);
     req.on("error", (err) => reject(err.code === "EWM_PRIVATE" ? new ToolError(`${err.message}. WorkMate only opens public web addresses without asking.`) : err));
     req.end();

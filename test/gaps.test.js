@@ -327,3 +327,29 @@ test("processes a bash command left running end when the app closes", async () =
   await new Promise((r) => setTimeout(r, 100));
   assert.equal(alive(pid), false, "ended with the app");
 });
+
+test("allowed local origins: the user's own dev server opens without asking; other local ports stay refused", async () => {
+  const { isAllowedLocal } = await import("../src/netguard.js");
+  const cfg = { localOrigins: "localhost:3001, 127.0.0.1:3000" };
+  assert.ok(isAllowedLocal("http://localhost:3001/api/health", cfg));
+  assert.ok(isAllowedLocal("http://127.0.0.1:3001/x", cfg), "localhost and 127.0.0.1 are the same machine");
+  assert.ok(!isAllowedLocal("http://localhost:3002/", cfg));
+  assert.ok(!isAllowedLocal("http://192.168.1.5:3001/", cfg), "only loopback, never the LAN");
+  assert.ok(!isAllowedLocal("http://evil.test:3001/", cfg));
+
+  const site = await httpStub((req, res) => { res.writeHead(200, { "content-type": "application/json" }); res.end('{"status":"ok"}'); });
+  try {
+    const allowed = { localOrigins: `localhost:${site.port}` };
+    const stub = await stubModel([{ toolCalls: [{ name: "web_fetch", args: { url: `http://localhost:${site.port}/api/health` } }] }, { toolCalls: [{ name: "web_fetch", args: { url: `http://localhost:${site.port + 1}/admin` } }] }, { content: "ok" }]);
+    try {
+      // Unattended, like an automation: the allowed origin works, another local port is refused.
+      await runTurn({ session: createSession(dirs.workspace), text: "check health", mode: "agent", config: { ...testConfig(stub.apiBase), ...allowed } });
+      assert.match(stub.requests[1].body.messages.at(-1).content, /status="200"[\s\S]*"status":"ok"/);
+      assert.match(stub.requests[2].body.messages.at(-1).content, /Refused|refused/);
+    } finally { await stub.close(); }
+    // A host name that is not loopback cannot ride on an allowed port, even if DNS says 127.0.0.1.
+    await assert.rejects(tool("web_fetch").run({ url: `http://sneaky.test:${site.port}/` }, ctx({ config: { ...allowed, lookup: async () => ["127.0.0.1"] } })), /refused/);
+  } finally { await site.close(); }
+  const { saveSettings } = await import("../src/config.js");
+  assert.throws(() => saveSettings({ localOrigins: "192.168.1.1:80" }), /local host:port/);
+});

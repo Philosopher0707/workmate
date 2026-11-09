@@ -249,7 +249,7 @@ async function executeCall(call, { byName, offered, mode, workspace, session, em
 
   // Write tools are gated unless this call changes nothing; a read tool may still ask for approval
   // for a particular call (an unseen URL, see provenance.js).
-  const gated = (tool.access === "write" && !(tool.readOnly && tool.readOnly(args))) || Boolean(tool.needsApproval?.(args, { session }));
+  const gated = (tool.access === "write" && !(tool.readOnly && tool.readOnly(args))) || Boolean(tool.needsApproval?.(args, { session, config }));
   if (gated && !(session.allowedTools || []).includes(name)) {
     // No approver is not an approval: unattended runs cannot use gated tools.
     const answer = approve ? await approve({ id: call.id, name, args }) : false;

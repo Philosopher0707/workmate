@@ -57,6 +57,7 @@ export const SETTING_KEYS = {
   braveKey: "BRAVE_API_KEY",
   searchProvider: "WORKMATE_SEARCH_PROVIDER",
   subagentParallel: "WORKMATE_SUBAGENT_PARALLEL",
+  localOrigins: "WORKMATE_LOCAL_ORIGINS",
 };
 export const SECRET_SETTINGS = new Set(["apiKey", "tavilyKey", "braveKey"]);
 
@@ -83,6 +84,8 @@ export function loadConfig(overrides = {}) {
     subagentParallel: Number(get("WORKMATE_SUBAGENT_PARALLEL") || 3),
     // Characters of history sent per request (older tool output is elided beyond it).
     contextChars: Number(get("WORKMATE_CONTEXT_CHARS") || 400000),
+    // Local addresses (host:port on this computer) web_fetch and browser_navigate may open without asking.
+    localOrigins: get("WORKMATE_LOCAL_ORIGINS") || "",
   };
 }
 
@@ -99,6 +102,7 @@ export function saveSettings(changes) {
     if (k === "subagentParallel" && s && !(Number.isInteger(Number(s)) && Number(s) >= 1 && Number(s) <= 8)) throw new Error("subagentParallel must be 1-8");
     if ((k === "maxTokens" || k === "maxTurns") && s && !(Number.isInteger(Number(s)) && Number(s) > 0 && Number(s) <= 1_000_000)) throw new Error(`${k} must be a positive integer`);
     if (k === "apiBase" && s && !/^https?:\/\//.test(s)) throw new Error("apiBase must be an http(s) URL");
+    if (k === "localOrigins" && s && !s.split(/[\s,]+/).filter(Boolean).every((o) => /^(https?:\/\/)?(localhost|127\.0\.0\.1|\[::1\]):\d{1,5}$/.test(o))) throw new Error("localOrigins must be local host:port entries, e.g. localhost:3000, localhost:3001");
     if (s) current[env] = s; else delete current[env];
   }
   fs.mkdirSync(userDir(), { recursive: true });

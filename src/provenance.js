@@ -2,6 +2,8 @@
 // are limited to these, so the model cannot build a new URL that carries data out (for example
 // https://attacker.example/?d=<file contents>) without the user seeing it first. A URL is "seen"
 // when it appears verbatim in the user's messages or in any tool output (search results, pages, files).
+import { isAllowedLocal } from "./netguard.js";
+
 const URL_RE = /https?:\/\/[^\s"'<>()[\]{}`\\]+/gi;
 const MAX_KNOWN = 3000;
 
@@ -29,9 +31,10 @@ export function noteUrls(session, text) {
  * True when the session has seen this exact URL, or it is the bare root of a host it has seen
  * (a root carries no path or query to hide data in).
  */
-export function isKnownUrl(session, raw) {
+export function isKnownUrl(session, raw, config = {}) {
   const href = normalizeUrl(raw);
   if (!href) return false;
+  if (isAllowedLocal(href, config)) return true; // the user's own local service: nothing leaves the computer
   const known = session.knownUrls || [];
   if (known.includes(href)) return true;
   const u = new URL(href);
