@@ -21,7 +21,7 @@
 - Fixed with regression tests (`test/gaps.test.js`, each checked to fail on the old code where practical):
   P1/P2 boundary (dangling links, grep), P3 bash process group, P4 stream idle watchdog + max_tokens
   truncation, P5 network guard + long-term-memory approval, tool-argument schema checks, context budget,
-  one running-session registry. `npm test`: 70/70.
+  one running-session registry. `npm test`: 70/70 (77/77 after the second pass, below).
 - New app built at `desktop/dist/next/WorkMate.app` (bundle == source; bundled daemon routes all 200/401
   under system Node). **Blocked:** macOS AMFI kills the new bundle at launch (exit 137, "adhoc signed ...
   code signature validation failed"), and even an unchanged `ditto` copy of the running app. Small ad-hoc
@@ -44,6 +44,10 @@
    `WORKMATE_APP_OUT=dist/next/WorkMate.app node scripts/verify-packaged.mjs` in `desktop/`, then swap it in.
 2. Grant permissions and try computer use on a harmless task.
 3. ~~Not a git repository yet.~~ Done 2026-11-09.
-4. Open from the recon (not fixed): a run dies with its HTTP stream (reload kills a task); Telegram allow-list is
-   per chat, not per user (owner decision); MCP stdio crash is not restarted; exfiltration through public URLs
-   from ungated web_fetch remains (only local targets are blocked); API token accepted in the query string.
+4. ~~Open from the recon~~: all fixed 2026-11-09 (second pass): runs survive reload and re-attach (also
+   checked in a real headless Chrome: reload during an approval, replay, Allow, finished); API token only
+   in the header (read-only file key for links); MCP stdio restart, bounded; Telegram groups need allowed
+   users; URL provenance gate for unseen URLs. `npm test`: 77/77.
+5. Remaining, smaller: web_search queries go to the search provider unapproved (a query could carry data);
+   a background process started by `bash ... &` outlives the daemon; DNS rebinding between the guard's lookup
+   and the fetch is not closed.

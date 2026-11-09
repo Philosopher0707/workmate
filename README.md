@@ -74,7 +74,8 @@ All of these can be set in the app's Settings dialog (saved to `~/.workmate/.env
 Channels live in `~/.workmate/channels.json` (mode 600), edited from Settings:
 
 - **Telegram:** create a bot with @BotFather, paste the token, enable, then message the bot: it replies with your
-  chat id, which you add to the allow-list. Commands: `/new`, `/mode agent|plan|ask`, `/stop`.
+  chat id, which you add to the allow-list. In a group chat, also list the Telegram user ids of the people who may
+  give it tasks and press Allow (Allowed users); others in the group are refused. Commands: `/new`, `/mode agent|plan|ask`, `/stop`.
 - **Slack:** create an app with Socket Mode on, an app-level token (`connections:write`) and a bot token
   (`chat:write`, `app_mentions:read`, `im:history`, `files:write`), subscribe to `app_mention` and `message.im`,
   enable Interactivity. Add allowed user ids.
@@ -96,7 +97,7 @@ Computer use needs **Screen Recording** and **Accessibility** permission for the
 ## Test
 
 ```bash
-npm test                      # 70 tests: units, agent loop, daemon API, MCP, channels, real browser, recon regressions
+npm test                      # 77 tests: units, agent loop, daemon API, MCP, channels, real browser, recon regressions
 npm run package:mac           # build desktop/dist/WorkMate.app and verify the packaged artifact
 # WORKMATE_APP_OUT=<path> builds elsewhere; WORKMATE_ELECTRON_APP=<an existing WorkMate.app> reuses its Electron runtime
 ```
@@ -121,6 +122,7 @@ src/memory.js          MEMORY.md + daily logs
 src/automations.js     schedule store and next-run calculation
 src/netguard.js        which URLs may be opened without approval
 src/schema.js          tool-argument checks against each tool's JSON schema
+src/provenance.js      which URLs a task has seen (unseen ones need approval)
 src/prompt.js          system prompt
 src/server.js          the daemon: HTTP API, SSE, approvals, questions, scheduler
 public/index.html      the UI
@@ -130,18 +132,25 @@ desktop/               Electron shell (main.cjs, preload.cjs), packaging and ver
 
 ## Security model
 
-- The daemon binds to 127.0.0.1; every API call needs the per-start token in the page, and the Host header must be
-  `127.0.0.1` or `localhost`. The desktop window loads only the daemon's origin; its preload exposes two actions.
+- The daemon binds to 127.0.0.1; every API call needs the per-start token in the `x-workmate-token` header (never
+  in a URL), and the Host header must be `127.0.0.1` or `localhost`. File links carry a separate key that only
+  reads workspace files.
+- A task runs in the daemon, not in the page: closing or reloading the window leaves it running, and the page
+  re-attaches (`GET /api/sessions/:id/events`). Stop ends it. The desktop window loads only the daemon's origin; its preload exposes two actions.
 - File tools resolve real paths and refuse anything outside the workspace, including through symlinks.
   Files opened from the UI are served with `Content-Security-Policy: sandbox`.
 - `bash` and computer use act with your user's permissions after you approve them. They are not sandboxes.
   `bash` runs each command in its own process group: Stop and the 2-minute timeout end everything it started.
 - `web_fetch` and `browser_navigate` run without approval, so they refuse this computer and the local network
   (loopback, private, link-local, cloud metadata), checked after DNS and on every redirect (`src/netguard.js`).
+- Unapproved `web_fetch`/`browser_navigate` go only to URLs the task has seen verbatim (your messages, search
+  results, pages, files) or a seen host's bare root; any other URL is shown for approval (`src/provenance.js`),
+  so a prompt-injected page cannot quietly send data out in a URL it builds.
 - Tool arguments are checked against each tool's schema before the approval prompt.
 - Long-term memory (`MEMORY.md`, injected into every prompt) changes only with approval; the daily log is free.
 - Browser use runs in its own profile (`~/.workmate/browser-profile`), never your everyday browser.
 - MCP servers get only `PATH`, `HOME` and the `env` you configure. A changed server definition must be trusted again.
+  A crashed stdio server is restarted at most 3 times in 10 minutes, then stays off until you click Trust.
 - Skills are audited before install (static patterns: remote code piped to a shell, credential reads, secret
   exfiltration, instructions to hide actions, …); risky ones need your explicit confirmation.
 - Channel, connector and settings files holding secrets are written with mode 600; the UI never receives secrets back.

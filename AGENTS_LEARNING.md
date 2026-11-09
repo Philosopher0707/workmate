@@ -106,3 +106,13 @@ kernel log says AMFI "adhoc signed ... code signature validation failed". `codes
 passes, entitlements are empty, and an unchanged `ditto` copy of the running (working) app is killed too, while
 a small ad-hoc signed C binary runs. So it is not our signing step. Unknown: whether the running copy would
 relaunch. Fallback that needs no Electron: `npm start` (daemon + browser UI).
+
+## Second pass, 2026-11-09: design notes
+
+- A run tied to its HTTP response dies with the page. Keep the run in a daemon registry with its events (text
+  coalesced, bounded), let pages attach and replay, and filter replayed approvals by "still pending".
+- Telegram: a private chat id equals the person's id, so a per-chat allow-list is per-person only for private
+  chats. Groups need a per-user check on messages and on button presses (`callback_query.from`). Test fakes
+  without `chat.type`/`from` hid this; real updates always carry them.
+- Blocking local targets does not stop exfiltration: the model can put data in a public URL. Gate URLs by
+  provenance (seen verbatim in user text or tool output) instead of by destination.
