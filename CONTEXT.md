@@ -77,4 +77,5 @@
 - Live run on the owner's model (CLI, throwaway workspace): background server, wait, curl 200, stop, append,
   read back all worked; it exposed Python pipe buffering and joined appends (both fixed).
 - Still not verified: real Telegram/Slack, computer-use input, a real image model, third-party MCP servers,
-  relaunching the app from Finder after the in-place deploys.
+  (Relaunch after in-place deploys is verified: the app process was started again at 17:10 and runs the
+  deployed code; live state after deploy b23be3c: maxTokens 16384, local origins set, daily job's tools granted.)
