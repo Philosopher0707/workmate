@@ -29,7 +29,7 @@ const contentToText = (res) => {
 
 class BaseClient {
   async start() {
-    await this.request("initialize", { protocolVersion: PROTOCOL_VERSION, capabilities: {}, clientInfo: { name: "workmate", version: "0.2.0" } });
+    await this.request("initialize", { protocolVersion: PROTOCOL_VERSION, capabilities: {}, clientInfo: { name: "workmate", version: "0.3.0" } });
     await this.notify("notifications/initialized", {});
     const res = await this.request("tools/list", {});
     this.tools = res.tools || [];

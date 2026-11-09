@@ -103,7 +103,7 @@ export function guardedGet(u, { config = {}, signal } = {}) {
   return new Promise((resolve, reject) => {
     const mod = u.protocol === "https:" ? https : http;
     // An allowed local origin may resolve to loopback, and only to loopback.
-    const req = mod.request(u, { method: "GET", lookup: guardedLookup(config, { loopbackOk: isAllowedLocal(u, config) }), signal, headers: { "user-agent": "Mozilla/5.0 (Macintosh) WorkMate/0.2", accept: "*/*", "accept-encoding": "identity" } });
+    const req = mod.request(u, { method: "GET", lookup: guardedLookup(config, { loopbackOk: isAllowedLocal(u, config) }), signal, headers: { "user-agent": "Mozilla/5.0 (Macintosh) WorkMate/0.3", accept: "*/*", "accept-encoding": "identity" } });
     req.on("response", resolve);
     req.on("error", (err) => reject(err.code === "EWM_PRIVATE" ? new ToolError(`${err.message}. WorkMate only opens public web addresses without asking.`) : err));
     req.end();

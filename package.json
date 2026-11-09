@@ -1,6 +1,6 @@
 {
   "name": "workmate",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "A local AI work agent and desktop app: agent loop, Agent/Plan/Ask, sub-agents, web search, browser and computer use, memory, skills, MCP connectors, automations, Telegram and Slack.",
   "type": "module",
   "bin": {

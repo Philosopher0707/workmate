@@ -134,3 +134,16 @@ any history holding non-JSON tool arguments, so the session was dead from then o
 version still failed; the model's context is 1M). Fix: `withValidToolArgs` sends `{}` for invalid arguments
 (stored history unchanged), which also revived the broken sessions. Lesson: what you replay to a provider must
 satisfy its schema, not only what you received from it.
+
+## A scheduler on a laptop must notice sleep (2026-11-10)
+
+Four empty watchdog runs overnight: `pmset -g log` showed DarkWakes of 2-45 s at the exact minutes the runs started
+(23:53:55, 00:00:16). The timer fired during a maintenance wake and the request died when the Mac slept again.
+A tick gap of more than 3 intervals now means "was asleep": automations wait 60 s of continuous awake time,
+`caffeinate -i -w <pid>` holds the Mac awake during a run, and a run that failed before any tool ran is retried once.
+
+## The model can disappear; check it, and test on the real model (2026-11-10)
+
+The live smoke suite failed 4 of 7 in about a second each: OpenRouter had retired `stealth/crouton-alpha` (HTTP 404,
+"no provider serves this model anymore"). Unit tests with fakes could never see this. The daemon now checks the
+model against `GET /models` at start and daily and shows a banner with free tool-calling alternatives.

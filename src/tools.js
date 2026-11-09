@@ -503,7 +503,7 @@ async function searchOnce(provider, query, count, config, sig) {
     throw new ToolError(`DuckDuckGo asked WorkMate to prove it is human a few minutes ago, so keyless search is paused until ${new Date(ddgBlockedUntil).toLocaleTimeString()}. ${HOW_TO_FIX}`);
   }
   const base = config.searchUrl || "https://html.duckduckgo.com/html/";
-  const r = await fetch(base, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded", "user-agent": "Mozilla/5.0 (Macintosh) WorkMate/0.2" }, body: `q=${encodeURIComponent(query)}`, signal: sig });
+  const r = await fetch(base, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded", "user-agent": "Mozilla/5.0 (Macintosh) WorkMate/0.3" }, body: `q=${encodeURIComponent(query)}`, signal: sig });
   const html = await r.text();
   // DuckDuckGo answers automated traffic with HTTP 202 and a CAPTCHA page. That is not "no results".
   if (r.status === 202 || /bots use DuckDuckGo too|anomaly-modal|challenge-form/i.test(html)) {
