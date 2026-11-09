@@ -235,22 +235,31 @@ async function refresh() {
   $("#memory").innerHTML = st.memory.map((m) => `<div class="item small" data-mem-scope="${m.scope}" data-mem-name="${esc(m.file.split("/").pop())}">${m.scope} · ${m.kind === "long_term" ? "MEMORY.md" : esc(m.file.split("/").pop())}</div>`).join("") || '<div class="small" style="padding:0 8px">empty</div>';
 }
 
-async function openSession(id) { state.session = await getJson(`/api/sessions/${id}`); renderSession(state.session); refresh(); }
+async function openSession(id) {
+  state.session = await getJson(`/api/sessions/${id}`);
+  const st = await getJson("/api/state");
+  if (st.running.includes(id)) return attachRun(id); // a run still going (for example after a reload)
+  renderSession(state.session); refresh();
+}
 
-async function send(textArg, modeArg) {
-  const text = (textArg ?? $("#input").value).trim();
-  const mode = modeArg || state.mode;
-  if (!text || state.busy) return;
-  if (!state.session) state.session = await getJson("/api/sessions", { method: "POST" });
-  if (!state.session.messages.length) $("#log").innerHTML = "";
-  if (textArg === undefined) $("#input").value = "";
-  add(esc(text).replace(/\n/g, "<br>"), "msg user");
+/** Re-join a run the daemon is still doing: replay what happened so far, then follow it live. */
+async function attachRun(id) {
   setBusy(true);
-  let cur = null, buf = "", completed = false;
+  const res = await api(`/api/sessions/${id}/events`);
+  const r = await follow(res, { onUser: (e) => {
+    renderSession({ ...state.session, messages: state.session.messages.slice(0, e.messageIndex) });
+    if (!e.messageIndex) $("#log").innerHTML = "";
+    add(esc(e.text).replace(/\n/g, "<br>"), "msg user");
+  } });
+  await finishRun(r);
+  if (r.reason === "not_running") renderSession(state.session);
+}
+
+/** Read a run's event stream into the page. Returns { mode, completed, reason }. */
+async function follow(res, { onUser } = {}) {
+  let cur = null, buf = "", completed = false, mode = state.mode, reason = null;
   const tools = new Map();
   try {
-    const res = await api(`/api/sessions/${state.session.id}/messages`, { method: "POST", body: JSON.stringify({ text, mode }) });
-    refresh();
     const reader = res.body.getReader(); const dec = new TextDecoder(); let pending = "";
     for (;;) {
       const { value, done } = await reader.read();
@@ -261,7 +270,8 @@ async function send(textArg, modeArg) {
         const line = pending.slice(0, i); pending = pending.slice(i + 2);
         if (!line.startsWith("data: ")) continue;
         const e = JSON.parse(line.slice(6));
-        if (e.type === "text") { if (!cur) { cur = add("", "msg assistant"); buf = ""; } buf += e.delta; cur.innerHTML = md(buf); $("#log").scrollTop = 1e9; }
+        if (e.type === "user") { mode = e.mode || mode; onUser?.(e); }
+        else if (e.type === "text") { if (!cur) { cur = add("", "msg assistant"); buf = ""; } buf += e.delta; cur.innerHTML = md(buf); $("#log").scrollTop = 1e9; }
         else if (e.type === "assistant_done") cur = null;
         else if (e.type === "tool_call") tools.set(e.id, add(`<details><summary>${esc(e.name)} …</summary><pre>${esc(JSON.stringify(e.args, null, 1))}</pre></details>`, "tool"));
         else if (e.type === "tool_result") { const el = tools.get(e.id); if (el) { el.querySelector("summary").innerHTML = `<span class="${e.ok ? "ok" : "bad"}">${e.ok ? "✓" : "✗"}</span> ${esc(e.name)}${e.images ? " 🖼" : ""}`; el.querySelector("details").insertAdjacentHTML("beforeend", `<pre>${esc(e.output)}</pre>`); } }
@@ -272,18 +282,40 @@ async function send(textArg, modeArg) {
         else if (e.type === "todos") renderTodos(e.todos);
         else if (e.type === "present_files") add(e.paths.map(fileLink).join(""), "files");
         else if (e.type === "error") add(esc(e.message), "msg error");
-        else if (e.type === "done") completed = e.reason === "completed";
+        else if (e.type === "done") { reason = e.reason; completed = e.reason === "completed"; }
       }
     }
   } catch (err) { add(esc(err.message), "msg error"); }
+  return { mode, completed, reason };
+}
+
+async function finishRun({ mode, completed, reason }) {
   setBusy(false);
   if (completed && mode === "plan") {
     const el = add(`<div class="actions"><button class="primary">▶ Run this plan</button><span class="small">switches to Agent mode</span></div>`, "card");
     el.querySelector("button").onclick = () => { el.remove(); setMode("agent"); send("The plan looks good. Carry it out now, step by step.", "agent"); };
   }
-  if (desktop && document.hidden) desktop.notify("WorkMate", completed ? "Task finished" : "Task stopped");
+  if (desktop && document.hidden && reason !== "not_running") desktop.notify("WorkMate", completed ? "Task finished" : "Task stopped");
   state.session = await getJson(`/api/sessions/${state.session.id}`);
   refresh();
+}
+
+async function send(textArg, modeArg) {
+  const text = (textArg ?? $("#input").value).trim();
+  const mode = modeArg || state.mode;
+  if (!text || state.busy) return;
+  if (!state.session) state.session = await getJson("/api/sessions", { method: "POST" });
+  if (!state.session.messages.length) $("#log").innerHTML = "";
+  if (textArg === undefined) $("#input").value = "";
+  add(esc(text).replace(/\n/g, "<br>"), "msg user");
+  setBusy(true);
+  let r = { mode, completed: false, reason: "error" };
+  try {
+    const res = await api(`/api/sessions/${state.session.id}/messages`, { method: "POST", body: JSON.stringify({ text, mode }) });
+    refresh();
+    r = await follow(res); // our own message is already on the page; the opening "user" event is skipped
+  } catch (err) { add(esc(err.message), "msg error"); }
+  await finishRun(r);
 }
 
 const answer = (area, pendingId, value) => api(`/api/${area}`, { method: "POST", body: JSON.stringify({ pendingId, value }) });
@@ -389,7 +421,7 @@ if (desktop) {
 }
 window.openSettings = openSettings;
 emptyState();
-refresh().catch((err) => add(esc(err.message), "msg error"));
+refresh().then(() => { const id = state.st.running.find((r) => state.st.sessions.some((x) => x.id === r)); if (id && !state.busy) openSession(id); }).catch((err) => add(esc(err.message), "msg error"));
 setInterval(() => { if (!state.busy) refresh().catch(() => {}); }, 15000);
 </script>
 </body>

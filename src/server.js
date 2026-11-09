@@ -18,6 +18,7 @@ const PUBLIC = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "pu
 const BODY_LIMIT = 1_000_000;
 const WAIT_TIMEOUT_MS = 10 * 60 * 1000;
 const SCHEDULER_TICK_MS = 30000;
+const EVENT_LIMIT = 5000; // events kept per run for a page that attaches late
 const MIME = { ".html": "text/html", ".htm": "text/html", ".md": "text/plain; charset=utf-8", ".txt": "text/plain; charset=utf-8", ".json": "application/json", ".csv": "text/csv", ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp", ".gif": "image/gif", ".svg": "image/svg+xml", ".pdf": "application/pdf" };
 
 export async function startServer({ workspace, config, port = 4317, host = "127.0.0.1", mcp = true, channels = true, scheduler = true, chat, app: givenApp } = {}) {
@@ -25,7 +26,7 @@ export async function startServer({ workspace, config, port = 4317, host = "127.
   const app = givenApp || createApp({ workspace, config, chat });
   await app.start({ mcp, channels });
   const pending = new Map(); // `${sessionId}:${id}` -> resolve, for approvals and questions
-  const running = new Map(); // session id -> AbortController
+  const runs = new Map(); // session id -> { ac, events, listeners, done, promise }
 
   const json = (res, code, body) => { res.writeHead(code, { "content-type": "application/json" }); res.end(JSON.stringify(body)); };
   const readBody = (req) => new Promise((resolve, reject) => {
@@ -35,23 +36,65 @@ export async function startServer({ workspace, config, port = 4317, host = "127.
     req.on("error", reject);
   });
 
-  async function runAutomation(a) {
+  // Runs belong to the daemon, not to an HTTP response: closing or reloading the page leaves the run going,
+  // and any page can attach to it again (GET /api/sessions/:id/events) and replay what it missed.
+  function startRun(session, text, mode, { attended = true } = {}) {
+    const run = { ac: new AbortController(), events: [], listeners: new Set(), done: false };
+    const push = (evt) => {
+      const last = run.events.at(-1);
+      if (evt.type === "text" && last?.type === "text") last.delta += evt.delta; // replay needs no token-by-token history
+      else {
+        run.events.push({ ...evt });
+        if (run.events.length > EVENT_LIMIT) run.events.splice(1, run.events.length - EVENT_LIMIT); // keep the opening event
+      }
+      for (const l of run.listeners) l(evt);
+    };
+    const wait = (key, event) => new Promise((resolve) => {
+      const pid = `${session.id}:${key}`;
+      const t = setTimeout(() => done(null), WAIT_TIMEOUT_MS);
+      const done = (v) => { clearTimeout(t); pending.delete(pid); resolve(v); };
+      pending.set(pid, done);
+      run.ac.signal.addEventListener("abort", () => done(null), { once: true });
+      push({ ...event, pendingId: pid });
+    });
+    const approve = async ({ id: callId, name, args }) => {
+      const v = await wait(callId, { type: "approval", name, args });
+      return v === "always" ? "always" : v === true;
+    };
+    const ask = async ({ question, options }) => (await wait(crypto.randomBytes(4).toString("hex"), { type: "question", question, options })) || "";
+    push({ type: "user", text, mode, messageIndex: session.messages.length });
+    runs.set(session.id, run);
+    // Unattended runs (automations) get no approver and nobody to ask, so anything that changes things is refused.
+    run.promise = app.runTurn({ session, text, mode, emit: push, signal: run.ac.signal, ...(attended ? { approve, ask } : {}) })
+      .catch((err) => { push({ type: "error", message: err.message }); push({ type: "done", reason: "error" }); return "error"; })
+      .finally(() => { run.done = true; runs.delete(session.id); for (const l of run.listeners) l(null); });
+    return run;
+  }
+
+  /** Stream a run's events to a response: what happened so far, then live events until it ends. */
+  function attach(res, run) {
+    res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-store", connection: "keep-alive" });
+    const send = (evt) => res.write(`data: ${JSON.stringify(evt)}\n\n`);
+    // An approval or question that was answered (or timed out) is no longer offered.
+    for (const e of run.events) if (!e.pendingId || pending.has(e.pendingId)) send(e);
+    if (run.done) return res.end();
+    const l = (evt) => (evt ? send(evt) : res.end());
+    run.listeners.add(l);
+    res.on("close", () => run.listeners.delete(l));
+  }
+
+  function runAutomation(a) {
     const session = createSession(a.workspace || app.workspace, `⏰ ${a.title}`);
-    let outcome = "error";
-    try {
-      // Unattended: no approver and nobody to ask, so anything that changes things is refused.
-      outcome = await app.runTurn({ session, text: a.prompt, mode: "agent" });
-    } finally {
-      recordRun(a.id, new Date(), outcome);
-    }
-    return session.id;
+    const run = startRun(session, a.prompt, "agent", { attended: false });
+    const finished = run.promise.then((outcome) => recordRun(a.id, new Date(), outcome), () => recordRun(a.id, new Date(), "error"));
+    return { sessionId: session.id, finished };
   }
 
   let tickBusy = false;
   const tick = async () => {
     if (tickBusy) return;
     tickBusy = true;
-    try { for (const a of dueAutomations()) await runAutomation(a); }
+    try { for (const a of dueAutomations()) await runAutomation(a).finished; }
     catch (err) { console.error("scheduler:", err.message); }
     finally { tickBusy = false; }
   };
@@ -65,7 +108,7 @@ export async function startServer({ workspace, config, port = 4317, host = "127.
     automations: loadAutomations(),
     mcp: app.mcp.status(),
     settings: app.settings(),
-    running: [...new Set([...running.keys(), ...app.busy])],
+    running: [...new Set([...runs.keys(), ...app.busy])],
   });
 
   const server = http.createServer(async (req, res) => {
@@ -101,34 +144,19 @@ export async function startServer({ workspace, config, port = 4317, host = "127.
         const session = id && getSession(id);
         if (!session) return json(res, 404, { error: "no such session" });
         if (req.method === "GET" && !action) return json(res, 200, session);
-        if (req.method === "POST" && action === "stop") { running.get(id)?.abort(); return json(res, 200, { ok: true }); }
+        if (req.method === "POST" && action === "stop") { runs.get(id)?.ac.abort(); return json(res, 200, { ok: true }); }
+        if (req.method === "GET" && action === "events") {
+          const run = runs.get(id);
+          if (run) return attach(res, run);
+          res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-store" });
+          return res.end(`data: ${JSON.stringify({ type: "done", reason: "not_running" })}\n\n`);
+        }
         if (req.method === "POST" && action === "messages") {
-          if (running.has(session.id) || app.busy.has(session.id)) return json(res, 409, { error: "this session is already running" });
+          if (runs.has(session.id) || app.busy.has(session.id)) return json(res, 409, { error: "this session is already running" });
           const { text, mode = "agent" } = await readBody(req);
           if (typeof text !== "string" || !text.trim()) return json(res, 400, { error: "text is required" });
           if (!MODES.includes(mode)) return json(res, 400, { error: "unknown mode" });
-
-          res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-store", connection: "keep-alive" });
-          const send = (evt) => res.write(`data: ${JSON.stringify(evt)}\n\n`);
-          const ac = new AbortController();
-          running.set(session.id, ac);
-          res.on("close", () => { if (!res.writableEnded) ac.abort(); });
-          const wait = (key, event) => new Promise((resolve) => {
-            const pid = `${session.id}:${key}`;
-            const t = setTimeout(() => done(null), WAIT_TIMEOUT_MS);
-            const done = (v) => { clearTimeout(t); pending.delete(pid); resolve(v); };
-            pending.set(pid, done);
-            ac.signal.addEventListener("abort", () => done(null), { once: true });
-            send({ ...event, pendingId: pid });
-          });
-          const approve = async ({ id: callId, name, args }) => {
-            const v = await wait(callId, { type: "approval", name, args });
-            return v === "always" ? "always" : v === true;
-          };
-          const ask = async ({ question, options }) => (await wait(crypto.randomBytes(4).toString("hex"), { type: "question", question, options })) || "";
-          try { await app.runTurn({ session, text, mode, emit: send, approve, ask, signal: ac.signal }); }
-          finally { running.delete(session.id); res.end(); }
-          return;
+          return attach(res, startRun(session, text, mode));
         }
       }
 
@@ -157,7 +185,7 @@ export async function startServer({ workspace, config, port = 4317, host = "127.
         if (req.method === "POST" && action === "run") {
           const a = loadAutomations().find((x) => x.id === id);
           if (!a) return json(res, 404, { error: "no such automation" });
-          return json(res, 200, { sessionId: await runAutomation(a) });
+          return json(res, 200, { sessionId: runAutomation(a).sessionId });
         }
         if (req.method === "POST") return json(res, 200, automationUpdate(await readBody(req), app.workspace));
         if (req.method === "DELETE" && id) return json(res, 200, automationUpdate({ mode: "delete", id }, app.workspace));
@@ -201,7 +229,8 @@ export async function startServer({ workspace, config, port = 4317, host = "127.
     tick,
     close: async () => {
       if (timer) clearInterval(timer);
-      for (const ac of running.values()) ac.abort();
+      for (const run of runs.values()) run.ac.abort();
+      await Promise.allSettled([...runs.values()].map((r) => r.promise));
       await app.close();
       server.closeAllConnections?.();
       await new Promise((r) => server.close(r));
