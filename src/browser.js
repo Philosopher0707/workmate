@@ -6,7 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { userDir } from "./config.js";
-import { ToolError } from "./tools.js";
+import { ToolError, UNSEEN_URL } from "./tools.js";
 import { assertPublicUrl } from "./netguard.js";
 
 const CMD_TIMEOUT_MS = 30000;
@@ -235,7 +235,7 @@ const ref = { type: "string", description: "Element ref number from the latest b
 
 export function browserTools(browser) {
   return [
-    { name: "browser_navigate", access: "read", description: "Open a URL in the browser window and return the page text and its interactive elements.", parameters: obj({ url: { type: "string" } }, ["url"]), run: async ({ url }, ctx) => browser.navigate((await assertPublicUrl(url, ctx?.config)).href) },
+    { name: "browser_navigate", access: "read", ...UNSEEN_URL, description: "Open a URL in the browser window and return the page text and its interactive elements.", parameters: obj({ url: { type: "string" } }, ["url"]), run: async ({ url }, ctx) => browser.navigate((await assertPublicUrl(url, ctx?.config)).href) },
     { name: "browser_snapshot", access: "read", description: "Read the current page: text plus numbered interactive elements.", parameters: obj({}), run: () => browser.snapshot() },
     { name: "browser_screenshot", access: "read", description: "Take a screenshot of the current page (returned as an image).", parameters: obj({}), run: async () => ({ text: "screenshot taken", images: [await browser.screenshot()] }) },
     { name: "browser_scroll", access: "read", description: "Scroll the page up or down by most of a screen.", parameters: obj({ direction: { type: "string", enum: ["up", "down"] } }), run: ({ direction }) => browser.scroll(direction) },

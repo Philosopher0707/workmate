@@ -5,6 +5,7 @@ import { buildSystemPrompt } from "./prompt.js";
 import { BUILTIN_TOOLS, ToolError, toSchema } from "./tools.js";
 import { saveSession } from "./sessions.js";
 import { schemaProblem } from "./schema.js";
+import { noteUrls } from "./provenance.js";
 
 export const MODES = ["agent", "plan", "ask"];
 const KEEP_IMAGES = 2; // only the newest screenshots are sent back to the model
@@ -58,7 +59,7 @@ function taskTool(parent) {
         if (w) await new Promise((r) => setTimeout(r, w * SUBAGENT_STAGGER_MS));
         while (next < tasks.length) {
           const i = next++;
-          const child = { id: `${ctx.session.id}-sub${i}`, workspace: ctx.workspace, title: tasks[i].description, messages: [], todos: [], ephemeral: true };
+          const child = { id: `${ctx.session.id}-sub${i}`, workspace: ctx.workspace, title: tasks[i].description, messages: [], todos: [], ephemeral: true, knownUrls: [...(ctx.session.knownUrls || [])] };
           ctx.emit({ type: "subagent", index: i, description: tasks[i].description, status: "running" });
           let answer = "";
           const errors = [];
@@ -155,6 +156,7 @@ export async function runTurn(o) {
 
   if (session.messages.length === 0 && session.title === "New task") session.title = text.slice(0, 60);
   session.messages.push({ role: "user", content: text });
+  noteUrls(session, text);
   persist();
 
   for (let turn = 1; turn <= config.maxTurns; turn++) {
@@ -206,6 +208,7 @@ export async function runTurn(o) {
     for (const call of reply.toolCalls) {
       const out = await executeCall(call, { byName, offered, mode, workspace, session, emit, approve, ask, signal, config, truncated: reply.finishReason === "length" });
       session.messages.push({ role: "tool", tool_call_id: call.id, content: out.text });
+      noteUrls(session, out.text);
       for (const url of out.images) images.push({ tool: call.function.name, url });
     }
     // Most providers reject images inside tool messages, so screenshots follow as one user message.
@@ -244,14 +247,16 @@ async function executeCall(call, { byName, offered, mode, workspace, session, em
   const problem = schemaProblem(tool.parameters, args);
   if (problem) return result(emit, call, name, false, `Invalid arguments: ${problem}`);
 
-  const gated = tool.access === "write" && !(tool.readOnly && tool.readOnly(args));
+  // Write tools are gated unless this call changes nothing; a read tool may still ask for approval
+  // for a particular call (an unseen URL, see provenance.js).
+  const gated = (tool.access === "write" && !(tool.readOnly && tool.readOnly(args))) || Boolean(tool.needsApproval?.(args, { session }));
   if (gated && !(session.allowedTools || []).includes(name)) {
     // No approver is not an approval: unattended runs cannot use gated tools.
     const answer = approve ? await approve({ id: call.id, name, args }) : false;
     if (answer === "always") {
       session.allowedTools = [...new Set([...(session.allowedTools || []), name])];
     } else if (answer !== true) {
-      return result(emit, call, name, false, approve ? "The user declined this action." : "Refused: this run has no one to approve actions that change things.");
+      return result(emit, call, name, false, approve ? "The user declined this action." : (tool.refusedText?.(args) || "Refused: this run has no one to approve actions that change things."));
     }
   }
   try {
