@@ -79,3 +79,16 @@
 - Still not verified: real Telegram/Slack, computer-use input, a real image model, third-party MCP servers,
   (Relaunch after in-place deploys is verified: the app process was started again at 17:10 and runs the
   deployed code; live state after deploy b23be3c: maxTokens 16384, local origins set, daily job's tools granted.)
+
+## 2026-11-10: observability (daemon log, audit, live smoke) and a retired model
+
+- OpenRouter retired the owner's model `stealth/crouton-alpha` (404). Switched the owner to
+  `nvidia/nemotron-3-ultra-550b-a55b:free` (live suite 7/7). The daemon now detects a retired model.
+- Overnight empty watchdog runs: started during macOS DarkWakes (pmset log); scheduler now waits 60 s after a
+  wake, holds caffeinate during runs, retries once.
+- Tools: `node scripts/live-smoke.mjs [--model m] [--only a,b]`, `node scripts/session-audit.mjs [--days 7]`;
+  logs and reports in `~/.workmate/logs/`. 99/99 tests.
+- Free-model limits: OpenRouter caps free models per day (lower without purchased credit); a long agent task
+  can hit it. Watch Problems for 429s.
+- Owner's watchdog findings (from the audit): its prompt says `workspace/ai-digest` but the model often tries
+  `ai-digest` (5 ENOENT); it tries bash 10 times without permission.
