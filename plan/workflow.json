@@ -114,8 +114,10 @@
         "long-term memory writes need approval; daily log stays free"
       ],
       "done_when": "tests show refusals and allowed public URLs",
-      "status": "todo",
-      "log": []
+      "status": "done",
+      "log": [
+        "2026-11-09 done"
+      ]
     },
     {
       "id": "args",

@@ -4,6 +4,7 @@ import { streamChat } from "./llm.js";
 import { buildSystemPrompt } from "./prompt.js";
 import { BUILTIN_TOOLS, ToolError, toSchema } from "./tools.js";
 import { saveSession } from "./sessions.js";
+import { schemaProblem } from "./schema.js";
 
 export const MODES = ["agent", "plan", "ask"];
 const KEEP_IMAGES = 2; // only the newest screenshots are sent back to the model
@@ -213,6 +214,10 @@ async function executeCall(call, { byName, offered, mode, workspace, session, em
   const tool = byName.get(name);
   if (!tool) return result(emit, call, name, false, `Unknown tool: ${name}`);
   if (!offered.has(name)) return result(emit, call, name, false, `${name} is not available in ${mode} mode. Do not change anything in this mode.`);
+  // Arguments are checked against the tool's own schema before the gate and before the tool runs,
+  // so nothing the schema does not allow (an extra field, a wrong type) reaches a tool.
+  const problem = schemaProblem(tool.parameters, args);
+  if (problem) return result(emit, call, name, false, `Invalid arguments: ${problem}`);
 
   const gated = tool.access === "write" && !(tool.readOnly && tool.readOnly(args));
   if (gated && !(session.allowedTools || []).includes(name)) {

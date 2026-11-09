@@ -176,3 +176,28 @@ test("unattended runs may append to the daily log but not change long-term memor
     assert.match(toolMsgs[1], /^saved to/);
   } finally { await stub.close(); }
 });
+
+test("tool arguments are checked against the tool's schema before anything runs", async () => {
+  const { schemaProblem } = await import("../src/schema.js");
+  const autoSchema = tool("automation_update").parameters;
+  assert.match(schemaProblem(autoSchema, { mode: "create", title: "t", prompt: "p", scheduleType: "once", scheduledAt: "2030-01-01T00:00:00Z", workspace: "/" }), /workspace is not a known argument/);
+  assert.match(schemaProblem(autoSchema, { mode: "explode" }), /mode must be one of/);
+  assert.match(schemaProblem(tool("read_file").parameters, { path: "a", offset: "10" }), /offset must be integer, got string/);
+  assert.match(schemaProblem(tool("todo_write").parameters, { todos: [{ content: "x" }] }), /todos\[0\]\.status is required/);
+  assert.equal(schemaProblem(tool("read_file").parameters, { path: "a", offset: 3 }), null);
+  assert.equal(schemaProblem({ type: "object", properties: { n: { type: ["string", "null"] } } }, { n: null, extra: 1 }), null);
+
+  let approvals = 0;
+  const stub = await stubModel([
+    { toolCalls: [{ name: "automation_update", args: { mode: "create", title: "t", prompt: "p", scheduleType: "once", scheduledAt: "2030-01-01T00:00:00Z", workspace: "/" } }] },
+    { content: "ok" },
+  ]);
+  try {
+    const session = createSession(dirs.workspace);
+    await runTurn({ session, text: "go", mode: "agent", config: testConfig(stub.apiBase), approve: async () => { approvals++; return true; } });
+    assert.equal(approvals, 0, "an invalid call is refused before the user is asked");
+    assert.match(stub.requests[1].body.messages.at(-1).content, /Invalid arguments: arguments\.workspace is not a known argument/);
+    const { loadAutomations } = await import("../src/automations.js");
+    assert.equal(loadAutomations().length, 0);
+  } finally { await stub.close(); }
+});
