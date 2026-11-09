@@ -13,7 +13,9 @@ import { automationUpdate, dueAutomations, loadAutomations, recordRun } from "./
 import { listAllSkills, setSkillEnabled } from "./skills.js";
 import { loadMemory, memoryDir } from "./memory.js";
 import { resolveInWorkspace } from "./tools.js";
-import { logEvent, pruneLogs, readProblems } from "./log.js";
+import { logEvent, pruneLogs, readProblems, logDir } from "./log.js";
+import { writeAudit } from "./audit.js";
+import { checkModel } from "./llm.js";
 import { spawn } from "node:child_process";
 
 const PUBLIC = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "public");
@@ -58,6 +60,8 @@ export async function startServer({ workspace, config, port = 4317, host = "127.
         logEvent("error", "run_error", { session: session.id, title: session.title, message: evt.message });
       } else if (evt.type === "notice" && /retrying/.test(evt.message)) {
         logEvent("warn", "model_retry", { session: session.id, title: session.title, message: evt.message });
+      } else if (evt.type === "diagnostic") {
+        logEvent("warn", evt.kind, { session: session.id, title: session.title, ...evt, type: undefined, kind: undefined });
       } else if (evt.type === "done" && evt.reason === "completed") session.lastError = null;
       const last = run.events.at(-1);
       if (evt.type === "text" && last?.type === "text") last.delta += evt.delta; // replay needs no token-by-token history
@@ -171,10 +175,39 @@ export async function startServer({ workspace, config, port = 4317, host = "127.
   };
   const retryTimers = new Set();
   let closed = false;
-  const timer = scheduler ? setInterval(tick, SCHEDULER_TICK_MS) : null;
+  // Once a day the sessions are audited (no model involved); problems go to the log and the Problems panel.
+  const audit = () => {
+    try {
+      const r = writeAudit({ contextChars: app.config.contextChars });
+      const problems = r.findings.filter((f) => f.level !== "info");
+      for (const f of problems.slice(0, 10)) logEvent(f.level, "audit", { session: f.session, title: f.title, finding: `${f.kind}: ${f.detail}` });
+      logEvent(problems.length ? "warn" : "info", "audit_done", { sessions: r.sessions, problems: problems.length, report: path.join(logDir(), `audit-${r.generatedAt.slice(0, 10)}.md`) });
+      return r;
+    } catch (err) { logEvent("error", "audit_error", { message: err.message }); return null; }
+  };
+  // The model can disappear under us (OpenRouter retired a stealth model mid-week). Check at start and daily.
+  let modelProblem = null;
+  const checkModelNow = async () => {
+    const r = await checkModel(app.config);
+    if (!r.checked) return r;
+    if (!r.ok) {
+      modelProblem = { model: app.config.model, reason: r.reason, suggestions: r.suggestions };
+      logEvent("error", "model_unavailable", { message: `${r.reason}. Pick another model in Settings.${r.suggestions?.length ? ` Free models with tool use: ${r.suggestions.join(", ")}` : ""}` });
+    } else modelProblem = null;
+    return r;
+  };
+  let lastModelCheck = 0;
+  const auditDue = () => !fs.existsSync(path.join(logDir(), `audit-${new Date().toISOString().slice(0, 10)}.md`));
+  const daily = () => {
+    if (auditDue()) audit();
+    if (Date.now() - lastModelCheck > 24 * 3600000) { lastModelCheck = Date.now(); checkModelNow(); }
+  };
+  const timer = scheduler ? setInterval(() => { tick(); daily(); }, SCHEDULER_TICK_MS) : null;
+  if (scheduler) setTimeout(daily, 5000).unref();
 
   const state = () => ({
     workspace: app.workspace, model: app.config.model, hasKey: Boolean(app.config.apiKey), modes: MODES,
+    modelProblem: modelProblem && modelProblem.model === app.config.model ? modelProblem : null,
     sessions: listSessions(),
     skills: listAllSkills(app.workspace).map(({ name, description, level, enabled }) => ({ name, description, level, enabled })),
     memory: loadMemory(app.workspace).map(({ scope, kind, file }) => ({ scope, kind, file })),
@@ -207,6 +240,7 @@ export async function startServer({ workspace, config, port = 4317, host = "127.
         if (req.method === "POST") {
           const body = await readBody(req);
           const out = app.updateSettings(body);
+          if (body.model !== undefined || body.apiBase !== undefined) { modelProblem = null; checkModelNow(); }
           if (body.channels) await app.channels.restart();
           return json(res, 200, body.channels ? app.settings() : out);
         }
@@ -303,6 +337,8 @@ export async function startServer({ workspace, config, port = 4317, host = "127.
     token,
     app,
     tick,
+    audit,
+    checkModel: checkModelNow,
     close: async () => {
       closed = true;
       for (const t of retryTimers) clearTimeout(t);

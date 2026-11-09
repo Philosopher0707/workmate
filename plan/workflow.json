@@ -457,9 +457,10 @@
         "session.lastError; one bounded retry for automations that fail before any tool ran"
       ],
       "done_when": "tests; live app shows recent problems",
-      "status": "in_progress",
+      "status": "done",
       "log": [
-        "2026-11-10 start"
+        "2026-11-10 start",
+        "2026-11-10 done"
       ]
     },
     {
@@ -474,8 +475,10 @@
         "report to logs"
       ],
       "done_when": "suite runs green on the real model (or each failure is understood)",
-      "status": "todo",
-      "log": []
+      "status": "in_progress",
+      "log": [
+        "2026-11-10 start"
+      ]
     },
     {
       "id": "session-audit",

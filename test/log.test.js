@@ -85,3 +85,57 @@ test("an automation that fails before doing anything gets one retry scheduled, a
     assert.ok(listSessions().some((s) => s.title === "⏰ flaky-start"));
   });
 });
+
+test("the session audit finds what real sessions showed, and the daemon puts problems in Problems", async () => {
+  const { auditSession } = await import("../src/audit.js");
+  const kinds = (s) => auditSession({ id: "s", title: s.title || "t", messages: s.messages, lastError: s.lastError }).map((f) => f.kind);
+  assert.deepEqual(kinds({ title: "⏰ watchdog", messages: [{ role: "user", content: "go" }] }), ["automation_did_nothing"]);
+  const loop = [{ role: "user", content: "x" }];
+  for (let i = 0; i < 3; i++) loop.push({ role: "assistant", content: "", tool_calls: [{ id: `c${i}`, type: "function", function: { name: "read_file", arguments: '{"path":"gone.txt"}' } }] }, { role: "tool", tool_call_id: `c${i}`, content: "Error: ENOENT" });
+  loop.push({ role: "assistant", content: "", tool_calls: [{ id: "e", type: "function", function: { name: "write_file", arguments: "" } }] }, { role: "tool", tool_call_id: "e", content: "Invalid arguments: arguments.path is required" }, { role: "assistant", content: "done" });
+  assert.deepEqual(kinds({ messages: loop }).sort(), ["invalid_tool_args", "repeated_failure"]);
+  assert.deepEqual(kinds({ messages: [{ role: "user", content: "x" }], lastError: { message: "HTTP 400" } }), ["no_final_answer"]);
+
+  await withServer([{ content: "x" }], async ({ srv, call }) => {
+    const { createSession, saveSession } = await import("../src/sessions.js");
+    const s = createSession(dirs.workspace, "⏰ nightly digest");
+    saveSession(s);
+    const r = srv.audit();
+    assert.ok(r.findings.some((f) => f.kind === "automation_did_nothing" && f.session === s.id));
+    const { problems } = await (await call("/api/problems?limit=50")).json();
+    assert.ok(problems.some((p) => p.kind === "audit" && /automation_did_nothing/.test(p.finding)));
+    assert.ok(fs.readdirSync(logDir()).some((f) => /^audit-\d{4}-\d{2}-\d{2}\.md$/.test(f)));
+  });
+});
+
+test("a retired model is detected, explained, logged and shown as a banner until it is changed", async () => {
+  const { checkModel } = await import("../src/llm.js");
+  const { httpStub } = await import("./helpers.js");
+  const models = { data: [{ id: "good/model", pricing: { prompt: "0", completion: "0" }, supported_parameters: ["tools"] }, { id: "paid/model", pricing: { prompt: "0.1", completion: "0.1" }, supported_parameters: ["tools"] }] };
+  const site = await httpStub((req, res) => {
+    if (req.url.endsWith("/models")) { res.writeHead(200, { "content-type": "application/json" }); return res.end(JSON.stringify(models)); }
+    res.writeHead(404, { "content-type": "application/json" }); res.end('{"error":{"message":"gone/model is no longer available on OpenRouter: no provider serves this model anymore."}}');
+  });
+  try {
+    const base = `${site.url}/v1`;
+    assert.deepEqual(await checkModel({ apiBase: base, model: "good/model" }), { ok: true, checked: true });
+    const bad = await checkModel({ apiBase: base, model: "gone/model" });
+    assert.equal(bad.ok, false);
+    assert.deepEqual(bad.suggestions, ["good/model"]);
+    assert.equal((await checkModel({ apiBase: "http://127.0.0.1:9/v1", model: "x" })).checked, false, "an unreadable list claims nothing");
+
+    const srv = await startServer({ workspace: dirs.workspace, config: { ...testConfig(base), model: "gone/model" }, port: 0, scheduler: false, mcp: false, channels: false });
+    const call = (p, init = {}) => fetch(new URL(p, srv.url), { ...init, headers: { "content-type": "application/json", "x-workmate-token": srv.token } });
+    try {
+      await srv.checkModel();
+      const st = await (await call("/api/state")).json();
+      assert.equal(st.modelProblem.model, "gone/model");
+      const { problems } = await (await call("/api/problems")).json();
+      assert.ok(problems.some((p) => p.kind === "model_unavailable" && /good\/model/.test(p.message)));
+      // A task gets the plain explanation, not a bare 404.
+      const s = await (await call("/api/sessions", { method: "POST" })).json();
+      const body = await (await call(`/api/sessions/${s.id}/messages`, { method: "POST", body: JSON.stringify({ text: "hi", mode: "ask" }) })).text();
+      assert.match(body, /not available any more[\s\S]*Pick another model in Settings/);
+    } finally { await srv.close(); }
+  } finally { await site.close(); }
+});

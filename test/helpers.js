@@ -29,6 +29,8 @@ export async function stubModel(script) {
     let body = "";
     req.on("data", (c) => (body += c));
     req.on("end", () => {
+      // Real providers also answer GET /models (WorkMate's model check); this stub has no list.
+      if (req.method === "GET") { res.writeHead(404, { "content-type": "application/json" }); return res.end("{}"); }
       const parsed = JSON.parse(body);
       requests.push({ headers: req.headers, body: parsed });
       const n = i++;

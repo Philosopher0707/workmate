@@ -206,6 +206,8 @@ export async function runTurn(o) {
       return "turn_limit";
     }
 
+    const empty = reply.toolCalls.filter((c) => !c.function.arguments).map((c) => c.function.name);
+    if (empty.length) emit({ type: "diagnostic", kind: "empty_tool_args", tools: empty.join(", "), finishReason: reply.finishReason ?? "none", maxTokens: config.maxTokens });
     const assistant = { role: "assistant", content: reply.content || "" };
     if (reply.toolCalls.length) assistant.tool_calls = reply.toolCalls;
     session.messages.push(assistant);
@@ -244,6 +246,12 @@ async function executeCall(call, { byName, offered, mode, workspace, session, em
   try {
     // Empty arguments on a reply cut off by max_tokens mean the call never got written.
     if (truncated && !call.function.arguments) throw new Error("no arguments");
+    // A call with required parameters but no arguments at all: seen six times with large write_file calls
+    // (the provider dropped the unfinished arguments). Tell the model how to avoid it, not "path is required".
+    const tool0 = byName.get(name);
+    if (!call.function.arguments && tool0?.parameters?.required?.length) {
+      return result(emit, call, name, false, `Not run: this ${name} call arrived with no arguments at all, which happens when a reply is cut off while writing something very large. Send it again in smaller pieces${name === "write_file" ? ": write the first part with write_file, then the rest with write_file append=true" : ""}.`);
+    }
     args = call.function.arguments ? JSON.parse(call.function.arguments) : {};
     if (typeof args !== "object" || args === null || Array.isArray(args)) throw new Error("arguments must be a JSON object");
   } catch (err) {

@@ -460,3 +460,28 @@ test("a stored tool call with empty or broken arguments does not poison the sess
     assert.ok(sent.tool_calls.every((c) => { try { JSON.parse(c.function.arguments); return true; } catch { return false; } }));
   } finally { await stub.close(); }
 });
+
+test("a tool call that arrives with no arguments gets a useful answer and a logged diagnostic", async () => {
+  const http = await import("node:http");
+  let n = 0;
+  const server = http.createServer((req, res) => {
+    req.resume(); req.on("end", () => {
+      res.writeHead(200, { "content-type": "text/event-stream" });
+      const send = (o) => res.write(`data: ${JSON.stringify(o)}\n\n`);
+      if (n++ === 0) { send({ choices: [{ delta: { tool_calls: [{ index: 0, id: "e1", function: { name: "write_file", arguments: "" } }, { index: 1, id: "e2", function: { name: "list_files", arguments: "" } }] } }] }); send({ choices: [{ delta: {}, finish_reason: "tool_calls" }] }); }
+      else send({ choices: [{ delta: { content: "ok" }, finish_reason: "stop" }] });
+      res.end("data: [DONE]\n\n");
+    });
+  });
+  await new Promise((r) => server.listen(0, "127.0.0.1", r));
+  try {
+    const events = [];
+    const session = createSession(dirs.workspace);
+    await runTurn({ session, text: "write a big file", mode: "agent", config: testConfig(`http://127.0.0.1:${server.address().port}/v1`), approve: async () => true, emit: (e) => events.push(e) });
+    const results = session.messages.filter((m) => m.role === "tool").map((m) => m.content);
+    assert.match(results[0], /arrived with no arguments at all[\s\S]*append=true/);
+    assert.doesNotMatch(results[1], /no arguments/, "a tool without required parameters runs with {}");
+    const d = events.find((e) => e.type === "diagnostic");
+    assert.deepEqual([d.kind, d.tools, d.finishReason], ["empty_tool_args", "write_file, list_files", "tool_calls"]);
+  } finally { server.closeAllConnections(); server.close(); }
+});

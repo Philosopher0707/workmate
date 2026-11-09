@@ -22,6 +22,7 @@ function explain(status, body) {
   const snippet = String(body).slice(0, 400);
   if (status === 401) return `Authentication failed (401). Check the API key in Settings. ${snippet}`;
   if (status === 402) return `The provider refused for lack of credit (402); requests reserve max_tokens, so a lower max tokens setting or a top-up may help. ${snippet}`;
+  if (status === 404 && /no longer available|no provider serves|not a valid model|model.*not found/i.test(snippet)) return `The model is not available any more (HTTP 404): the provider has retired it or the name is wrong. Pick another model in Settings. ${snippet}`;
   if (status === 429) return `Rate limited (429) after ${RETRY_DELAYS_MS.length} retries. Free models are often rate limited; try again later or pick another model. ${snippet}`;
   // An opaque provider refusal says nothing useful; point at the usual cause.
   const hint = status === 400 && /Provider returned error/i.test(snippet) ? " The provider gave no reason. If a new task works but this one keeps failing, something in this task's history is the cause (details in Problems)." : "";
@@ -137,4 +138,21 @@ async function readStream(res, onDelta, onBytes = () => {}) {
   }
   const toolCalls = calls.filter(Boolean).map((c, i) => ({ ...c, id: c.id || `call_${i}` }));
   return { content, toolCalls, finishReason };
+}
+
+/**
+ * Whether the configured model is still offered, from the provider's public model list (OpenRouter and
+ * other OpenAI-compatible endpoints with GET /models). Returns { ok, checked, reason?, suggestions? };
+ * checked=false when the list could not be read (then nothing is claimed either way).
+ */
+export async function checkModel(config, { signal } = {}) {
+  try {
+    const r = await fetch(`${config.apiBase.replace(/\/$/, "")}/models`, { headers: config.apiKey ? { authorization: `Bearer ${config.apiKey}` } : {}, signal: signal || AbortSignal.timeout(15000) });
+    if (!r.ok) return { ok: true, checked: false };
+    const data = (await r.json()).data || [];
+    if (!data.length) return { ok: true, checked: false };
+    if (data.some((m) => m.id === config.model)) return { ok: true, checked: true };
+    const free = data.filter((m) => String(m.pricing?.prompt) === "0" && String(m.pricing?.completion) === "0" && (m.supported_parameters || []).includes("tools")).map((m) => m.id);
+    return { ok: false, checked: true, reason: `${config.model} is not offered by ${new URL(config.apiBase).host} any more`, suggestions: free.slice(0, 5) };
+  } catch { return { ok: true, checked: false }; }
 }
