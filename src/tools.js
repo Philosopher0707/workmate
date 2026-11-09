@@ -230,13 +230,13 @@ export const BUILTIN_TOOLS = [
   },
   {
     name: "write_file", access: "write",
-    description: "Create or overwrite a file in the workspace.",
-    parameters: obj({ path: str("Path relative to the workspace"), content: str("Full file content") }, ["path", "content"]),
-    run: ({ path: p, content }, ctx) => {
+    description: "Create or overwrite a file in the workspace. For a large file, write the first part, then add the rest with append=true in further calls (one reply has an output limit).",
+    parameters: obj({ path: str("Path relative to the workspace"), content: str("File content (or the part to add when append=true)"), append: { type: "boolean", description: "Add content to the end of the file instead of replacing it" } }, ["path", "content"]),
+    run: ({ path: p, content, append = false }, ctx) => {
       const f = resolveInWorkspace(ctx.workspace, p);
       fs.mkdirSync(path.dirname(f), { recursive: true });
-      fs.writeFileSync(f, content);
-      return `wrote ${content.length} characters to ${p}`;
+      if (append) fs.appendFileSync(f, content); else fs.writeFileSync(f, content);
+      return append ? `appended ${content.length} characters to ${p} (now ${fs.statSync(f).size} bytes)` : `wrote ${content.length} characters to ${p}`;
     },
   },
   {

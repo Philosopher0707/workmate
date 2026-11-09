@@ -73,7 +73,8 @@ export function loadConfig(overrides = {}) {
     apiKey: get("WORKMATE_API_KEY") || get("OPENROUTER_API_KEY") || "",
     model: get("WORKMATE_MODEL") || "openai/gpt-4o-mini",
     imageModel: get("WORKMATE_IMAGE_MODEL") || "google/gemini-2.5-flash-image",
-    maxTokens: Number(get("WORKMATE_MAX_TOKENS") || 4096),
+    // 4096 cut real file writes off mid-JSON; 16k fits most single files and is still bounded.
+    maxTokens: Number(get("WORKMATE_MAX_TOKENS") || 16384),
     maxTurns: Number(get("WORKMATE_MAX_TURNS") || 25),
     language: get("WORKMATE_LANGUAGE") || "the same language the user writes in",
     tavilyKey: get("TAVILY_API_KEY") || "",

@@ -366,9 +366,10 @@
         "unwrap AggregateError/ECONNREFUSED in web_fetch"
       ],
       "done_when": "test with a closed port",
-      "status": "in_progress",
+      "status": "done",
       "log": [
-        "2026-11-09 start"
+        "2026-11-09 start",
+        "2026-11-09 done"
       ]
     },
     {
@@ -383,8 +384,10 @@
         "default maxTokens 16384; owner's setting raised"
       ],
       "done_when": "tests",
-      "status": "todo",
-      "log": []
+      "status": "in_progress",
+      "log": [
+        "2026-11-09 start"
+      ]
     },
     {
       "id": "scheduler",

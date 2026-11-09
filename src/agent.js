@@ -234,7 +234,7 @@ async function executeCall(call, { byName, offered, mode, workspace, session, em
   } catch (err) {
     // A reply cut off by max_tokens leaves the last tool call's JSON unfinished; say so, so the model
     // splits the work instead of retrying the same oversized call.
-    if (truncated) return result(emit, call, name, false, `Not run: your reply hit the output limit (max_tokens ${config.maxTokens}) before this tool call's arguments were complete. Split the work into smaller steps, for example write a large file in several parts.`);
+    if (truncated) return result(emit, call, name, false, `Not run: your reply hit the output limit (max_tokens ${config.maxTokens}) before this tool call's arguments were complete. Split the work into smaller steps: write a large file in parts (write_file, then write_file with append=true).`);
     return result(emit, call, name, false, `Invalid arguments: ${err.message}`);
   }
   emit({ type: "tool_call", id: call.id, name, args });

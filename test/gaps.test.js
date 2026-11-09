@@ -373,3 +373,10 @@ test("network failures read as reasons, not 'AggregateError:'", async () => {
   await closed.close();
   await assert.rejects(tool("web_fetch").run({ url: `http://localhost:${port}/api/health` }, ctx({ config: { localOrigins: `localhost:${port}` } })), new RegExp(`could not reach localhost:${port}: connection refused`));
 });
+
+test("write_file can build a large file in parts", () => {
+  tool("write_file").run({ path: "big/part.md", content: "one\n" }, ctx());
+  const out = tool("write_file").run({ path: "big/part.md", content: "two\n", append: true }, ctx());
+  assert.match(out, /appended 4 characters to big\/part\.md \(now 8 bytes\)/);
+  assert.equal(fs.readFileSync(path.join(dirs.workspace, "big/part.md"), "utf8"), "one\ntwo\n");
+});

@@ -62,7 +62,7 @@ All of these can be set in the app's Settings dialog (saved to `~/.workmate/.env
 | `WORKMATE_MODEL` | `openai/gpt-4o-mini` (pick a model with good tool calling) |
 | `WORKMATE_IMAGE_MODEL` | `google/gemini-2.5-flash-image` |
 | `WORKMATE_API_BASE` | `https://openrouter.ai/api/v1` |
-| `WORKMATE_MAX_TOKENS` / `WORKMATE_MAX_TURNS` | `4096` / `25` |
+| `WORKMATE_MAX_TOKENS` / `WORKMATE_MAX_TURNS` | `16384` / `25` |
 | `TAVILY_API_KEY`, `BRAVE_API_KEY` | optional search providers |
 | `WORKMATE_BROWSER_USE` | on (`0` turns it off) |
 | `WORKMATE_COMPUTER_USE` | off (`1` turns it on) |
