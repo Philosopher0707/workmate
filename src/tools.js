@@ -26,13 +26,19 @@ export function resolveInWorkspace(workspace, p) {
   if (typeof p !== "string" || !p) throw new ToolError("path is required");
   const root = fs.realpathSync(workspace);
   const abs = path.resolve(root, p);
-  // Walk up to the nearest existing ancestor and resolve symlinks there.
+  // Walk up to the nearest ancestor that exists as an entry and resolve symlinks there. lstat, not
+  // existsSync: existsSync follows links, so a dangling link would look absent, the check would pass
+  // on its parent, and a write would then follow the link out of the workspace.
   let probe = abs;
-  while (!fs.existsSync(probe)) probe = path.dirname(probe);
-  const real = path.join(fs.realpathSync(probe), path.relative(probe, abs));
+  while (!lexists(probe)) probe = path.dirname(probe);
+  let realProbe;
+  try { realProbe = fs.realpathSync(probe); } catch { throw new ToolError(`path goes through a broken symbolic link: ${p}`); }
+  const real = path.join(realProbe, path.relative(probe, abs));
   if (real !== root && !real.startsWith(root + path.sep)) throw new ToolError(`path is outside the workspace: ${p}`);
   return real;
 }
+
+const lexists = (p) => { try { fs.lstatSync(p); return true; } catch { return false; } };
 
 function walk(dir, out, limit) {
   for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
@@ -113,6 +119,8 @@ export const BUILTIN_TOOLS = [
       const hits = [];
       for (const f of files) {
         let text;
+        // Every read goes through the workspace boundary: walk() lists symlinks as files.
+        try { resolveInWorkspace(root, f); } catch { continue; }
         try { if (fs.statSync(f).size > 2_000_000) continue; text = fs.readFileSync(f, "utf8"); } catch { continue; }
         if (text.includes("\0")) continue;
         text.split("\n").forEach((line, i) => { if (hits.length < GREP_LIMIT && re.test(line)) hits.push(`${path.relative(root, f)}:${i + 1}: ${line.slice(0, 300)}`); });
