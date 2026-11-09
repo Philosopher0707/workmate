@@ -156,3 +156,11 @@ heading behind it. Script clicks work on hidden elements. Drive UI checks with C
 assert `document.elementFromPoint(centre) === element` before clicking. Same lesson from the double-click rename:
 a synthetic `dblclick` event skipped the real first click that re-rendered the list.
 `scripts/ui-check-task-menu.mjs` does it this way.
+
+## Weaker backup models need forgiving tools (2026-11-10)
+
+The backup model appended "beta" to a file without a final newline and looped to the turn limit (46-110 s, one
+of two runs failed) although the tool result said the text was joined. Making `append` start on a new line (what an
+agent means) turned it into 7 s passes. Vet every backup with `live-smoke.mjs --model <id>`; gemma-4-31b failed 0/7
+on upstream 429s and was not added. The fallback chain was proven by running the suite with the retired model as
+main: 7/7, the first task switching and the rest starting on the backup.

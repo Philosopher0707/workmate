@@ -232,15 +232,15 @@ export const BUILTIN_TOOLS = [
     name: "write_file", access: "write",
     touches: (args) => [args.path], // recorded before and after, so the change can be reviewed and undone
     description: "Create or overwrite a file in the workspace. For a large file, write the first part, then add the rest with append=true in further calls (one reply has an output limit).",
-    parameters: obj({ path: str("Path relative to the workspace"), content: str("File content (or the part to add when append=true)"), append: { type: "boolean", description: "Add content to the end of the file instead of replacing it" } }, ["path", "content"]),
+    parameters: obj({ path: str("Path relative to the workspace"), content: str("File content (or the part to add when append=true)"), append: { type: "boolean", description: "Add content at the end of the file, starting on a new line, instead of replacing it" } }, ["path", "content"]),
     run: ({ path: p, content, append = false }, ctx) => {
       const f = resolveInWorkspace(ctx.workspace, p);
       fs.mkdirSync(path.dirname(f), { recursive: true });
-      // Appending to a file that does not end in a newline joins the new text onto its last line; say so.
-      const joined = append && content && !/^\n/.test(content) && fs.existsSync(f) && fs.statSync(f).size > 0 && !fs.readFileSync(f, "utf8").endsWith("\n");
-      if (append) fs.appendFileSync(f, content); else fs.writeFileSync(f, content);
-      const note = joined ? " Note: the file did not end with a newline, so this text was joined onto its last line; start the next part with \\n if you meant a new line." : "";
-      return (append ? `appended ${content.length} characters to ${p} (now ${fs.statSync(f).size} bytes).` : `wrote ${content.length} characters to ${p}`) + note;
+      // Appended text starts on a new line: models mean "add this part", and joining it onto the last line
+      // (when the file has no final newline) broke real files and sent weaker models into loops.
+      const needsBreak = append && content && !/^\n/.test(content) && fs.existsSync(f) && fs.statSync(f).size > 0 && !fs.readFileSync(f, "utf8").endsWith("\n");
+      if (append) fs.appendFileSync(f, (needsBreak ? "\n" : "") + content); else fs.writeFileSync(f, content);
+      return append ? `appended ${content.length} characters to ${p} on a new line (now ${fs.statSync(f).size} bytes).` : `wrote ${content.length} characters to ${p}`;
     },
   },
   {

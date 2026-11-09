@@ -549,9 +549,10 @@
         "list bash commands that cannot be undone"
       ],
       "done_when": "tests; real-UI undo check",
-      "status": "in_progress",
+      "status": "done",
       "log": [
-        "2026-11-10 start"
+        "2026-11-10 start",
+        "2026-11-10 done"
       ]
     }
   ]

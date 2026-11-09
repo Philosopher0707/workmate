@@ -11,7 +11,9 @@ Dated history of how it got here: `knowledge/history-2026-11.md`. The audit that
   relaunching the existing app after in-place deploys is verified.
 - **Model:** `nvidia/nemotron-3-ultra-550b-a55b:free` (OpenRouter). The previous `stealth/crouton-alpha` was retired
   by OpenRouter on 2026-11-10. Free models have daily request limits.
-- **Owner settings:** reply limit 16384 tokens, 200 turns, local origins `localhost:3000, localhost:3001`.
+- **Owner settings:** reply limit 16384 tokens, 200 turns, local origins `localhost:3000, localhost:3001`,
+  backup models `nvidia/nemotron-3.5-super-vl:free, openrouter/free` (both 7/7 on the live suite; gemma-4-31b was
+  rate-limited 0/7), morning brief at 09:30.
 - **Automations** (ai-digest at `~/active/workspace/workspace/workspace/ai-digest`):
   - `35f75b96` watchdog, every 4 hours, read-only (no extra tools), 20-minute limit, runs in the ai-digest root.
     Verified 2026-11-10: four PASS lines, 0 problems. Old definition: `~/.workmate/automations.backup-2026-11-10.json`.
@@ -20,7 +22,9 @@ Dated history of how it got here: `knowledge/history-2026-11.md`. The audit that
 
 ## Checks
 
-- `npm test`: 104/104 (Node 26.7.0). Tests use local fakes only.
+- `npm test`: 113/113 (Node 26.7.0). Tests use local fakes only.
+- 2026-11-10: model chain (live: 7/7 with the retired model as main, all through backups), notifications
+  (FAIL-line alerts, Telegram, morning brief), Changes card with undo. Real-browser checks with real clicks.
 - Task list (2026-11-10): search, rename, pin, export, delete with undo (trash 30 days), scheduled runs hidden by
   default; API `PATCH/DELETE /api/sessions/:id`, `POST …/restore`, `GET …/export`. Checked in a real browser.
 - `node scripts/live-smoke.mjs`: 7 real tasks on the configured model; 7/7 on 2026-11-10.

@@ -119,7 +119,7 @@ for (const c of cases) {
   fs.mkdirSync(ws, { recursive: true });
   const t0 = Date.now();
   let verdict, detail, outcome = "-";
-  const calls = [], results = [], errors = [];
+  const calls = [], results = [], errors = [], switches = [];
   try {
     if (c.run) [verdict, detail] = await c.run(ws);
     else {
@@ -135,7 +135,7 @@ for (const c of cases) {
         outcome = await app.runTurn({
           session, text: typeof c.prompt === "function" ? c.prompt(prep) : c.prompt, mode: "agent", signal: ac.signal,
           approve: async () => true, ask: async () => "Proceed with your best judgement.",
-          emit: (e) => { if (e.type === "error") errors.push(e.message); if (e.type === "tool_call") calls.push({ name: e.name, args: e.args }); if (e.type === "tool_result") results.push({ name: e.name, ok: e.ok, output: e.output }); },
+          emit: (e) => { if (e.type === "diagnostic" && e.kind === "model_switch") switches.push(`${e.from} → ${e.to} (${e.reason})`); if (e.type === "error") errors.push(e.message); if (e.type === "tool_call") calls.push({ name: e.name, args: e.args }); if (e.type === "tool_result") results.push({ name: e.name, ok: e.ok, output: e.output }); },
         });
       } finally { clearTimeout(timer); await app.close(); }
       const answer = session.messages.filter((m) => m.role === "assistant" && m.content).at(-1)?.content || "";
@@ -143,6 +143,7 @@ for (const c of cases) {
     }
   } catch (err) { verdict = false; detail = `crashed: ${err.message}`; }
   if (errors.length) detail += ` | model error: ${errors.at(-1).slice(0, 200)}`;
+  if (switches.length) detail += ` | switched: ${[...new Set(switches)].join(", ")}`;
   const status = verdict === "skip" ? "SKIP" : verdict ? "PASS" : "FAIL";
   const seconds = Math.round((Date.now() - t0) / 1000);
   report.results.push({ name: c.name, status, seconds, outcome, detail, tools: calls.map((x) => x.name) });

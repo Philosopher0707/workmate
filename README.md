@@ -13,7 +13,7 @@ How WorkBuddy itself is built, as found with REA, and how WorkMate maps to it:
 |---|---|
 | Modes | **Agent** does the work, **Plan** proposes steps first (then *Run this plan*), **Ask** only talks and reads |
 | Tasks | search the task list; **⋯** on a task to rename (or double-click), pin to the top, export as Markdown, or delete (moved to `~/.workmate/trash/sessions` for 30 days, with Undo); runs of automations are hidden unless you show them; reloading or closing the window leaves a running task going |
-| Files & shell | read, list, grep, write (large files in parts with `append`), edit files in the workspace; run shell commands (2-minute limit); background jobs for dev servers and long builds (`bash` with `background`, then `job_output` with wait/until, `job_stop`) |
+| Files & shell | read, list, grep, write (large files in parts: `append` adds each part on a new line), edit files in the workspace; run shell commands (2-minute limit); background jobs for dev servers and long builds (`bash` with `background`, then `job_output` with wait/until, `job_stop`) |
 | Research | `web_search` (Tavily, Brave, or keyless DuckDuckGo), `web_fetch`, parallel read-only **sub-agents** (`task`) |
 | Hands-on | **browser use** (its own Chrome window and profile), **computer use** on macOS (screen, mouse, keyboard; off by default) |
 | Output | task list, `present_files` deliverables, `image_gen` through an image-capable model |
@@ -22,6 +22,9 @@ How WorkBuddy itself is built, as found with REA, and how WorkMate maps to it:
 | Skills | built-in `deep-research`, `data-analysis`, `html-slides`, `skill-creator`; install more with a security audit |
 | Connectors | MCP servers over stdio or Streamable HTTP; a new or changed server runs only after you click **Trust** |
 | Automations | one-time or recurring (HOURLY/DAILY/WEEKLY RRULE) tasks run side by side by the daemon's scheduler, each with its own tool permissions (Automations → permissions) and time limit (default 120 min); a run's failed or refused steps are shown; after the Mac sleeps, runs wait until it has been awake a minute, and a run that fails before doing anything is retried once |
+| Models | a chain: your model, then **backup models** (Settings); a retired, rate-limited or failing model hands the turn to the next one and rests (retired 24 h, rate-limited 15 min, failing 5 min); every switch is shown in the task and logged, and the top bar shows the model in use |
+| Notifications | automation alerts that quote the run's own FAIL lines (desktop and, optionally, Telegram); per automation: alerts on failures, always or never; a **morning brief** at a set time summarising the last 24 hours (built from the log, no model) |
+| Changes | after a task that changed files, a **Changes** card: files with lines added and removed, a diff per file, **undo** per file or all; undo never overwrites a file changed since; shell commands are listed as not undoable |
 | Health | a **Problems** panel (model errors, retries, automation results, daily session audit), a banner when the configured model is no longer offered, and the last error shown on a session |
 | Channels | talk to it from **Telegram** or **Slack** (Socket Mode), with approval buttons and allow-lists |
 | Desktop | Electron window, tray, menus, notifications, folder picker; the agent runs in a supervised daemon |
@@ -73,6 +76,8 @@ All of these can be set in the app's Settings dialog (saved to `~/.workmate/.env
 | `WORKMATE_CHROME` | path to a Chrome/Chromium executable (found automatically otherwise) |
 | `WORKMATE_HOME` | `~/.workmate` |
 | `WORKMATE_CONTEXT_CHARS` | `400000` (history sent per request; older tool output is elided beyond it) |
+| `WORKMATE_FALLBACK_MODELS` | none (backup models, comma separated, tried in order) |
+| `WORKMATE_BRIEF_TIME` | none (local `HH:MM` for the daily morning brief) |
 | `WORKMATE_LOCAL_ORIGINS` | none (local `host:port` entries, e.g. `localhost:3000, localhost:3001`, that `web_fetch`/`browser_navigate` may open without asking: your own dev servers) |
 | `WORKMATE_ALLOW_PRIVATE_NETWORK` | off (`1` lets `web_fetch`/`browser_navigate` open any local and private address; for development) |
 
@@ -106,13 +111,15 @@ Computer use needs **Screen Recording** and **Accessibility** permission for the
 | Logs | `~/.workmate/logs/daemon-YYYY-MM-DD.jsonl` (14 days): model errors and retries, automation results, scheduler decisions, starts, stops, crashes |
 | Session audit | daily in the daemon (`~/.workmate/logs/audit-YYYY-MM-DD.md`, problems also in the Problems panel), or now: `node scripts/session-audit.mjs [--days 7]` |
 | Live smoke | `node scripts/live-smoke.mjs [--model m] [--only files,edit,...]`: 7 short real tasks on your configured model with checks of what they did, in a throwaway workspace; report in `~/.workmate/logs/` |
+| Morning brief | Settings → brief time, or **brief now** next to Problems; Telegram too when its alerts are on |
+| Vet a model | `node scripts/live-smoke.mjs --model <id>` before adding it as a backup |
 | Model check | at start and daily the daemon checks the model is still offered (`GET /models`); if not, a banner and a Problem name free alternatives |
 | Update the running app | `scripts/deploy-local.sh`: copies the daemon code into `desktop/dist/WorkMate.app` and restarts its daemon; refuses while a task is running; keeps a backup in `desktop/dist/backup-<date>/` |
 
 ## Test
 
 ```bash
-npm test                      # 104 tests: units, agent loop, daemon API, runs, logs, MCP, channels, real browser, regressions
+npm test                      # 113 tests: units, agent loop, daemon API, runs, logs, MCP, channels, real browser, regressions
 npm run package:mac           # build desktop/dist/WorkMate.app and verify the packaged artifact
 # WORKMATE_APP_OUT=<path> builds elsewhere; WORKMATE_ELECTRON_APP=<an existing WorkMate.app> reuses its Electron runtime
 ```
@@ -137,6 +144,9 @@ src/memory.js          MEMORY.md + daily logs
 src/automations.js     schedule store, permissions, time limits and next-run calculation
 src/jobs.js            background commands (bash background=true, job_output, job_stop)
 src/log.js             the daemon log and the Problems list
+src/models.js          the model chain: backups, rest periods, switching
+src/notify.js          automation alerts and the morning brief
+src/checkpoints.js     what each task changed: before/after contents, diffs, undo
 src/audit.js           session audit (daily and on demand)
 src/netguard.js        which URLs may be opened without approval
 src/schema.js          tool-argument checks against each tool's JSON schema

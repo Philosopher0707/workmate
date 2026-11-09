@@ -377,9 +377,11 @@ test("network failures read as reasons, not 'AggregateError:'", async () => {
 test("write_file can build a large file in parts", () => {
   tool("write_file").run({ path: "big/part.md", content: "one\n" }, ctx());
   const out = tool("write_file").run({ path: "big/part.md", content: "two\n", append: true }, ctx());
-  assert.match(out, /appended 4 characters to big\/part\.md \(now 8 bytes\)\.$/);
+  assert.match(out, /appended 4 characters to big\/part\.md on a new line \(now 8 bytes\)\.$/);
+  // Without a final newline the appended part still starts on its own line (models mean "add a part").
   tool("write_file").run({ path: "big/nl.md", content: "part one" }, ctx());
-  assert.match(tool("write_file").run({ path: "big/nl.md", content: "part two", append: true }, ctx()), /joined onto its last line/);
+  tool("write_file").run({ path: "big/nl.md", content: "part two", append: true }, ctx());
+  assert.equal(fs.readFileSync(path.join(dirs.workspace, "big/nl.md"), "utf8"), "part one\npart two");
   assert.equal(fs.readFileSync(path.join(dirs.workspace, "big/part.md"), "utf8"), "one\ntwo\n");
 });
 
