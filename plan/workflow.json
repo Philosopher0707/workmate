@@ -733,9 +733,10 @@
         "live check against the real model"
       ],
       "done_when": "deployed and verified",
-      "status": "in_progress",
+      "status": "done",
       "log": [
-        "2026-11-10 start"
+        "2026-11-10 start",
+        "2026-11-10 done"
       ]
     },
     {
