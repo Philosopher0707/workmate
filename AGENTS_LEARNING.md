@@ -244,3 +244,9 @@ list, so a message to an older task wrote into its old folder. Second path: `mem
 to ~/.workmate/memory with no approval. Fix: a person's message rebinds the task to the chosen folder (visible notice, engine
 conversation reset, logged `session_rebound`); user-scope memory writes always need approval. Automations keep their own folder.
 Lesson: state shown in the header and state used by the tools must come from one place.
+
+## Secrets in saved tasks (2026-11-10)
+10 of 46 stored tasks held secret-looking values (an OpenRouter key, NEXTAUTH_SECRET lines) from tool output. `src/redact.js` now masks
+known token formats, the keys WorkMate holds and `NAME=value` secrets when a task or log line is written, and `scrubStoredSessions`
+cleaned old files once. Lessons: (1) mask string VALUES (JSON.stringify replacer), not JSON text, where `\nKEY=` hides the word boundary;
+(2) the first generic pattern flagged numeric limits (`max_output_tokens`), found only by listing hit NAMES on real data, never values.

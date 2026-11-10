@@ -10,8 +10,14 @@ import { BrowserSession, browserTools, findBrowser } from "./browser.js";
 import { Computer, computerTools } from "./computer.js";
 import { killShellGroups } from "./tools.js";
 import { stopAllJobs } from "./jobs.js";
+import { registerSecret } from "./redact.js";
+import { registerAccountKeys } from "./accounts.js";
 
 export function createApp({ workspace, config = loadConfig(), chat, browser, computer } = {}) {
+  // Exact values WorkMate holds, so a copy that lands in a task's history or the log is masked even in an odd format.
+  registerSecret(config.apiKey);
+  for (const [k, v] of Object.entries(parseEnvFile(envFile()))) if (/KEY|TOKEN|SECRET|PASSWORD/i.test(k)) registerSecret(v);
+  registerAccountKeys();
   const app = {
     workspace,
     config,

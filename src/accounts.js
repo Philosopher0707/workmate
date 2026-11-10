@@ -6,6 +6,7 @@
 import { execFile } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
+import { registerSecret } from "./redact.js";
 import path from "node:path";
 import { userDir, readJsonFile, writeJsonFile } from "./config.js";
 import { ENGINES, resolveCommand, childEnv } from "./engines.js";
@@ -49,6 +50,11 @@ export function accountFor(engine, id) {
 }
 
 const keyFile = (id) => path.join(base(), id, "key");
+
+/** Tell the scrubber every extra API key on disk, so a copy that reaches a task's history is masked. */
+export function registerAccountKeys() {
+  try { for (const id of fs.readdirSync(base())) { try { registerSecret(fs.readFileSync(keyFile(id), "utf8")); } catch { /* no key file */ } } } catch { /* no accounts yet */ }
+}
 const homeDir = (id) => path.join(base(), id, "home");
 
 /** Add an account: a separate sign-in folder for a tool, or an API key for WorkMate. */
@@ -62,7 +68,7 @@ export function createAccount({ engine, label, apiKey, apiBase } = {}) {
   fs.mkdirSync(path.join(base(), id), { recursive: true, mode: 0o700 });
   if (a.kind === "key") {
     if (!apiKey || /[\s]/.test(String(apiKey).trim())) throw new Error("an API key is required (one line, no spaces)");
-    fs.writeFileSync(keyFile(id), String(apiKey).trim(), { mode: 0o600 });
+    fs.writeFileSync(keyFile(id), String(apiKey).trim(), { mode: 0o600 }); registerSecret(apiKey);
     if (apiBase) { if (!/^https?:\/\//.test(apiBase)) throw new Error("apiBase must be an http(s) URL"); a.apiBase = apiBase; }
     a.keyHint = hint(apiKey);
   } else fs.mkdirSync(homeDir(id), { recursive: true, mode: 0o700 });
@@ -88,7 +94,7 @@ export function updateAccount(id, { label, makeDefault, apiKey, apiBase } = {}) 
   if (apiKey !== undefined) {
     if (!a || a.kind !== "key") throw new Error("only key accounts take a key");
     if (!String(apiKey).trim() || /\s/.test(String(apiKey).trim())) throw new Error("an API key is required (one line, no spaces)");
-    fs.writeFileSync(keyFile(id), String(apiKey).trim(), { mode: 0o600 });
+    fs.writeFileSync(keyFile(id), String(apiKey).trim(), { mode: 0o600 }); registerSecret(apiKey);
     a.keyHint = hint(apiKey);
     delete a.check;
   }

@@ -3,6 +3,7 @@
 // results, scheduler decisions, daemon starts and stops. The Problems panel reads warnings and errors.
 import fs from "node:fs";
 import path from "node:path";
+import { stringifyRedacted } from "./redact.js";
 import { userDir } from "./config.js";
 import { dayStamp } from "./memory.js";
 
@@ -20,7 +21,7 @@ export function logEvent(level, kind, data = {}) {
     fs.mkdirSync(logDir(), { recursive: true });
     const entry = { at: new Date().toISOString(), level, kind };
     for (const [k, v] of Object.entries(data)) entry[k] = clip(v);
-    fs.appendFileSync(fileFor(new Date()), JSON.stringify(entry) + "\n");
+    fs.appendFileSync(fileFor(new Date()), stringifyRedacted(entry) + "\n");
   } catch { /* logging is best effort */ }
 }
 

@@ -273,3 +273,40 @@ test("recordRun counts runs that went bad in a row and remembers the last good o
   const good = loadAutomations().find((x) => x.id === a.id);
   assert.equal(good.failStreak, 0); assert.ok(good.lastOkAt); assert.equal(good.failingSince, undefined);
 });
+
+test("secrets are masked in saved tasks and the log, code and prose are left alone", async () => {
+  const { redactSecrets, registerSecret, forgetSecrets } = await import("../src/redact.js");
+  const { createSession, saveSession, getSession } = await import("../src/sessions.js");
+  const { logEvent } = await import("../src/log.js");
+  forgetSecrets(); registerSecret("custom-held-key-0123456789");
+  const key = "sk-or-v1-" + "a1b2c3d4e5".repeat(5);
+  const s = createSession(dirs.workspace, "secrets");
+  s.messages.push({ role: "tool", content: `OPENROUTER_API_KEY=${key}\nAuthorization: Bearer abcdef0123456789abcdef0123\nheld custom-held-key-0123456789\nuse process.env.OPENROUTER_API_KEY in src/tokenizer.ts; tokens=5` });
+  saveSession(s);
+  const raw = fs.readFileSync(path.join(dirs.home, "sessions", `${s.id}.json`), "utf8");
+  for (const leak of [key, "abcdef0123456789abcdef0123", "custom-held-key-0123456789"]) assert.ok(!raw.includes(leak), `leaked ${leak.slice(0, 8)}…`);
+  assert.match(getSession(s.id).messages[0].content, /OPENROUTER_API_KEY=\[redacted:openrouter-key\]/);
+  assert.match(getSession(s.id).messages[0].content, /use process\.env\.OPENROUTER_API_KEY in src\/tokenizer\.ts; tokens=5/);
+  logEvent("error", "t", { message: `failed with ${key}` });
+  const log = fs.readdirSync(path.join(dirs.home, "logs")).map((f) => fs.readFileSync(path.join(dirs.home, "logs", f), "utf8")).join("");
+  assert.ok(!log.includes(key));
+  assert.equal(redactSecrets(redactSecrets(`k=${key}`)), redactSecrets(`k=${key}`), "idempotent");
+  forgetSecrets();
+});
+
+test("tasks saved before masking existed are scrubbed once at start, untouched files stay as they are", async () => {
+  const { scrubStoredSessions, createSession, getSession } = await import("../src/sessions.js");
+  const dirOf = path.join(dirs.home, "sessions");
+  const clean = createSession(dirs.workspace, "clean");
+  const leaky = createSession(dirs.workspace, "leaky");
+  const file = path.join(dirOf, `${leaky.id}.json`);
+  const key = "sk-or-v1-" + "z9y8x7w6v5".repeat(5);
+  fs.writeFileSync(file, JSON.stringify({ ...leaky, messages: [{ role: "tool", content: `K=${key}` }] }, null, 1)); // as an old version wrote it
+  const cleanBefore = fs.statSync(path.join(dirOf, `${clean.id}.json`)).mtimeMs;
+  fs.rmSync(path.join(dirs.home, "scrub-state.json"), { force: true });
+  assert.equal(scrubStoredSessions(), 1);
+  assert.ok(!fs.readFileSync(file, "utf8").includes(key));
+  assert.match(getSession(leaky.id).messages[0].content, /redacted:openrouter-key/);
+  assert.equal(fs.statSync(path.join(dirOf, `${clean.id}.json`)).mtimeMs, cleanBefore, "clean task not rewritten");
+  assert.equal(scrubStoredSessions(), 0, "runs once per rule version");
+});

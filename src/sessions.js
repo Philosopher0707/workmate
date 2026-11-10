@@ -1,6 +1,7 @@
 // Conversation sessions persisted as JSON under ~/.workmate/sessions.
 import crypto from "node:crypto";
 import fs from "node:fs";
+import { stringifyRedacted, REDACT_VERSION } from "./redact.js";
 import path from "node:path";
 import { userDir } from "./config.js";
 
@@ -31,7 +32,7 @@ export function saveSession(s) {
   fs.mkdirSync(dir(), { recursive: true });
   const f = path.join(dir(), `${s.id}.json`);
   const tmp = `${f}.${process.pid}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(s, null, 1), { mode: 0o600 });
+  fs.writeFileSync(tmp, stringifyRedacted(s, 1), { mode: 0o600 });
   fs.renameSync(tmp, f);
 }
 
@@ -147,4 +148,31 @@ export function sessionMarkdown(s) {
     }
   }
   return out.join("\n");
+}
+
+/**
+ * Scrub secrets out of tasks saved before masking existed, once per rule version (a marker file records it).
+ * Only files that actually change are rewritten. Returns how many were changed.
+ */
+export function scrubStoredSessions() {
+  const marker = path.join(userDir(), "scrub-state.json");
+  try { if (JSON.parse(fs.readFileSync(marker, "utf8")).version === REDACT_VERSION) return 0; } catch { /* not run yet */ }
+  let changed = 0;
+  try {
+    for (const f of fs.readdirSync(dir())) {
+      if (!f.endsWith(".json")) continue;
+      const file = path.join(dir(), f);
+      try {
+        const raw = fs.readFileSync(file, "utf8");
+        const clean = stringifyRedacted(JSON.parse(raw), 1);
+        if (clean === raw) continue;
+        const tmp = `${file}.${process.pid}.tmp`;
+        fs.writeFileSync(tmp, clean, { mode: 0o600 });
+        fs.renameSync(tmp, file);
+        changed++;
+      } catch { /* an unreadable file is left as it is */ }
+    }
+    fs.writeFileSync(marker, JSON.stringify({ version: REDACT_VERSION, at: new Date().toISOString(), changed }), { mode: 0o600 });
+  } catch { /* no sessions folder yet */ }
+  return changed;
 }

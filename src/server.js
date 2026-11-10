@@ -10,7 +10,7 @@ import { ensurePrivateHome } from "./config.js";
 import { MODES } from "./agent.js";
 import { createApp } from "./app.js";
 import { listChanges, fileDiff, undoChanges, pruneCheckpoints } from "./checkpoints.js";
-import { saveSession, rebindWorkspace, createSession, getSession, listSessions, updateSessionMeta, applyMeta, deleteSession, restoreSession, pruneTrash, sessionMarkdown } from "./sessions.js";
+import { scrubStoredSessions, saveSession, rebindWorkspace, createSession, getSession, listSessions, updateSessionMeta, applyMeta, deleteSession, restoreSession, pruneTrash, sessionMarkdown } from "./sessions.js";
 import { automationUpdate, dueAutomations, loadAutomations, recordRun } from "./automations.js";
 import { listAllSkills, setSkillEnabled } from "./skills.js";
 import { loadMemory, memoryDir } from "./memory.js";
@@ -43,6 +43,7 @@ const sameSecret = (given, secret) => { const a = Buffer.from(String(given ?? ""
 
 export async function startServer({ workspace, config, port = 4317, host = "127.0.0.1", mcp = true, channels = true, scheduler = true, chat, app: givenApp } = {}) {
   ensurePrivateHome();
+  { const n = scrubStoredSessions(); if (n) logEvent("info", "sessions_scrubbed", { files: n }); }
   const token = crypto.randomBytes(16).toString("hex");
   // File links (<a>, <img>) cannot send a header, so they carry a separate key that can only read
   // workspace files. The API token itself is accepted only in the x-workmate-token header, so it never
