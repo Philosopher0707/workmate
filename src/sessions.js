@@ -13,6 +13,14 @@ export function createSession(workspace, title = "New task") {
   return s;
 }
 
+/**
+ * The fields to change when a task moves to another folder. An engine's own conversation is tied to the folder it ran
+ * in (resume fails elsewhere), so it starts fresh and is handed the task's earlier messages instead.
+ */
+export function rebindWorkspace(session, workspace) {
+  return { workspace, engineSession: null };
+}
+
 export function getSession(id) {
   if (!ID_RE.test(id)) return null;
   const f = path.join(dir(), `${id}.json`);

@@ -236,3 +236,11 @@ folder (0700 blocks traversal for everything under it, old files included), not 
 was advisory (a write succeeded); `sandbox-exec -p` with `(deny file-write*)` plus a short allow-list for its state folders made
 the write fail with "operation not permitted" while the run still completed (deny the workspace last: it may sit under /tmp).
 Tests that run the fake under the sandbox must not write into the workspace (the fake tolerates it).
+
+## A task kept its old folder after the owner chose a new one (2026-11-10)
+Owner: after selecting a folder, a file was written outside it. Cause (observed in code): tools run in `session.workspace`,
+fixed when the task was created, while the header shows the daemon's current folder; all tasks from every folder share one
+list, so a message to an older task wrote into its old folder. Second path: `memory_write` daily with scope "user" wrote
+to ~/.workmate/memory with no approval. Fix: a person's message rebinds the task to the chosen folder (visible notice, engine
+conversation reset, logged `session_rebound`); user-scope memory writes always need approval. Automations keep their own folder.
+Lesson: state shown in the header and state used by the tools must come from one place.

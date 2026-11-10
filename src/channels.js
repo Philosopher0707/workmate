@@ -7,7 +7,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { userDir, readJsonFile, writeJsonFile } from "./config.js";
-import { createSession, getSession } from "./sessions.js";
+import { createSession, getSession, saveSession, rebindWorkspace } from "./sessions.js";
 import { MODES } from "./agent.js";
 
 const configFile = () => path.join(userDir(), "channels.json");
@@ -59,6 +59,7 @@ class Conversations {
     const map = readJsonFile(mapFile(), {});
     const k = `${this.channel}:${key}`;
     let s = !fresh && map[k]?.sessionId ? getSession(map[k].sessionId) : null;
+    if (s && s.workspace !== this.app.workspace) { Object.assign(s, rebindWorkspace(s, this.app.workspace)); saveSession(s); } // follow the chosen folder
     if (!s) {
       s = createSession(this.app.workspace, `💬 ${this.channel}`);
       map[k] = { sessionId: s.id, mode: map[k]?.mode || "agent" };

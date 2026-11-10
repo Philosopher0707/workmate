@@ -10,7 +10,7 @@ import { ensurePrivateHome } from "./config.js";
 import { MODES } from "./agent.js";
 import { createApp } from "./app.js";
 import { listChanges, fileDiff, undoChanges, pruneCheckpoints } from "./checkpoints.js";
-import { createSession, getSession, listSessions, updateSessionMeta, applyMeta, deleteSession, restoreSession, pruneTrash, sessionMarkdown } from "./sessions.js";
+import { saveSession, rebindWorkspace, createSession, getSession, listSessions, updateSessionMeta, applyMeta, deleteSession, restoreSession, pruneTrash, sessionMarkdown } from "./sessions.js";
 import { automationUpdate, dueAutomations, loadAutomations, recordRun } from "./automations.js";
 import { listAllSkills, setSkillEnabled } from "./skills.js";
 import { loadMemory, memoryDir } from "./memory.js";
@@ -112,6 +112,15 @@ export async function startServer({ workspace, config, port = 4317, host = "127.
       return v === "always" ? "always" : v === true;
     };
     const ask = async ({ question, options }) => (await wait(crypto.randomBytes(4).toString("hex"), { type: "question", question, options })) || "";
+    // A task keeps the folder it was made in, but the header shows the folder chosen now. A person's message
+    // works in the chosen folder (never silently in the old one); unattended runs keep their own folder.
+    if (attended && session.workspace !== app.workspace) {
+      const from = session.workspace;
+      Object.assign(session, rebindWorkspace(session, app.workspace));
+      saveSession(session);
+      logEvent("info", "session_rebound", { session: session.id, from, to: app.workspace });
+      push({ type: "notice", message: `This task was started in ${from}. It now works in the folder you chose, ${app.workspace}.` });
+    }
     push({ type: "user", text, mode, messageIndex: session.messages.length });
     runs.set(session.id, run);
     // Unattended runs (automations) get no approver and nobody to ask, so anything that changes things is refused.

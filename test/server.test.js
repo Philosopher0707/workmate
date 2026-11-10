@@ -263,3 +263,28 @@ test("hardening: the data folder is private, the page and API carry security hea
     }
   });
 });
+
+test("a task from another folder works in the folder chosen now, never silently in the old one", async () => {
+  const oldDir = fs.mkdtempSync(path.join(dirs.root, "old-"));
+  const { createSession } = await import("../src/sessions.js");
+  const task = createSession(oldDir, "from the old folder");
+  await withServer([
+    { toolCalls: [{ name: "write_file", args: { path: "made.txt", content: "x" } }] },
+    { content: "done" },
+  ], async ({ call }) => {
+    const res = await call(`/api/sessions/${task.id}/messages`, { method: "POST", body: JSON.stringify({ text: "make a file" }) });
+    const events = await readEvents(res, call);
+    assert.match(events.find((e) => e.type === "notice").message, /started in .*old-.*now works in the folder you chose/);
+    assert.equal(fs.existsSync(path.join(dirs.workspace, "made.txt")), true, "written in the chosen folder");
+    assert.equal(fs.existsSync(path.join(oldDir, "made.txt")), false, "nothing written in the old folder");
+    assert.equal(getSession(task.id).workspace, dirs.workspace);
+  });
+});
+
+test("memory_write to user scope (outside the chosen folder) is always shown for approval, project daily is not", async () => {
+  const { BUILTIN_TOOLS } = await import("../src/tools.js");
+  const mw = BUILTIN_TOOLS.find((t) => t.name === "memory_write");
+  assert.equal(mw.readOnly({ kind: "daily", scope: "user" }), false);
+  assert.equal(mw.readOnly({ kind: "daily" }), true);
+  assert.equal(mw.readOnly({ kind: "long_term", scope: "project" }), false);
+});

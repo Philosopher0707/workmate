@@ -339,8 +339,9 @@ export const BUILTIN_TOOLS = [
       mode: { type: "string", enum: ["append", "replace"], description: "replace rewrites MEMORY.md entirely; long_term only" },
     }, ["content"]),
     // Long-term memory goes into every future prompt, so a change there is shown for approval (and an
-    // unattended run cannot make one). The daily log only reaches the next two days' prompts: no gate.
-    readOnly: (args) => (args.kind ?? "daily") === "daily",
+    // unattended run cannot make one). The daily log only reaches the next two days' prompts: no gate, except in
+    // user scope, which writes outside the chosen folder (~/.workmate) and so is always shown for approval.
+    readOnly: (args) => (args.kind ?? "daily") === "daily" && (args.scope ?? "project") !== "user",
     run: (args, ctx) => `saved to ${writeMemory(ctx.workspace, args)}`,
   },
   {
