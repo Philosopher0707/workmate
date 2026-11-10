@@ -194,3 +194,13 @@ It could not be run: exit 137, kernel log "ASP: Security policy would not allow 
 ID signed and `codesign --verify` passes; `spctl -a` failed with "Too many open files". With the fresh bundles and
 renamed scripts killed the same way, uptime 15 days, a restart is the likely fix. The adapter reads fields tolerantly
 and is marked experimental until a live run confirms them; detection reports the refusal in plain words.
+
+## Accounts: what the live checks and UI checks showed (2026-11-10)
+
+- Live, through the running app: Settings key `$1.70 of $5.00 used` (OpenRouter /key), Claude Code signed in
+  (email, "Claude subscription · pro" from `claude auth status --json`), Codex "Logged in using ChatGPT", CodeBuddy
+  signed out (its one-line probe answers "Authentication required"), Antigravity blocked by macOS.
+- The real-click UI check caught engine cards shrinking inside the scrolling sheet (flex column with max-height:
+  children shrink and clip their rows). `flex-shrink: 0` on the cards. A script-click check would have passed.
+- Editing an executable script in place (python open "w") got it killed at exec on this Mac, like the renamed
+  fixtures before; copying it to a new file and moving that over it fixed it. Recreate, do not rewrite, executables.
