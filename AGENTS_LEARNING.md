@@ -270,3 +270,4 @@ and emit one at the end. (4) Deleting user data in a UI = move to a trash folder
 strip backticked and path-like tokens before testing prose. (2) Verify what the answer says against the disk, but correct once, not in a
 loop. (3) BM25 over history is enough here (659 passages, 34 ms): no embeddings; cache per file by mtime+size so a changed task is never
 served stale; one hit per task so one long task cannot fill the list.
+A live run found a recall flaw the tests did not: the best-scoring chunk of an earlier task was the user's short question, so the model read "no decision recorded". Fix: a matching question carries the start of its reply, and up to two passages per task are shown. Lesson: run every new retrieval tool once on the real model; the failure was in what the model could read, not in the ranking.

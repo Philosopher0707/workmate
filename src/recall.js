@@ -39,7 +39,8 @@ function sessionDocs(file) {
       (s.messages || []).forEach((m, i) => {
         if ((m.role !== "user" && m.role !== "assistant") || typeof m.content !== "string" || m.compacted) { if (m.compacted && typeof m.content === "string") for (const c of chunks(m.content)) docs.push({ ...base, role: "summary", index: i, text: c }); return; }
         if (/^\[(Observation|Automatic check)/.test(m.content)) return;
-        for (const c of chunks(m.content)) docs.push({ ...base, role: m.role, index: i, text: c });
+        const next = (s.messages[i + 1]?.role === "assistant" && typeof s.messages[i + 1].content === "string") ? s.messages[i + 1].content : "";
+        for (const c of chunks(m.content)) docs.push({ ...base, role: m.role, index: i, text: c, ...(m.role === "user" && next ? { after: next.slice(0, 320) } : {}) });
       });
     } catch { docs = []; }
   }
@@ -105,12 +106,15 @@ export function recall(workspace, query, { scope = "workspace", limit = 5, exclu
     try { for (const d of sessionDocs(path.join(dir, f))) if (d.id !== excludeId && (scope === "all" || d.workspace === workspace)) docs.push(d); } catch { /* unreadable */ }
   }
   const hits = rank(docs, query);
-  // one best chunk per task or note file, so a long task cannot fill every slot
-  const seen = new Set(), out = [];
+  // up to two best passages per task or note file (a question and its answer can both matter), so one long task
+  // cannot fill every slot; a matching user question carries the start of the reply that followed it
+  const groups = new Map(), order = [];
   for (const h of hits) {
     const key = h.kind === "task" ? `t:${h.id}` : `m:${h.scope}:${h.name}`;
-    if (seen.has(key)) continue; seen.add(key); out.push(h);
-    if (out.length >= Math.min(Math.max(limit, 1), 10)) break;
+    if (!groups.has(key)) { groups.set(key, []); order.push(key); }
+    if (groups.get(key).length < 2) groups.get(key).push(h);
   }
-  return { hits: out.map((h) => ({ kind: h.kind, where: h.kind === "task" ? `task "${h.title}" (${String(h.at || "").slice(0, 10)}, ${h.role}, id ${String(h.id).slice(0, 8)}, folder ${h.workspace})` : `${h.scope} memory ${h.name}`, score: Number(h.score.toFixed(2)), snippet: snippet(h.text, query) })), searched: docs.length };
+  const out = order.slice(0, Math.min(Math.max(limit, 1), 10)).map((k) => groups.get(k));
+  const show = (h) => `${snippet(h.text, query)}${h.after ? ` → reply: ${snippet(h.after, query, 240)}` : ""}`;
+  return { hits: out.map((g) => { const h = g[0]; return { kind: h.kind, where: h.kind === "task" ? `task "${h.title}" (${String(h.at || "").slice(0, 10)}, id ${String(h.id).slice(0, 8)}, folder ${h.workspace})` : `${h.scope} memory ${h.name}`, score: Number(h.score.toFixed(2)), snippet: g.map(show).join("  |  ") }; }), searched: docs.length };
 }

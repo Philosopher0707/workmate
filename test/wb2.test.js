@@ -295,3 +295,9 @@ test("/recall searches without calling the model", async () => {
   assert.match(said((await go([], { text: "/recall" })).events), /^Usage: \/recall/);
   assert.match(said((await go([], { text: "/recall zebraquasar" })).events), /Nothing found for "zebraquasar".*Add --all/);
 });
+
+test("recall: a matching question carries the reply that followed it (live run: the question alone made the model say nothing was decided)", () => {
+  oldTask("Fence", dirs.workspace, [["user", "How tall should the cedar fence be?"], ["assistant", "Build the cedar fence 1.8 metres tall with posts every 2 metres."]]);
+  const h = recall(dirs.workspace, "cedar fence tall", {}).hits.find((x) => x.where.includes("Fence"));
+  assert.match(h.snippet, /How tall should the cedar fence be\?.*→ reply: Build the cedar fence 1\.8 metres tall/);
+});
