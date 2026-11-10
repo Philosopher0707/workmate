@@ -3,7 +3,7 @@
 // model is rested for a while so later turns do not hit it again at once. Nothing is switched for problems a
 // different model cannot fix (a bad key, no credit) or once any text has been shown (no duplicated output).
 
-export const REST_MS = { retired: 24 * 3600000, restricted: 24 * 3600000, rate_limited: 15 * 60000, failing: 5 * 60000, refused: 5 * 60000 };
+export const REST_MS = { retired: 24 * 3600000, restricted: 24 * 3600000, credit: 15 * 60000, rate_limited: 15 * 60000, failing: 5 * 60000, refused: 5 * 60000 };
 const resting = new Map(); // model -> { until, kind, message }
 
 /** Why switching to another model may help with this error, or null when it would not. */
@@ -15,12 +15,14 @@ export function switchReason(err) {
   if ((status === 403 || status === 400) && /only available (on|to|for)|not available (on|to|for) (this|your)|restricted to|requires .{0,40}(plan|tier|approval)/i.test(msg)) return "restricted";
   if (status === 429) return "rate_limited";
   if (status === 400 && /Provider returned error/i.test(msg)) return "refused"; // opaque: often model-specific
-  if (status === 401 || status === 402 || status === 403) return null; // the account, not the model
+  // No credit: a free backup model needs none, so moving on can help (it is not an account error for free models).
+  if (status === 402) return "credit";
+  if (status === 401 || status === 403) return null; // the account, not the model
   if ((typeof status === "number" && status >= 500) || err?.retryable) return "failing";
   return null;
 }
 
-const LABEL = { restricted: "is limited by the provider to other apps", retired: "is no longer available", rate_limited: "is rate-limited", failing: "is failing", refused: "refused the request" };
+const LABEL = { credit: "needs credit the account does not have", restricted: "is limited by the provider to other apps", retired: "is no longer available", rate_limited: "is rate-limited", failing: "is failing", refused: "refused the request" };
 
 /** Models to try, in order: configured first, then backups; resting ones last (still tried if all rest). */
 export function modelChain(config, now = Date.now()) {

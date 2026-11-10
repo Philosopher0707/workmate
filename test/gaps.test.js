@@ -523,7 +523,7 @@ test("backup models: a retired or rate-limited model hands the turn to the next 
   } finally { await stub.close(); resetModelHealth(); }
   // Account problems are not the model's fault: no switch.
   assert.equal(switchReason({ status: 401, message: "bad key" }), null);
-  assert.equal(switchReason({ status: 402, message: "no credit" }), null);
+  assert.equal(switchReason({ status: 402, message: "no credit" }), "credit", "a free backup needs no credit");
   assert.equal(switchReason({ status: 400, message: "Provider returned error" }), "refused");
 });
 
@@ -558,4 +558,11 @@ test("a model the provider limits to other apps falls back to the backups, with 
     await runTurn({ session: createSession(dirs.workspace), text: "hi", mode: "ask", config: { ...testConfig(stub.apiBase), model: "lim/model" }, emit: (e) => ev2.push(e) });
     assert.match(ev2.find((e) => e.type === "error").message, /limits this model to certain apps or plans \(HTTP 403\)[\s\S]*Pick another model/);
   } finally { await stub.close(); resetModelHealth(); }
+});
+
+test("model ids with stray punctuation are refused in Settings", async () => {
+  const { saveSettings } = await import("../src/config.js");
+  assert.throws(() => saveSettings({ model: "nvidia/nemotron-3.5-super-vl:free." }), /model id/);
+  assert.throws(() => saveSettings({ fallbackModels: "a/b:free., c/d" }), /fallbackModels/);
+  assert.doesNotThrow(() => saveSettings({ model: "nvidia/nemotron-3.5-super-vl:free" }));
 });
