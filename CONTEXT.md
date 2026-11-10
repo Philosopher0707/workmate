@@ -51,6 +51,20 @@ Study (REA + shipped files): `knowledge/workbuddy-5.9.4-gap.md`. Built and live-
 - Deferred (nodes in the graph with reasons): worktrees, structured forms, workflow engine, LSP, media tools, teams/A2A, more IM channels, bash OS sandbox.
 - Checks: `npm test` 152/152; `scripts/ui-check-commands.mjs`.
 
+## Round 4 (2026-11-10): our own designs (graph nodes `wb3-*`)
+
+- **Playbooks with receipts (`src/playbooks.js`, `src/receipts.js`):** `/playbook <name>` runs a JSON playbook (`.workmate/playbooks/` or
+  `~/.workmate/playbooks`; `/playbook example` prints one). A step has `do` (a prompt for the agent) and/or `expect` (a receipt WorkMate
+  checks itself: `file` exists/fresh/contains/json, `http` to an allowed local URL, `command` through bash approval). Done only when the
+  receipt verifies; a failed receipt retries with the reason (bounded, default 2, max 5) then stops and skips the rest; no receipt =
+  reported UNVERIFIED, never done. Report lines `PASS/FAIL/UNVERIFIED/SKIPPED id — evidence`: `FAIL` lines trigger automation alerts, so an
+  automation whose prompt is `/playbook name` gets real verdicts. Live: it caught a model claim that a file had 5 lines (it had 4 newlines).
+- **`ask_form`:** several typed answers in one step (text, number, yes_no, choice, multi); form card in the page, `name: value` lines in chats;
+  answers validated and typed. The real-browser check found a bug no unit test could (a `:` in a pending id broke a `#id` selector).
+- **Memory review:** every note file listed (older ones marked), editable in the page (secrets masked), Delete moves to `memory/.trash`;
+  a MEMORY.md over 8000 characters is flagged (its end never reaches a prompt).
+- Checks: `npm test` 164 tests; real-browser `scripts/ui-check-{forms,memory,commands,folder-tag,task-menu,accounts}.mjs`.
+
 ## What is running for the owner
 
 - **App:** `desktop/dist/WorkMate.app`, updated in place by `scripts/deploy-local.sh` (backup in

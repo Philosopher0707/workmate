@@ -14,7 +14,7 @@ import { listChanges, fileDiff, undoChanges, pruneCheckpoints } from "./checkpoi
 import { scrubStoredSessions, saveSession, rebindWorkspace, createSession, getSession, listSessions, updateSessionMeta, applyMeta, deleteSession, restoreSession, pruneTrash, sessionMarkdown } from "./sessions.js";
 import { automationUpdate, dueAutomations, loadAutomations, recordRun } from "./automations.js";
 import { listAllSkills, setSkillEnabled } from "./skills.js";
-import { loadMemory, memoryDir } from "./memory.js";
+import { loadMemory, memoryDir, listMemoryFiles, saveMemoryFile, trashMemoryFile } from "./memory.js";
 import { resolveInWorkspace } from "./tools.js";
 import { logEvent, pruneLogs, readProblems, logDir } from "./log.js";
 import { writeAudit, auditFile } from "./audit.js";
@@ -113,7 +113,7 @@ export async function startServer({ workspace, config, port = 4317, host = "127.
       const v = await wait(callId, { type: "approval", name, args });
       return v === "always" ? "always" : v === true;
     };
-    const ask = async ({ question, options }) => (await wait(crypto.randomBytes(4).toString("hex"), { type: "question", question, options })) || "";
+    const ask = async ({ question, options, form }) => (await wait(crypto.randomBytes(4).toString("hex"), { type: "question", question, options, ...(form ? { form } : {}) })) || "";
     // A task keeps the folder it was made in, but the header shows the folder chosen now. A person's message
     // works in the chosen folder (never silently in the old one); unattended runs keep their own folder.
     if (attended && session.workspace !== app.workspace) {
@@ -426,6 +426,18 @@ export async function startServer({ workspace, config, port = 4317, host = "127.
 
       if (area === "problems" && req.method === "GET") return json(res, 200, { problems: readProblems({ limit: Math.min(200, Number(url.searchParams.get("limit")) || 50) }) });
 
+      if (area === "memory" && id === "files" && req.method === "GET") return json(res, 200, { files: listMemoryFiles(app.workspace) });
+      if (area === "memory" && req.method === "PUT") {
+        const b = await readBody(req);
+        saveMemoryFile(app.workspace, b.scope, b.name, b.text);
+        logEvent("info", "memory_edited", { scope: b.scope, name: b.name });
+        return json(res, 200, { ok: true });
+      }
+      if (area === "memory" && req.method === "DELETE") {
+        const dest = trashMemoryFile(app.workspace, url.searchParams.get("scope"), url.searchParams.get("name"));
+        logEvent("info", "memory_trashed", { scope: url.searchParams.get("scope"), name: url.searchParams.get("name") });
+        return json(res, 200, { ok: true, movedTo: dest });
+      }
       if (area === "memory" && req.method === "GET") {
         const scope = url.searchParams.get("scope") === "user" ? "user" : "project";
         const name = url.searchParams.get("name") || "MEMORY.md";

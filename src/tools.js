@@ -96,7 +96,7 @@ export async function killShellGroups(graceMs = KILL_GRACE_MS) {
   return live.length;
 }
 
-function runShell(command, cwd, signal) {
+export function runShell(command, cwd, signal) {
   return new Promise((resolve) => {
     // Non-login shell: a login profile prints into every command's output (nvm warnings seen under npm)
     // and costs time; PATH is inherited from the process that started WorkMate.
@@ -389,6 +389,28 @@ export const BUILTIN_TOOLS = [
     },
   },
   {
+    name: "ask_form", access: "state",
+    description: "Collect several typed answers from the user in one step (a form), instead of asking one question at a time. Field types: text, number, yes_no, choice (one of options), multi (several of options). Use when you need 2-8 related details; use ask_user for a single decision. Returns the answers as JSON.",
+    parameters: obj({
+      title: str("What the form is for, in one line"),
+      fields: { type: "array", minItems: 1, maxItems: 8, description: "The fields, in order", items: { type: "object", properties: {
+        name: str("Short id for the answer, letters/digits/underscore"), label: str("What to ask the user"),
+        type: { type: "string", enum: ["text", "number", "yes_no", "choice", "multi"] },
+        options: { type: "array", items: { type: "string" }, description: "For choice and multi" },
+        required: { type: "boolean" }, default: { type: "string", description: "Prefilled value (text), for yes_no use yes or no" },
+      }, required: ["name", "label", "type"], additionalProperties: false } },
+    }, ["title", "fields"]),
+    run: async ({ title, fields }, ctx) => {
+      const bad = checkFormFields(fields);
+      if (bad) return `Not asked: ${bad}`;
+      if (!ctx.ask) return "No user is available to answer. Proceed with the most reasonable assumptions and state them in your answer.";
+      const raw = await ctx.ask({ question: formAsText(title, fields), options: [], form: { title, fields } });
+      if (!raw) return "The user did not answer. Proceed with the most reasonable assumptions and state them.";
+      const { answers, problems } = parseFormAnswer(raw, fields);
+      return problems.length ? `The answers had problems: ${problems.join("; ")}. Ask again with ask_form, or proceed with stated assumptions.` : `The user answered the form "${title}":\n${JSON.stringify(answers, null, 1)}`;
+    },
+  },
+  {
     name: "web_search", access: "read",
     needsApproval: (args) => Boolean(queryConcern(args.query)),
     refusedText: (args) => `Refused: this search query was held because ${queryConcern(args.query)}, and nobody is here to approve sending it to the search provider. Search with plain words.`,
@@ -587,4 +609,42 @@ export async function generateImage(config, prompt, signal) {
 }
 
 /** OpenAI tool schema for a tool. */
+
+// ---- forms (ask_form): definition check, plain-text rendering for chats, and answer validation ----
+export function checkFormFields(fields) {
+  if (!Array.isArray(fields) || !fields.length || fields.length > 8) return "a form has 1 to 8 fields";
+  const seen = new Set();
+  for (const f of fields) {
+    if (!f || !/^[A-Za-z][A-Za-z0-9_]{0,29}$/.test(f.name || "")) return `field name "${f?.name}" must be letters, digits or underscore`;
+    if (seen.has(f.name)) return `field "${f.name}" is listed twice`; seen.add(f.name);
+    if (!String(f.label || "").trim()) return `field "${f.name}" needs a label`;
+    if (!["text", "number", "yes_no", "choice", "multi"].includes(f.type)) return `field "${f.name}" has an unknown type`;
+    if ((f.type === "choice" || f.type === "multi") && !(Array.isArray(f.options) && f.options.length >= 2 && f.options.length <= 12)) return `field "${f.name}" needs 2-12 options`;
+  }
+  return null;
+}
+export function formAsText(title, fields) {
+  const kind = (f) => ({ text: "text", number: "number", yes_no: "yes or no", choice: `one of: ${(f.options || []).join(" / ")}`, multi: `any of: ${(f.options || []).join(" / ")} (comma separated)` }[f.type]);
+  return `${title}\n${fields.map((f) => `- ${f.name}: ${f.label} (${kind(f)}${f.required ? ", required" : ""})`).join("\n")}\nReply with one line per field: name: value`;
+}
+/** Turn what came back (an object or JSON from the page, or "name: value" lines from a chat) into validated answers. */
+export function parseFormAnswer(raw, fields) {
+  let given = null;
+  if (raw && typeof raw === "object") given = raw;
+  else { try { const j = JSON.parse(String(raw)); if (j && typeof j === "object" && !Array.isArray(j)) given = j; } catch { /* lines below */ } }
+  if (!given) { given = {}; for (const line of String(raw).split(/\r?\n/)) { const m = /^\s*([A-Za-z][A-Za-z0-9_]*)\s*[:=]\s*(.*)$/.exec(line); if (m) given[m[1]] = m[2].trim(); } }
+  const answers = {}, problems = [];
+  for (const f of fields) {
+    let v = given[f.name];
+    if (v === undefined || v === null || v === "") v = f.default ?? undefined;
+    if (v === undefined || v === "" || (Array.isArray(v) && !v.length)) { if (f.required) problems.push(`${f.name} is required`); continue; }
+    if (f.type === "number") { const n = Number(v); if (!Number.isFinite(n)) { problems.push(`${f.name} must be a number`); continue; } answers[f.name] = n; }
+    else if (f.type === "yes_no") { const t = String(v).trim().toLowerCase(); if (["yes", "y", "true", "1"].includes(t)) answers[f.name] = true; else if (["no", "n", "false", "0"].includes(t)) answers[f.name] = false; else problems.push(`${f.name} must be yes or no`); }
+    else if (f.type === "choice") { if (!f.options.includes(String(v))) problems.push(`${f.name} must be one of ${f.options.join(", ")}`); else answers[f.name] = String(v); }
+    else if (f.type === "multi") { const list = (Array.isArray(v) ? v : String(v).split(",")).map((x) => String(x).trim()).filter(Boolean); const off = list.filter((x) => !f.options.includes(x)); if (off.length) problems.push(`${f.name}: ${off.join(", ")} not among the options`); else answers[f.name] = list; }
+    else answers[f.name] = String(v);
+  }
+  return { answers, problems };
+}
+
 export const toSchema = (t) => ({ type: "function", function: { name: t.name, description: t.description, parameters: t.parameters } });

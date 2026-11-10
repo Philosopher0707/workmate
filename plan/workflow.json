@@ -766,9 +766,10 @@
         "deferred: needs a UI card and answer schema; ask_user covers choices today"
       ],
       "done_when": "design accepted by the owner or the blocker removed",
-      "status": "todo",
+      "status": "done",
       "log": [
-        "2026-11-10 deferred: needs a UI card and answer schema; ask_user covers choices today"
+        "2026-11-10 deferred: needs a UI card and answer schema; ask_user covers choices today",
+        "2026-11-10 superseded by wb3-forms"
       ]
     },
     {
@@ -782,9 +783,10 @@
         "deferred: design first: step types, parallel fan-out, bounds; the deep-research skill covers the main case"
       ],
       "done_when": "design accepted by the owner or the blocker removed",
-      "status": "todo",
+      "status": "done",
       "log": [
-        "2026-11-10 deferred: design first: step types, parallel fan-out, bounds; the deep-research skill covers the main case"
+        "2026-11-10 deferred: design first: step types, parallel fan-out, bounds; the deep-research skill covers the main case",
+        "2026-11-10 superseded by wb3-playbooks (own design: receipts, not a copy of a workflow runner)"
       ]
     },
     {
@@ -865,6 +867,80 @@
       "status": "todo",
       "log": [
         "2026-11-10 deferred: ai-digest runs write nvm/pnpm caches; needs a profile proven against the real automation first"
+      ]
+    },
+    {
+      "id": "wb3-playbooks",
+      "title": "Playbooks with receipts: deterministic multi-step runs that only count a step as done when its receipt verifies",
+      "deps": [
+        "wb2-ship"
+      ],
+      "gate": "commit",
+      "steps": [
+        "src/receipts.js (file/http/command checks)",
+        "src/playbooks.js (load, validate, run with bounded retries)",
+        "/playbook command, FAIL/PASS lines so automations alert",
+        "tests incl. a failing receipt and a retry that fixes it"
+      ],
+      "done_when": "a playbook run reports verified/failed/unverified per step from checks the engine ran itself",
+      "status": "done",
+      "log": [
+        "2026-11-10 start",
+        "2026-11-10 done"
+      ]
+    },
+    {
+      "id": "wb3-forms",
+      "title": "Structured input: ask_form tool and a form card",
+      "deps": [
+        "wb3-playbooks"
+      ],
+      "gate": "commit",
+      "steps": [
+        "ask_form tool: typed fields, validated answer JSON",
+        "UI card + channel fallback text",
+        "tests"
+      ],
+      "done_when": "the agent can collect several typed answers in one step",
+      "status": "done",
+      "log": [
+        "2026-11-10 done"
+      ]
+    },
+    {
+      "id": "wb3-memory-review",
+      "title": "Memory review: list, search, delete notes in the UI",
+      "deps": [
+        "wb3-forms"
+      ],
+      "gate": "commit",
+      "steps": [
+        "API: list/delete memory notes",
+        "UI list in the memory sheet"
+      ],
+      "done_when": "a note can be deleted from the UI; test",
+      "status": "done",
+      "log": [
+        "2026-11-10 done"
+      ]
+    },
+    {
+      "id": "wb3-ship",
+      "title": "Docs, deploy, live check",
+      "deps": [
+        "wb3-playbooks",
+        "wb3-forms",
+        "wb3-memory-review"
+      ],
+      "gate": "commit",
+      "steps": [
+        "CONTEXT, AGENTS_LEARNING, graph",
+        "deploy, live run of a playbook on the real model"
+      ],
+      "done_when": "deployed and verified",
+      "status": "in_progress",
+      "log": [
+        "2026-11-10 start"
       ]
     }
   ]

@@ -257,3 +257,10 @@ blanking tool output is not compaction: a text-heavy history had no way to shrin
 stay together. (2) A command that rewrites history must not count itself as a kept turn (order matters). (3) A `const` destructured name reused
 for a `let` later in the same function hit the temporal dead zone only on the engine path: run the whole suite after touching a shared entry point.
 (4) Tool schemas were small here (20 built-ins = 11k chars), so defer only the connector tools, by measured size, not by count.
+
+## Playbooks, forms, memory review (2026-11-10)
+(1) A receipt is a check the engine runs, not the model's report: in the live run the model said "5 lines" and the independent `wc -l`
+receipt failed (file had no trailing newline): exactly the claim-vs-evidence gap receipts exist for. (2) Unit tests passed while the form card
+was broken: an element id built from a pending id containing ":" is an invalid `#id` selector; use data attributes and run the real browser
+check for every new UI card. (3) Nested agent turns inside a command must not emit their own `done` (the stream would end early): hold it back
+and emit one at the end. (4) Deleting user data in a UI = move to a trash folder, not unlink.

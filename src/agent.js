@@ -204,10 +204,10 @@ export async function runTurn(o) {
   const persist = () => { if (!session.ephemeral) saveSession(session); };
   // Slash commands (top level only): action commands are finished here, prompt commands become the user's prompt.
   let text = rawText;
-  if (depth === 0) {
+  if (depth === 0 && !o.playbookStep) {
     const cmd = parseCommand(rawText);
     if (cmd) {
-      const r = await runCommand(cmd, { session, config, emit, chat, signal, persist });
+      const r = await runCommand(cmd, { session, config, emit, chat, signal, persist, approve, ask, runTurn });
       if (r.done) return r.outcome;
       text = r.prompt;
     }

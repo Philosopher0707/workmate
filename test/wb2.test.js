@@ -155,3 +155,47 @@ test("tool search stays out of the way for a small connector and finds nothing q
   const none = await goWith([{ toolCalls: [{ name: "tool_search", args: { query: "zebra" } }] }, { content: "ok" }], connectorTools(40));
   assert.match(none.requests[1].body.messages.at(-1).content, /No connector tool matches "zebra"/);
 });
+
+// ---- ask_form ----
+import { checkFormFields, parseFormAnswer, formAsText } from "../src/tools.js";
+const FIELDS = [
+  { name: "city", label: "City", type: "text", required: true },
+  { name: "guests", label: "Guests", type: "number" },
+  { name: "veg", label: "Vegetarian?", type: "yes_no" },
+  { name: "slot", label: "Time", type: "choice", options: ["noon", "evening"], required: true },
+  { name: "extras", label: "Extras", type: "multi", options: ["wine", "cake", "music"] },
+];
+
+test("ask_form: the page's answers are validated and typed; chat 'name: value' lines work too", () => {
+  assert.equal(checkFormFields(FIELDS), null);
+  assert.match(checkFormFields([{ name: "a b", label: "x", type: "text" }]), /letters, digits or underscore/);
+  assert.match(checkFormFields([{ name: "c", label: "x", type: "choice", options: ["only"] }]), /2-12 options/);
+  assert.match(checkFormFields([]), /1 to 8 fields/);
+  const ok = parseFormAnswer(JSON.stringify({ city: "Lyon", guests: "12", veg: "Yes", slot: "evening", extras: ["wine", "cake"] }), FIELDS);
+  assert.deepEqual(ok, { answers: { city: "Lyon", guests: 12, veg: true, slot: "evening", extras: ["wine", "cake"] }, problems: [] });
+  const chat = parseFormAnswer("city: Oslo\nguests = 4\nveg: no\nslot: noon\nextras: music, wine", FIELDS);
+  assert.deepEqual(chat.answers, { city: "Oslo", guests: 4, veg: false, slot: "noon", extras: ["music", "wine"] });
+  const bad = parseFormAnswer({ guests: "many", veg: "maybe", slot: "midnight", extras: ["pool"] }, FIELDS);
+  assert.deepEqual(bad.problems, ["city is required", "guests must be a number", "veg must be yes or no", "slot must be one of noon, evening", "extras: pool not among the options"]);
+  assert.match(formAsText("Party", FIELDS), /- slot: Time \(one of: noon \/ evening, required\)[\s\S]*name: value/);
+});
+
+test("ask_form through the agent: the form reaches the asker, the model sees typed answers; bad answers are explained", async () => {
+  const stub = await stubModel([
+    { toolCalls: [{ name: "ask_form", args: { title: "Party", fields: FIELDS } }] }, { content: "booked" },
+  ]);
+  const s = createSession(dirs.workspace);
+  const asked = [];
+  try {
+    await runTurn({ session: s, text: "plan the party", mode: "agent", config: testConfig(stub.apiBase), emit: () => {}, approve: async () => true, ask: async (q) => { asked.push(q); return JSON.stringify({ city: "Lyon", guests: 12, slot: "noon" }); } });
+    assert.equal(asked[0].form.fields.length, 5);
+    assert.match(asked[0].question, /Reply with one line per field/);
+    const tool = stub.requests[1].body.messages.at(-1).content;
+    assert.match(tool, /The user answered the form "Party"[\s\S]*"guests": 12[\s\S]*"slot": "noon"/);
+  } finally { await stub.close(); }
+  const stub2 = await stubModel([{ toolCalls: [{ name: "ask_form", args: { title: "P", fields: FIELDS } }] }, { content: "ok" }]);
+  try {
+    await runTurn({ session: createSession(dirs.workspace), text: "x", mode: "agent", config: testConfig(stub2.apiBase), emit: () => {}, approve: async () => true, ask: async () => "slot: midnight" });
+    assert.match(stub2.requests[1].body.messages.at(-1).content, /The answers had problems: city is required; slot must be one of noon, evening/);
+  } finally { await stub2.close(); }
+});

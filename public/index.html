@@ -242,7 +242,7 @@ pre.mem { white-space: pre-wrap; background: var(--code); padding: 10px; border-
   <div class="sheet-body" id="accountsBody"></div>
   <div class="sheet-foot">WorkMate keeps only its own API keys (in <code>~/.workmate/accounts</code>, readable by you alone). Other tools keep their own sign-ins: a separate account is a separate folder the tool signs into, and removing it signs it out.</div>
 </dialog>
-<dialog id="memDialog"><h3 style="margin-top:0" id="memTitle">Memory</h3><pre class="mem" id="memText"></pre><div class="row"><span class="small" id="memFile"></span><button onclick="this.closest('dialog').close()">Close</button></div></dialog>
+<dialog id="memDialog"><h3 style="margin-top:0" id="memTitle">Memory</h3><div class="small" id="memNote"></div><pre class="mem" id="memText"></pre><textarea id="memEdit" style="display:none;width:100%;min-height:260px;box-sizing:border-box"></textarea><div class="row"><span class="small" id="memFile"></span><span><button id="memEditBtn">Edit</button> <button id="memSave" class="primary" style="display:none">Save</button> <button id="memTrash" title="Moves the file to memory/.trash; nothing is erased">Delete</button> <button onclick="this.closest('dialog').close()">Close</button></span></div></dialog>
 
 <script>
 const TOKEN = "__WORKMATE_TOKEN__";
@@ -345,7 +345,8 @@ async function refresh() {
     const kinds = { run_error: "error", automation_end: "automation", model_retry: "retry", scheduler_error: "scheduler", automation_retry_scheduled: "retry later", audit: "audit" };
     $("#problems").innerHTML = problems.map((p) => `<div class="item" title="${esc([p.title, p.message, p.error, p.sample, p.finding].filter(Boolean).join("\n"))}"><span class="${p.level === "error" ? "error" : ""}">${p.level === "error" ? "✗" : "⚠"}</span> ${new Date(p.at).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })} · ${esc(kinds[p.kind] || p.kind)}${p.title ? ` · ${esc(p.title.slice(0, 40))}` : ""}<div class="small">${esc(String(p.message || p.finding || p.sample || p.error || (p.outcome ? "outcome: " + p.outcome : "")).slice(0, 140))}</div></div>`).join("") || '<div style="padding:0 8px">none in the last 3 days</div>';
   }).catch(() => {});
-  $("#memory").innerHTML = st.memory.map((m) => `<div class="item small" data-mem-scope="${m.scope}" data-mem-name="${esc(m.file.split("/").pop())}">${m.scope} · ${m.kind === "long_term" ? "MEMORY.md" : esc(m.file.split("/").pop())}</div>`).join("") || '<div class="small" style="padding:0 8px">empty</div>';
+  const files = (await getJson("/api/memory/files").catch(() => ({ files: [] }))).files;
+  $("#memory").innerHTML = files.slice(0, 40).map((m) => `<div class="item small" data-mem-scope="${m.scope}" data-mem-name="${esc(m.name)}" title="${m.loaded ? "reaches the prompt now" : "not loaded into prompts"}${m.overLimit ? "; too long: the end is cut off" : ""}">${m.overLimit ? "⚠ " : ""}${m.scope} · ${esc(m.name)}${m.loaded ? "" : ' <span class="small">(older)</span>'}</div>`).join("") || '<div class="small" style="padding:0 8px">empty</div>';
 }
 
 // ---- Engines and accounts: Run on (composer) and the Accounts sheet ----
@@ -733,7 +734,34 @@ function showApproval(e) {
     await answer("approvals", e.pendingId, v);
   });
 }
+function showForm(e) {
+  const fields = e.form.fields;
+  const input = (f) => {
+    const id = `f_${f.name}`; // looked up by [data-field] inside this card (the pending id contains ":", which a #id selector cannot take)
+    const style = 'style="width:100%;padding:6px;border-radius:6px;border:1px solid var(--line);background:var(--bg);color:var(--ink)"';
+    if (f.type === "choice") return `<select data-field="${esc(f.name)}" ${style}>${f.required ? "" : "<option value=''>—</option>"}${f.options.map((o) => `<option ${o === f.default ? "selected" : ""}>${esc(o)}</option>`).join("")}</select>`;
+    if (f.type === "multi") return f.options.map((o, i) => `<label style="display:inline-block;margin-right:10px"><input type="checkbox" data-multi="${esc(f.name)}" value="${esc(o)}"> ${esc(o)}</label>`).join("");
+    if (f.type === "yes_no") return `<select data-field="${esc(f.name)}" ${style}><option value=''>—</option><option ${f.default === "yes" ? "selected" : ""}>yes</option><option ${f.default === "no" ? "selected" : ""}>no</option></select>`;
+    return `<input data-field="${esc(f.name)}" type="${f.type === "number" ? "number" : "text"}" value="${esc(f.default || "")}" ${style}>`;
+  };
+  const el = add(`<div><strong>📝 ${esc(e.form.title)}</strong></div>${fields.map((f) => `<div style="margin-top:6px"><label class="small">${esc(f.label)}${f.required ? " *" : ""}</label><div>${input(f)}</div></div>`).join("")}<div class="row" style="margin-top:8px"><span class="small err"></span><button class="primary" data-send>Send</button></div>`, "card question");
+  if (desktop && document.hidden) desktop.notify("WorkMate has a question", e.form.title);
+  el.querySelector("[data-send]").onclick = async () => {
+    const out = {};
+    for (const f of fields) {
+      if (f.type === "multi") out[f.name] = [...el.querySelectorAll(`[data-multi="${f.name}"]:checked`)].map((c) => c.value);
+      else out[f.name] = el.querySelector(`[data-field="${f.name}"]`).value;
+    }
+    const missing = fields.filter((f) => f.required && (Array.isArray(out[f.name]) ? !out[f.name].length : !String(out[f.name]).trim()));
+    if (missing.length) { el.querySelector(".err").textContent = `Needed: ${missing.map((f) => f.label).join(", ")}`; return; }
+    el.querySelectorAll("input,select,button").forEach((x) => (x.disabled = true));
+    el.querySelector(".err").textContent = "Sent.";
+    await answer("answers", e.pendingId, JSON.stringify(out));
+  };
+  el.querySelector("input,select")?.focus();
+}
 function showQuestion(e) {
+  if (e.form) return showForm(e);
   const el = add(`<div><strong>❓ ${esc(e.question)}</strong></div><div class="actions">${(e.options || []).map((o) => `<button data-o="${esc(o)}">${esc(o)}</button>`).join("")}</div><div class="row" style="margin-top:6px"><input style="flex:1;padding:6px;border-radius:6px;border:1px solid var(--line);background:var(--bg);color:var(--ink)" placeholder="Or type an answer…"><button class="primary">Answer</button></div>`, "card question");
   if (desktop && document.hidden) desktop.notify("WorkMate has a question", e.question);
   const done = async (v) => { el.querySelector(".actions").innerHTML = ""; el.querySelector(".row").innerHTML = `<span class="small">Answered: ${esc(v)}</span>`; await answer("answers", e.pendingId, v); };
@@ -840,11 +868,21 @@ $("#mcp").onclick = async (e) => {
   if (u) { await api(`/api/mcp/${encodeURIComponent(u)}/untrust`, { method: "POST" }); refresh(); }
 };
 $("#skills").onclick = async (e) => { const n = e.target.dataset.skill; if (!n) return; await api(`/api/skills/${encodeURIComponent(n)}/${e.target.dataset.on === "1" ? "enable" : "disable"}`, { method: "POST" }); refresh(); };
-$("#memory").onclick = async (e) => {
-  const it = e.target.closest("[data-mem-scope]"); if (!it) return;
-  const m = await getJson(`/api/memory?scope=${it.dataset.memScope}&name=${encodeURIComponent(it.dataset.memName)}`);
-  $("#memTitle").textContent = `${it.dataset.memScope} memory · ${it.dataset.memName}`; $("#memText").textContent = m.text; $("#memFile").textContent = m.file; $("#memDialog").showModal();
-};
+let memCur = null;
+async function openMemory(scope, name) {
+  const m = await getJson(`/api/memory?scope=${scope}&name=${encodeURIComponent(name)}`);
+  memCur = { scope, name };
+  $("#memTitle").textContent = `${scope} memory · ${name}`; $("#memText").textContent = m.text; $("#memEdit").value = m.text; $("#memFile").textContent = m.file;
+  const over = name === "MEMORY.md" && m.text.length > 8000;
+  $("#memNote").textContent = name === "MEMORY.md" ? `${m.text.length} characters. Only the first 8000 reach every prompt${over ? ": the rest is cut off. Shorten it (Edit) so what matters is at the top." : "."}` : "A daily log: today's and yesterday's reach the prompt.";
+  $("#memNote").className = over ? "small error" : "small";
+  $("#memText").style.display = ""; $("#memEdit").style.display = "none"; $("#memSave").style.display = "none"; $("#memEditBtn").style.display = "";
+  $("#memDialog").showModal();
+}
+$("#memory").onclick = (e) => { const it = e.target.closest("[data-mem-scope]"); if (it) openMemory(it.dataset.memScope, it.dataset.memName); };
+$("#memEditBtn").onclick = () => { $("#memText").style.display = "none"; $("#memEdit").style.display = ""; $("#memSave").style.display = ""; $("#memEditBtn").style.display = "none"; $("#memEdit").focus(); };
+$("#memSave").onclick = async () => { try { await api("/api/memory", { method: "PUT", body: JSON.stringify({ ...memCur, text: $("#memEdit").value }) }); await openMemory(memCur.scope, memCur.name); refresh(); } catch (err) { alert(err.message); } };
+$("#memTrash").onclick = async () => { if (!memCur || !confirm(`Move ${memCur.scope} memory ${memCur.name} to the trash folder? It stops reaching prompts; the file is kept in memory/.trash.`)) return; try { await api(`/api/memory?scope=${memCur.scope}&name=${encodeURIComponent(memCur.name)}`, { method: "DELETE" }); $("#memDialog").close(); refresh(); } catch (err) { alert(err.message); } };
 $("#addAuto").onclick = () => { $("#autoErr").textContent = ""; $("#autoDialog").showModal(); };
 $("#autoForm").addEventListener("submit", async (e) => {
   if (e.submitter?.value !== "ok") return;

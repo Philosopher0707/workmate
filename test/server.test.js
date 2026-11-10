@@ -288,3 +288,31 @@ test("memory_write to user scope (outside the chosen folder) is always shown for
   assert.equal(mw.readOnly({ kind: "daily" }), true);
   assert.equal(mw.readOnly({ kind: "long_term", scope: "project" }), false);
 });
+
+test("memory review: every note file is listed, an edit is saved (secrets masked), delete moves to the trash", async () => {
+  const { writeMemory } = await import("../src/memory.js");
+  writeMemory(dirs.workspace, { scope: "project", kind: "long_term", content: "x".repeat(9000) });
+  writeMemory(dirs.workspace, { scope: "user", kind: "daily", content: "user note" });
+  const old = path.join(dirs.workspace, ".workmate", "memory", "2020-01-01.md");
+  fs.writeFileSync(old, "# old\n");
+  await withServer([], async ({ call }) => {
+    const files = (await (await call("/api/memory/files")).json()).files;
+    const byName = Object.fromEntries(files.map((f) => [`${f.scope}:${f.name}`, f]));
+    assert.equal(byName["project:MEMORY.md"].overLimit, true, "long note flagged: its end never reaches a prompt");
+    assert.equal(byName["project:2020-01-01.md"].loaded, false, "older log is listed but not loaded");
+    assert.equal(byName["user:" + files.find((f) => f.scope === "user").name].loaded, true);
+    assert.equal(files[0].name, "MEMORY.md", "curated notes first");
+    const key = "sk-or-v1-" + "q1w2e3r4t5".repeat(5);
+    const put = await call("/api/memory", { method: "PUT", body: JSON.stringify({ scope: "project", name: "MEMORY.md", text: `Short note. key ${key}` }) });
+    assert.equal(put.status, 200);
+    const got = await (await call("/api/memory?scope=project&name=MEMORY.md")).json();
+    assert.match(got.text, /^Short note\. key \[redacted:openrouter-key\]\n$/);
+    assert.equal((await call("/api/memory", { method: "PUT", body: JSON.stringify({ scope: "project", name: "../../etc/passwd", text: "x" }) })).status, 400, "only note file names");
+    assert.equal((await call("/api/memory", { method: "PUT", body: JSON.stringify({ scope: "project", name: "MEMORY.md", text: "x".repeat(100001) }) })).status, 400);
+    const del = await call("/api/memory?scope=project&name=2020-01-01.md", { method: "DELETE" });
+    assert.equal(del.status, 200);
+    assert.equal(fs.existsSync(old), false);
+    assert.equal(fs.readdirSync(path.join(dirs.workspace, ".workmate", "memory", ".trash")).some((n) => n.startsWith("2020-01-01.md.")), true, "kept in .trash, not erased");
+    assert.equal((await call("/api/memory?scope=project&name=2020-01-01.md", { method: "DELETE" })).status, 400, "already gone");
+  });
+});
