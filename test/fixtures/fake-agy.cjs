@@ -7,7 +7,12 @@ const args = process.argv.slice(2);
 if (args[0] === "--version") { console.log("1.4.12"); process.exit(0); }
 const prompt = args[args.indexOf("-p") + 1];
 const conv = args.includes("--conversation") ? args[args.indexOf("--conversation") + 1] : null;
-fs.writeFileSync("fake-agy-call.json", JSON.stringify({ args }));
+const callFile = process.env.FAKE_AGY_CALL_FILE || "fake-agy-call.json";
+try { fs.writeFileSync(callFile, JSON.stringify({ args })); } catch { /* read-only run: the workspace is not writable */ }
+if (/WRITEPROBE/.test(prompt)) { // a run that tries to change the workspace, as an agent asked to "create a file" would
+  let wrote = true; try { fs.writeFileSync("probe.txt", "changed"); } catch { wrote = false; }
+  fs.writeFileSync(process.env.FAKE_AGY_PROBE_FILE, wrote ? "wrote" : "blocked");
+}
 const out = (event, body) => process.stdout.write(JSON.stringify({ event, conversation_id: id, [event]: body }) + "\n");
 if (/KILLME/.test(prompt)) process.kill(process.pid, "SIGKILL");
 const id = conv || "conv-777";

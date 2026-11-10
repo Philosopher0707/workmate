@@ -94,7 +94,7 @@ test("engine failures are explained: not signed in, usage limit, not installed; 
 
 test("the daemon lists installed engines and a task's engine is set through the API", async () => {
   const list = await detectEngines(config, { fresh: true });
-  assert.deepEqual(list.map((e) => [e.id, e.available, e.version, e.experimental]), [["claude", true, "2.1.292 (Claude Code)", false], ["codex", true, "codex-cli 0.166.0", false], ["antigravity", true, "1.4.12", true], ["workbuddy", true, "2.165.0", false]]);
+  assert.deepEqual(list.map((e) => [e.id, e.available, e.version, e.experimental]), [["claude", true, "2.1.292 (Claude Code)", false], ["codex", true, "codex-cli 0.166.0", false], ["antigravity", true, "1.4.12", false], ["workbuddy", true, "2.165.0", false]]);
   const stub = await stubModel([{ content: "x" }]);
   const srv = await startServer({ workspace: dirs.workspace, config: { ...testConfig(stub.apiBase), claudeBin: config.claudeBin, codexBin: config.codexBin }, port: 0, scheduler: false, mcp: false, channels: false });
   const api = (p, init = {}) => fetch(new URL(p, srv.url), { ...init, headers: { "content-type": "application/json", "x-workmate-token": srv.token } });
@@ -110,7 +110,7 @@ test("the daemon lists installed engines and a task's engine is set through the 
   } finally { await srv.close(); await stub.close(); }
 });
 
-test("Antigravity engine (experimental): tool steps, streamed text and resume through --conversation", async () => {
+test("Antigravity engine: tool steps, streamed text and resume through --conversation", async () => {
   const cfg = { antigravityBin: path.join(FIX, "fake-agy.cjs") };
   const { s, events, outcome } = await run("antigravity", "read the note", { cfg, approve: async () => true });
   assert.equal(outcome, "completed");
@@ -123,9 +123,9 @@ test("Antigravity engine (experimental): tool steps, streamed text and resume th
   assert.equal(args1[0], "-p");
   assert.ok(args1[1].startsWith("<workmate_instructions>") && args1[1].endsWith("read the note"));
   assert.ok(args1.includes("stream-json") && !args1.includes("--sandbox") && args1.includes("--dangerously-skip-permissions"), "approved run");
-  await run("antigravity", "and then?", { session: getSession(s.id), cfg });
+  await run("antigravity", "and then?", { session: getSession(s.id), cfg, approve: async () => true });
   assert.deepEqual(call("fake-agy-call.json").args.slice(-2), ["--conversation", "conv-777"]);
-  await run("antigravity", "just look", { mode: "ask", cfg });
+  await run("antigravity", "just look", { mode: "ask", cfg: { ...cfg, engineSandbox: false } });
   const ro = call("fake-agy-call.json").args;
   assert.ok(ro.includes("--sandbox") && ro.join(" ").includes("--mode plan") && !ro.includes("--dangerously-skip-permissions"), "unapproved run: plan mode (agy's --sandbox alone let a write through)");
 });
@@ -218,4 +218,22 @@ test("engines without per-action questions get one WorkMate approval per run (Wo
   const a2 = call("fake-codebuddy-call.json").args;
   assert.equal(a2[a2.indexOf("--permission-mode") + 1], "plan", "declined: read-only, as the notice says");
   assert.ok(read.events.some((e) => e.type === "notice" && /runs read-only/.test(e.message)));
+});
+
+test("Antigravity unapproved run: the OS blocks writes to the workspace (macOS), an approved run can write", { skip: process.platform !== "darwin" }, async () => {
+  const cfg = { antigravityBin: path.join(FIX, "fake-agy.cjs") };
+  const out = path.join(dirs.root, "probe-result.txt");
+  const callFile = path.join(dirs.root, "agy-call.json");
+  process.env.FAKE_AGY_PROBE_FILE = out; process.env.FAKE_AGY_CALL_FILE = callFile;
+  try {
+    const declined = await run("antigravity", "WRITEPROBE please", { cfg, approve: async () => false });
+    assert.equal(declined.outcome, "completed", "the run itself still completes");
+    assert.equal(fs.readFileSync(out, "utf8"), "blocked", "write refused by the sandbox");
+    assert.ok(!fs.existsSync(path.join(dirs.workspace, "probe.txt")));
+    assert.match(declined.events.find((e) => e.type === "notice").message, /operating system blocks its file writes/);
+    const approved = await run("antigravity", "WRITEPROBE please", { cfg, approve: async () => true });
+    assert.equal(approved.outcome, "completed");
+    assert.equal(fs.readFileSync(out, "utf8"), "wrote");
+    assert.equal(fs.readFileSync(path.join(dirs.workspace, "probe.txt"), "utf8"), "changed");
+  } finally { delete process.env.FAKE_AGY_PROBE_FILE; delete process.env.FAKE_AGY_CALL_FILE; }
 });

@@ -19,9 +19,9 @@ export const ENGINES = {
   claude: { label: "Claude Code", bin: "claude" },
   codex: { label: "Codex", bin: "codex" },
   // Google Antigravity's CLI (`agy -p … --output-format stream-json`). Event fields confirmed by a live run on
-  // agy 1.4.12 (2026-11-10). Its --sandbox does NOT block writes (a write succeeded), so unapproved runs use
-  // --mode plan as well, which keeps the workspace unchanged but is advice to the agent, not enforcement.
-  antigravity: { label: "Antigravity", bin: "agy", experimental: true },
+  // agy 1.4.12 (2026-11-10). Its own --sandbox does NOT block writes, so an unapproved run also uses --mode plan and,
+  // on macOS, runs under sandbox-exec (see READ_ONLY_PROFILE), which does enforce it.
+  antigravity: { label: "Antigravity", bin: "agy" },
   // WorkBuddy's own agent: the CodeBuddy Code CLI bundled inside the WorkBuddy app, run with Node. Its headless
   // output is Claude Code's stream-json, so it shares that translation. It needs its own sign-in (once, in a
   // terminal: start it and type /login); WorkMate does not take the WorkBuddy app's session.
@@ -144,8 +144,29 @@ export function engineArgs(id, { mode, config, resumeId, prompt, workspace, guid
 // Engines that cannot ask per action get one approval per run (Agent mode), WorkMate-style.
 const RUN_SCOPE = { codex: "run commands and edit files in this folder (Codex's sandbox: this folder only, no network)", workbuddy: "run commands and edit files with your user's permissions", antigravity: "run commands and edit files with your user's permissions" };
 
+// Antigravity has no enforced read-only mode of its own (live test: --sandbox let a write through), so an unapproved
+// run is started under macOS's sandbox-exec with file writes denied everywhere except the places the program needs
+// for its own state (temp and cache folders, its ~/.gemini folder). The workspace is denied last, so it stays
+// read-only even when it lives under a temp folder. Tested live: "operation not permitted" on the write, run completes.
+const READ_ONLY_PROFILE = `(version 1)(allow default)(deny file-write*)
+(allow file-write* (subpath "/dev") (subpath "/private/var/folders") (subpath "/private/tmp")
+  (subpath (string-append (param "HOME") "/.gemini")) (subpath (string-append (param "HOME") "/.local/share"))
+  (subpath (string-append (param "HOME") "/.cache")) (subpath (string-append (param "HOME") "/Library/Caches"))
+  (subpath (string-append (param "HOME") "/Library/Application Support/Antigravity")))
+(deny file-write* (subpath (param "WS")))`;
+const SANDBOX_EXEC = "/usr/bin/sandbox-exec";
+const ENFORCED_ENGINES = new Set(["antigravity"]);
+/** Whether an unapproved run of this engine can be sandboxed by the OS here. */
+const canEnforceReadOnly = (engine, config) => ENFORCED_ENGINES.has(engine) && process.platform === "darwin" && config.engineSandbox !== false && fs.existsSync(SANDBOX_EXEC);
+function sandboxed(run, workspace) {
+  let ws = workspace; try { ws = fs.realpathSync(workspace); } catch { /* use as given */ }
+  return { ...run, cmd: SANDBOX_EXEC, prefix: ["-D", `WS=${ws}`, "-D", `HOME=${os.homedir()}`, "-p", READ_ONLY_PROFILE, run.cmd, ...run.prefix] };
+}
+
 // Engines whose read-only mode is a request to the agent, not enforcement (observed live: agy's --sandbox let a write through).
-const SOFT_READ_ONLY = { antigravity: " Antigravity's read-only mode is advisory, not enforced: it was asked not to change anything." };
+const SOFT_READ_ONLY = { antigravity: " Antigravity's read-only mode is advisory here (no OS sandbox available): it was asked not to change anything." };
+const ENFORCED_NOTE = " The operating system blocks its file writes.";
+const soft = (engine, config = {}) => (canEnforceReadOnly(engine, config) ? ENFORCED_NOTE : SOFT_READ_ONLY[engine] || "");
 
 /** First present field among names (agy's stream fields are read tolerantly). */
 const pick = (o, ...names) => { for (const n of names) if (o && o[n] !== undefined && o[n] !== null && o[n] !== "") return o[n]; return undefined; };
@@ -273,12 +294,14 @@ export async function runEngineTurn({ engine, session, text: prompt, mode = "age
       const answer = await approve({ id: `${engine}-run-${Date.now()}`, name: `${label} · run`, args: { engine: label, may: RUN_SCOPE[engine], folder: session.workspace, task: prompt.slice(0, 300) } });
       if (answer === "always") remember(`${engine}:run`);
       runApproved = answer === true || answer === "always";
-      if (!runApproved) emit({ type: "notice", message: `Not allowed: ${label} runs read-only this time (it can read and answer, not change anything).${SOFT_READ_ONLY[engine] || ""}` });
-    } else emit({ type: "notice", message: `Nobody is here to approve, so ${label} runs read-only.${SOFT_READ_ONLY[engine] || ""}` });
+      if (!runApproved) emit({ type: "notice", message: `Not allowed: ${label} runs read-only this time (it can read and answer, not change anything).${soft(engine, config)}` });
+    } else emit({ type: "notice", message: `Nobody is here to approve, so ${label} runs read-only.${soft(engine, config)}` });
   }
+  const enforce = !runApproved && canEnforceReadOnly(engine, config);
   const { args, stdin, keepStdinOpen } = engineArgs(engine, { mode, config, resumeId, prompt: handoff + prompt, workspace: session.workspace, guidelines, runApproved });
   const st = { tools: new Map(), sessionId: null, final: "", outcome: null, error: null };
-  const child = spawn(run.cmd, [...run.prefix, ...args], { cwd: session.workspace, env: { ...childEnv(), ...run.env, ...accountEnv }, stdio: [stdin == null ? "ignore" : "pipe", "pipe", "pipe"], detached: true });
+  const launch = enforce ? sandboxed(run, session.workspace) : run;
+  const child = spawn(launch.cmd, [...launch.prefix, ...args], { cwd: session.workspace, env: { ...childEnv(), ...run.env, ...accountEnv }, stdio: [stdin == null ? "ignore" : "pipe", "pipe", "pipe"], detached: true });
   if (stdin != null) { child.stdin.on("error", () => {}); if (keepStdinOpen) child.stdin.write(stdin); else child.stdin.end(stdin); }
   // Claude Code's permission questions (control_request can_use_tool) become WorkMate approval cards.
   const answerControl = async (e) => {
