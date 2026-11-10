@@ -9,17 +9,24 @@ Lessons with evidence: `AGENTS_LEARNING.md`.
 1. **Deploy** if it has not happened: `scripts/deploy-local.sh` (refuses while a task runs; deploys committed `main`).
    Check: `/usr/bin/grep -c '"credit"' desktop/dist/WorkMate.app/Contents/Resources/app/workmate/src/models.js` → 1.
 2. **Open WorkMate** (done 2026-11-10 11:38 local, daemon pid 837) (Finder or `open desktop/dist/WorkMate.app`); automations only run while it is open.
-3. **Antigravity: DONE 2026-11-10.** `agy` 1.4.12 runs. A live run through WorkMate's engine code (declined and approved)
-   confirmed the real event shape (`{event, <event>:{…}}`; the old parser read none of it, fixed + fake replays the real shape).
-   Still "experimental": its `--sandbox` did NOT block a write; unapproved runs now add `--mode plan` (workspace unchanged
-   in a live test, but it can still run read-only shell commands: advisory, and the notice says so). Drop "experimental"
-   when an enforced read-only mode exists.
+3. **Antigravity: DONE 2026-11-10.** `agy` 1.4.12 runs; live runs through WorkMate's engine code confirmed the real event
+   shape (`{event, <event>:{…}}`; the old parser read none of it). Its own `--sandbox` did not block a write, so an
+   unapproved run now also gets `--mode plan` and, on macOS, runs under `sandbox-exec` with file writes denied (workspace
+   included): verified live (declined run asked to write, no file made) and by test. "experimental" dropped.
 4. **Fresh bundle:** `cd desktop && WORKMATE_ELECTRON_APP=dist/WorkMate.app WORKMATE_APP_OUT=dist/next/WorkMate.app
    node scripts/package-mac.mjs`, then launch it. If it starts, macOS's refusals are gone; record it.
 5. **Accounts:** open ◉ Accounts and press Check on each row; WorkBuddy needs its one-time `/login` (Sign in button).
-6. **ai-digest:** the watchdog reported real FAILs at 10:16 local (harness report stale since 2026-11-09T21:31Z, ingest
-   stalled since 22:14Z). The daily maintenance run (10:20 local) had 3 `read_file` ENOENT: its prompt uses paths
-   relative to `…/workspace/workspace`; rewrite it like the watchdog (workspace = the ai-digest root, exact paths).
+6. **ai-digest: DONE 2026-11-10.** Daily maintenance (`026fe81d`) now runs in the ai-digest root with exact relative paths
+   (same permissions: bash, edit_file, write_file; backup `~/.workmate/automations.backup-2026-11-10-b.json`). The watchdog's
+   FAILs (stale harness report, stalled ingest) are real; the 09:00 run is meant to repair them: check tomorrow's report.
+
+## Hardening round (2026-11-10, commits after 6e82efc)
+
+- `~/.workmate` was 0755 (sessions 0644, browser profile, checkpoints readable by any other account): the daemon now forces
+  it to 0700 at start (`ensurePrivateHome`), sessions are written 0600.
+- Every response carries nosniff / frame-deny / no-referrer; the page has a CSP (self only, inline script kept). Token compare
+  is constant-time. Real-browser checks pass under the CSP (`scripts/ui-check-*.mjs`; the accounts one had a stale expectation).
+- Antigravity read-only is OS-enforced (above). Not applied to WorkBuddy/Codex (Codex has its own sandbox; WorkBuddy unverified).
 
 ## What is running for the owner
 

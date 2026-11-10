@@ -229,3 +229,10 @@ A real run (`agy -p … --output-format stream-json`, throwaway dir) found it in
 stop writes; `--mode plan` keeps the workspace unchanged but still runs shell commands. Fix: parser + fake replay the
 recorded shape (mutation check: old parser fails both new tests). Lesson: record a real run before writing the fake.
 Related: OpenRouter key hit HTTP 402 ("can only afford 6416 tokens" at max_tokens 16384) when WorkMate's own engine ran.
+
+## Private data folder and OS-enforced read-only (2026-11-10)
+`ls` showed ~/.workmate 0755 with 0644 sessions: a multi-user Mac could read conversations and the browser profile. Fix at the
+folder (0700 blocks traversal for everything under it, old files included), not file by file. An agent CLI's own sandbox flag
+was advisory (a write succeeded); `sandbox-exec -p` with `(deny file-write*)` plus a short allow-list for its state folders made
+the write fail with "operation not permitted" while the run still completed (deny the workspace last: it may sit under /tmp).
+Tests that run the fake under the sandbox must not write into the workspace (the fake tolerates it).
