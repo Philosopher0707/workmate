@@ -67,6 +67,7 @@ main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
 .diff .add { color: var(--ok); } .diff .del { color: var(--bad); } .diff .hunk { color: var(--muted); }
 .sub { font-size: 12.5px; color: var(--muted); margin: 2px 0 2px 12px; }
 #todos { border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; margin: 0 max(16px, calc(50% - 380px)) 8px; background: var(--panel); display: none; font-size: 13px; }
+#engine { font: inherit; font-size: 12.5px; padding: 4px 6px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--ink); margin-left: 8px; max-width: 220px; }
 #todos .todo-head { display: flex; align-items: center; gap: 8px; width: 100%; border: 0; background: none; padding: 0; text-align: left; color: var(--ink); font-size: 13px; }
 #todos .todo-head .now { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
 #todos .todo-head .chev { color: var(--muted); transition: transform .2s ease; }
@@ -122,6 +123,7 @@ pre.mem { white-space: pre-wrap; background: var(--code); padding: 10px; border-
           <button data-mode="plan" title="Think first, do second">Plan</button>
           <button data-mode="ask" title="Talk only, hands off">Ask</button>
         </div>
+        <select id="engine" title="Who does the work: WorkMate's own agent, or a coding agent installed on this computer (it uses its own login)"></select>
         <div><button id="stop" style="display:none">Stop</button> <button class="primary" id="send">Send</button></div>
       </div>
     </div>
@@ -150,6 +152,9 @@ pre.mem { white-space: pre-wrap; background: var(--code); padding: 10px; border-
       <label>Model</label><input name="model" placeholder="openai/gpt-4o-mini">
       <label>Image model</label><input name="imageModel" placeholder="google/gemini-2.5-flash-image">
       <label>API base URL (any OpenAI-compatible endpoint)</label><input name="apiBase">
+      <label>Engines (Claude Code, Codex): in Agent mode they may</label><select name="engineApproval"><option value="edits">edit files in the workspace (shell commands and other actions are refused)</option><option value="full">do everything without asking (their own "bypass" mode)</option></select>
+      <div class="row"><span style="flex:1"><label>Claude Code model (empty: its default)</label><input name="claudeModel" placeholder="e.g. claude-sonnet-5-5"></span><span style="flex:1"><label>Codex model (empty: its default)</label><input name="codexModel" placeholder="e.g. gpt-6-luna"></span></div>
+      <div class="row"><span style="flex:1"><label>claude program (empty: found automatically)</label><input name="claudeBin" placeholder="/opt/homebrew/bin/claude"></span><span style="flex:1"><label>codex program (empty: found automatically)</label><input name="codexBin" placeholder="/opt/homebrew/bin/codex"></span></div>
       <label>Morning brief at (HH:MM, empty for none): a summary of the last 24 hours of automations and problems</label><input name="briefTime" placeholder="09:30">
       <label>Backup models, tried in order when the main one is retired, rate-limited or failing (comma separated)</label><input name="fallbackModels">
       <label>Local addresses WorkMate may open without asking (your own dev servers, e.g. localhost:3000, localhost:3001)</label><input name="localOrigins">
@@ -275,6 +280,7 @@ async function refresh() {
   if (!st.hasKey) { b.style.display = "block"; b.innerHTML = 'No API key yet. <button class="link" onclick="openSettings()">Open Settings</button> and paste your OpenRouter key.'; }
   else if (st.modelProblem) { b.style.display = "block"; b.innerHTML = `${st.modelProblem.reason ? esc(st.modelProblem.reason) + "." : `The model <b>${esc(st.modelProblem.model)}</b> is not available any more.`} ${(st.models || []).some((m) => !m.resting && m.model !== st.modelProblem.model) ? "Tasks are running on a backup model." : "Tasks will fail."} <button class="link" onclick="openSettings()">Open Settings</button> and pick another.${st.modelProblem.suggestions?.length ? ` Free models with tool use: ${st.modelProblem.suggestions.map(esc).join(", ")}.` : ""}`; }
   else b.style.display = "none";
+  renderEngines(st);
   renderSessions();
   $("#autos").innerHTML = st.automations.map((a) => `<div class="item" title="${esc(a.prompt)}">${a.enabled ? "⏰" : "⏸"} ${esc(a.title)}<div class="small">${a.nextRunAt ? "next " + new Date(a.nextRunAt).toLocaleString() : "no next run"}${(() => { const f = (String(a.lastSummary || "").match(/^\s*(?:[-*•]\s*)?(?:\*\*)?(?:FAIL|FAILED|❌)\b.*$/gim) || []); return f.length ? ` · <span class="error" title="${esc(f.join("\n"))}">⚠ ${esc(f[0].replace(/\*\*/g, "").trim().slice(0, 70))}</span>` : ""; })()}${a.lastProblems ? ` · <span class="error" title="${esc((a.lastProblemSample || []).join("\n"))}">⚠ last run: ${a.lastProblems} step(s) failed or refused</span>` : ""} · <button class="link" data-run="${a.id}">run now</button> · <button class="link" data-notify="${a.id}" title="When to notify you about a run">alerts: ${esc(a.notify || "failures")}</button> · <button class="link" data-perm="${a.id}">permissions${(a.allowedTools || []).length ? ` (${esc(a.allowedTools.join(", "))})` : ""}</button> · <button class="link" data-del="${a.id}">delete</button></div></div>`).join("") || '<div class="small" style="padding:0 8px">none</div>';
   $("#mcp").innerHTML = st.mcp.map((m) => `<div class="row-item" title="${esc(m.target)}${m.error ? "\n" + esc(m.error) : ""}"><span>${m.connected ? "●" : m.error ? '<span class="error">✗</span>' : "○"} ${esc(m.name)} <span class="small">${m.connected ? m.tools + " tools" : m.trusted ? (m.error ? "failed" : "off") : "not trusted"}</span></span>${m.trusted ? `<button class="link" data-untrust="${esc(m.name)}">untrust</button>` : `<button class="link" data-trust="${esc(m.name)}">Trust</button>`}</div>`).join("") || '<div class="small" style="padding:0 8px">none; ask WorkMate to add one</div>';
@@ -287,6 +293,24 @@ async function refresh() {
   }).catch(() => {});
   $("#memory").innerHTML = st.memory.map((m) => `<div class="item small" data-mem-scope="${m.scope}" data-mem-name="${esc(m.file.split("/").pop())}">${m.scope} · ${m.kind === "long_term" ? "MEMORY.md" : esc(m.file.split("/").pop())}</div>`).join("") || '<div class="small" style="padding:0 8px">empty</div>';
 }
+
+// ---- Engine: WorkMate's own loop, or a coding agent installed here (Claude Code, Codex) ----
+function currentEngine() { return state.session?.engine || prefs.engine || "workmate"; }
+function renderEngines(st) {
+  const sel = $("#engine"); if (!sel || document.activeElement === sel) return;
+  const opts = [{ id: "workmate", label: `WorkMate · ${(st.models || []).find((m) => !m.resting)?.model || st.model}`, available: true }, ...(st.engines || []).map((e) => ({ ...e, label: `${e.label}${e.version ? ` · ${e.version.replace(/\s*\(.*\)/, "")}` : ""}${e.available ? "" : " (not installed)"}` }))];
+  sel.innerHTML = opts.map((o) => `<option value="${o.id}" ${o.available ? "" : "disabled"}>${esc(o.label)}</option>`).join("");
+  sel.value = currentEngine();
+}
+$("#engine").addEventListener("change", async (e) => {
+  const engine = e.target.value;
+  prefs.engine = engine; savePrefs(); // new tasks start on it
+  if (state.session && !state.busy) {
+    try { state.session = { ...state.session, ...(await patchSession(state.session.id, { engine })) }; }
+    catch (err) { alert(err.message); }
+    if (state.session.messages.length) add(`ⓘ From here on this task runs on ${esc(e.target.selectedOptions[0].textContent)}. ${engine === "workmate" ? "" : "It starts its own conversation and sees only what you send from now on."}`, "sub");
+  }
+});
 
 // ---- Task list: search, pin, rename, export, delete (with undo), scheduled runs shown or hidden ----
 const prefs = (() => { try { return JSON.parse(localStorage.getItem("wm-prefs") || "{}"); } catch { return {}; } })();
@@ -495,6 +519,9 @@ async function send(textArg, modeArg) {
   const mode = modeArg || state.mode;
   if (!text || state.busy) return;
   if (!state.session) state.session = await getJson("/api/sessions", { method: "POST" });
+  if ((state.session.engine || "workmate") !== currentEngine() && !state.session.messages.length) {
+    state.session = await patchSession(state.session.id, { engine: currentEngine() }).catch(() => state.session);
+  }
   if (!state.session.messages.length) $("#log").innerHTML = "";
   if (textArg === undefined) $("#input").value = "";
   add(esc(text).replace(/\n/g, "<br>"), "msg user");
@@ -536,7 +563,7 @@ function setMode(m) { state.mode = m; document.querySelectorAll("#modes button")
 async function openSettings() {
   const s = await getJson("/api/settings");
   const f = $("#settingsForm");
-  for (const k of ["model", "fallbackModels", "briefTime", "imageModel", "apiBase", "localOrigins", "maxTokens", "maxTurns", "subagentParallel", "searchProvider"]) f[k].value = s[k] ?? "";
+  for (const k of ["model", "fallbackModels", "briefTime", "engineApproval", "claudeModel", "codexModel", "claudeBin", "codexBin", "imageModel", "apiBase", "localOrigins", "maxTokens", "maxTurns", "subagentParallel", "searchProvider"]) f[k].value = s[k] ?? "";
   for (const k of ["apiKey", "tavilyKey", "braveKey", "tgToken", "slApp", "slBot"]) f[k].value = "";
   $("#keyState").textContent = s.apiKey ? "(set)" : "(not set)";
   $("#tavilyState").textContent = s.tavilyKey ? "(set)" : ""; $("#braveState").textContent = s.braveKey ? "(set)" : "";
@@ -556,7 +583,7 @@ $("#settingsForm").addEventListener("submit", async (e) => {
   const f = e.target;
   const body = { features: { browserUse: f.browserUse.checked, computerUse: f.computerUse.checked },
     channels: { telegram: { enabled: f.tgEnabled.checked, token: f.tgToken.value.trim(), allowedChatIds: f.tgChats.value, allowedUserIds: f.tgUsers.value, notify: f.tgNotify.checked }, slack: { enabled: f.slEnabled.checked, appToken: f.slApp.value.trim(), botToken: f.slBot.value.trim(), allowedUserIds: f.slUsers.value } } };
-  for (const k of ["model", "fallbackModels", "briefTime", "imageModel", "apiBase", "localOrigins", "maxTokens", "maxTurns", "subagentParallel", "searchProvider"]) body[k] = f[k].value.trim();
+  for (const k of ["model", "fallbackModels", "briefTime", "engineApproval", "claudeModel", "codexModel", "claudeBin", "codexBin", "imageModel", "apiBase", "localOrigins", "maxTokens", "maxTurns", "subagentParallel", "searchProvider"]) body[k] = f[k].value.trim();
   for (const k of ["apiKey", "tavilyKey", "braveKey"]) if (f[k].value.trim()) body[k] = f[k].value.trim();
   try { await api("/api/settings", { method: "POST", body: JSON.stringify(body) }); $("#settingsDialog").close(); refresh(); }
   catch (err) { $("#setErr").textContent = err.message; }

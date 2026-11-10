@@ -60,6 +60,11 @@ export const SETTING_KEYS = {
   localOrigins: "WORKMATE_LOCAL_ORIGINS",
   fallbackModels: "WORKMATE_FALLBACK_MODELS",
   briefTime: "WORKMATE_BRIEF_TIME",
+  engineApproval: "WORKMATE_ENGINE_APPROVAL",
+  claudeBin: "WORKMATE_CLAUDE_BIN",
+  codexBin: "WORKMATE_CODEX_BIN",
+  claudeModel: "WORKMATE_CLAUDE_MODEL",
+  codexModel: "WORKMATE_CODEX_MODEL",
 };
 export const SECRET_SETTINGS = new Set(["apiKey", "tavilyKey", "braveKey"]);
 
@@ -93,6 +98,13 @@ export function loadConfig(overrides = {}) {
     fallbackModels: get("WORKMATE_FALLBACK_MODELS") || "",
     // Local time of the daily morning brief ("08:30"); empty means no brief.
     briefTime: get("WORKMATE_BRIEF_TIME") || "",
+    // Coding-agent engines (Claude Code, Codex): what they may do in Agent mode ("edits": edit files in the
+    // workspace; "full": everything, no prompts), where their programs are, which model each uses.
+    engineApproval: get("WORKMATE_ENGINE_APPROVAL") || "edits",
+    claudeBin: get("WORKMATE_CLAUDE_BIN") || "",
+    codexBin: get("WORKMATE_CODEX_BIN") || "",
+    claudeModel: get("WORKMATE_CLAUDE_MODEL") || "",
+    codexModel: get("WORKMATE_CODEX_MODEL") || "",
   };
 }
 
@@ -109,6 +121,8 @@ export function saveSettings(changes) {
     if (k === "subagentParallel" && s && !(Number.isInteger(Number(s)) && Number(s) >= 1 && Number(s) <= 8)) throw new Error("subagentParallel must be 1-8");
     if ((k === "maxTokens" || k === "maxTurns") && s && !(Number.isInteger(Number(s)) && Number(s) > 0 && Number(s) <= 1_000_000)) throw new Error(`${k} must be a positive integer`);
     if (k === "apiBase" && s && !/^https?:\/\//.test(s)) throw new Error("apiBase must be an http(s) URL");
+    if (k === "engineApproval" && s && !["edits", "full"].includes(s)) throw new Error("engineApproval must be edits or full");
+    if ((k === "claudeBin" || k === "codexBin") && s && !s.startsWith("/")) throw new Error(`${k} must be an absolute path`);
     if (k === "briefTime" && s && !/^([01]?\d|2[0-3]):[0-5]\d$/.test(s)) throw new Error("briefTime must be HH:MM (24-hour), or empty for none");
     if (k === "fallbackModels" && s && !s.split(/[\s,]+/).filter(Boolean).every((m) => /^[\w.-]+\/[\w.:-]+$/.test(m))) throw new Error("fallbackModels must be model ids like provider/model, separated by commas");
     if (k === "localOrigins" && s && !s.split(/[\s,]+/).filter(Boolean).every((o) => /^(https?:\/\/)?(localhost|127\.0\.0\.1|\[::1\]):\d{1,5}$/.test(o))) throw new Error("localOrigins must be local host:port entries, e.g. localhost:3000, localhost:3001");

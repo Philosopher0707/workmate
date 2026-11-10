@@ -172,3 +172,15 @@ harnesses ... listed on openrouter.ai/apps". OpenRouter limits it to listed apps
 WorkMate is not listed, and impersonating a listed app is not an option. 403 had been treated as an account
 problem, so no fallback ran and every task failed. Now a model-restriction 403/400 is `restricted`: fall back, rest
 24 h, banner. Live: 3/3 with the restricted model as main.
+
+## Driving coding agents headless (2026-11-10)
+
+- `codex exec` reads more input from stdin when it is open ("Reading additional input from stdin...") and hangs;
+  spawn it with stdin ignored. Its JSON: thread.started, item.started/completed (command_execution, file_change,
+  todo_list, agent_message), turn.completed / turn.failed, error.
+- `claude -p --output-format stream-json --verbose` takes the prompt on stdin; events: system init (session_id,
+  model), assistant tool_use/text, user tool_result, result (is_error, permission_denials). `--resume <id>` continues.
+- A ChatGPT-account Codex refuses most models ("not supported when using Codex with a ChatGPT account"); the free
+  plan's model hit a usage limit. Explain these in plain words; they are not WorkMate bugs.
+- Two test fixtures made executable and then renamed were killed by macOS at exec (137) while copies of the same
+  bytes ran; recreating them by copy fixed it. Same family as the app bundles killed at launch.

@@ -9,6 +9,7 @@ import { noteUrls } from "./provenance.js";
 import { chatWithFallback } from "./models.js";
 import { createRecorder } from "./checkpoints.js";
 import { resolveInWorkspace } from "./tools.js";
+import { runEngineTurn } from "./engines.js";
 
 export const MODES = ["agent", "plan", "ask"];
 const KEEP_IMAGES = 2; // only the newest screenshots are sent back to the model
@@ -162,6 +163,10 @@ export function fitContext(messages, budget = CONTEXT_CHARS) {
 export async function runTurn(o) {
   const { session, text, mode = "agent", config, emit = () => {}, approve, ask, extraTools = [], signal, chat = streamChat, depth = 0 } = o;
   if (!MODES.includes(mode)) throw new Error(`unknown mode: ${mode}`);
+  // A task set to an installed coding agent (Claude Code, Codex) runs there; same events, same session.
+  if (depth === 0 && session.engine && session.engine !== "workmate") {
+    return runEngineTurn({ engine: session.engine, session, text, mode, config, emit, signal, persist: () => { if (!session.ephemeral) saveSession(session); } });
+  }
   const workspace = session.workspace;
   const all = [...BUILTIN_TOOLS, ...extraTools, ...(depth === 0 ? [taskTool(o)] : [])];
   const tools = toolsForMode(mode, all);

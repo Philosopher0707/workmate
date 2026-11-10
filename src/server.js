@@ -18,6 +18,7 @@ import { logEvent, pruneLogs, readProblems, logDir } from "./log.js";
 import { writeAudit, auditFile } from "./audit.js";
 import { checkModel } from "./llm.js";
 import { modelHealth } from "./models.js";
+import { detectEngines } from "./engines.js";
 import { automationMessage, briefDue, markBriefSent, morningBrief, failLines } from "./notify.js";
 import { spawn } from "node:child_process";
 
@@ -256,7 +257,7 @@ export async function startServer({ workspace, config, port = 4317, host = "127.
       const fileRead = req.method === "GET" && area === "file" && url.searchParams.get("key") === fileKey;
       if (req.headers["x-workmate-token"] !== token && !fileRead) return json(res, 401, { error: "bad token" });
 
-      if (req.method === "GET" && area === "state") return json(res, 200, state());
+      if (req.method === "GET" && area === "state") return json(res, 200, { ...state(), engines: await detectEngines(app.config) });
 
       if (area === "settings") {
         if (req.method === "GET") return json(res, 200, app.settings());
@@ -283,7 +284,7 @@ export async function startServer({ workspace, config, port = 4317, host = "127.
         if (req.method === "PATCH" && !action) {
           if (app.busy.has(id) && !runs.has(id)) return json(res, 409, { error: "this task is running in a channel; try again when it finishes" });
           const body = await readBody(req);
-          const meta = { title: body.title, pinned: body.pinned };
+          const meta = { title: body.title, pinned: body.pinned, engine: body.engine };
           const live = runs.get(id)?.session;
           if (live) applyMeta(live, meta);
           return json(res, 200, updateSessionMeta(id, meta));
