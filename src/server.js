@@ -6,6 +6,7 @@ import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { ensurePrivateHome } from "./config.js";
 import { MODES } from "./agent.js";
 import { createApp } from "./app.js";
 import { listChanges, fileDiff, undoChanges, pruneCheckpoints } from "./checkpoints.js";
@@ -33,7 +34,15 @@ const WAKE_SETTLE_MS = 60000; // after the computer wakes, wait this long before
 const RETRY_AFTER_MS = 5 * 60000; // one retry for an automation that failed before doing anything // wall-clock bound for one automation run unless it sets maxMinutes // events kept per run for a page that attaches late
 const MIME = { ".html": "text/html", ".htm": "text/html", ".md": "text/plain; charset=utf-8", ".txt": "text/plain; charset=utf-8", ".json": "application/json", ".csv": "text/csv", ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp", ".gif": "image/gif", ".svg": "image/svg+xml", ".pdf": "application/pdf" };
 
+// Headers for every response: no framing (clickjacking), no sniffing, no referrer leak. The page also gets a policy
+// that allows only itself (its inline script and style stay), so an injected tag cannot load or send anywhere else.
+const HARDENING = { "x-content-type-options": "nosniff", "x-frame-options": "DENY", "referrer-policy": "no-referrer", "cross-origin-resource-policy": "same-origin" };
+const PAGE_CSP = "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'; frame-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
+/** Constant-time comparison, so the token cannot be guessed byte by byte from response timing. */
+const sameSecret = (given, secret) => { const a = Buffer.from(String(given ?? "")), b = Buffer.from(secret); return a.length === b.length && crypto.timingSafeEqual(a, b); };
+
 export async function startServer({ workspace, config, port = 4317, host = "127.0.0.1", mcp = true, channels = true, scheduler = true, chat, app: givenApp } = {}) {
+  ensurePrivateHome();
   const token = crypto.randomBytes(16).toString("hex");
   // File links (<a>, <img>) cannot send a header, so they carry a separate key that can only read
   // workspace files. The API token itself is accepted only in the x-workmate-token header, so it never
@@ -56,7 +65,7 @@ export async function startServer({ workspace, config, port = 4317, host = "127.
     try { await app.channels?.notify(`${msg.title}\n${msg.body}`); } catch (err) { logEvent("warn", "notify_channel_error", { message: err.message }); }
   };
 
-  const json = (res, code, body) => { res.writeHead(code, { "content-type": "application/json" }); res.end(JSON.stringify(body)); };
+  const json = (res, code, body) => { res.writeHead(code, { "content-type": "application/json", ...HARDENING }); res.end(JSON.stringify(body)); };
   const readBody = (req) => new Promise((resolve, reject) => {
     let size = 0; const chunks = [];
     req.on("data", (c) => { size += c.length; if (size > BODY_LIMIT) { reject(new Error("body too large")); req.destroy(); } else chunks.push(c); });
@@ -249,14 +258,14 @@ export async function startServer({ workspace, config, port = 4317, host = "127.
       if (!/^(127\.0\.0\.1|localhost)(:\d+)?$/.test(req.headers.host || "")) return json(res, 403, { error: "bad host" });
       if (req.method === "GET" && url.pathname === "/") {
         const html = fs.readFileSync(path.join(PUBLIC, "index.html"), "utf8").replace("__WORKMATE_TOKEN__", token).replace("__WORKMATE_FILE_KEY__", fileKey);
-        res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" });
+        res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", ...HARDENING, "content-security-policy": PAGE_CSP });
         return res.end(html);
       }
       if (!url.pathname.startsWith("/api/")) return json(res, 404, { error: "not found" });
       const parts = url.pathname.split("/").filter(Boolean); // ["api", ...]
       const [, area, id, action] = parts;
       const fileRead = req.method === "GET" && area === "file" && url.searchParams.get("key") === fileKey;
-      if (req.headers["x-workmate-token"] !== token && !fileRead) return json(res, 401, { error: "bad token" });
+      if (!sameSecret(req.headers["x-workmate-token"], token) && !fileRead) return json(res, 401, { error: "bad token" });
 
       if (req.method === "GET" && area === "state") return json(res, 200, { ...state(), engines: await detectEngines(app.config), accounts: listAccounts() });
 

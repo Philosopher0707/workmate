@@ -246,3 +246,20 @@ test("scheduler: a due automation runs unattended and cannot write", async () =>
     assert.match(ran.lastProblemSample[0], /^write_file: Refused/);
   });
 });
+
+test("hardening: the data folder is private, the page and API carry security headers, the token is checked", async () => {
+  fs.chmodSync(dirs.home, 0o755); // as an older install left it
+  await withServer([], async ({ srv, call }) => {
+    assert.equal(fs.statSync(dirs.home).mode & 0o077, 0, "starting the daemon closes the folder to other accounts");
+    const page = await fetch(srv.url);
+    assert.match(page.headers.get("content-security-policy"), /default-src 'self'.*frame-ancestors 'none'/);
+    assert.equal(page.headers.get("x-frame-options"), "DENY");
+    assert.equal(page.headers.get("referrer-policy"), "no-referrer");
+    const state = await call("/api/state");
+    assert.equal(state.status, 200);
+    assert.equal(state.headers.get("x-content-type-options"), "nosniff");
+    for (const bad of ["", "x", srv.token.slice(0, -1), srv.token + "0"]) {
+      assert.equal((await fetch(new URL("/api/state", srv.url), { headers: { "x-workmate-token": bad } })).status, 401, `token ${JSON.stringify(bad)}`);
+    }
+  });
+});

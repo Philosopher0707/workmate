@@ -23,7 +23,7 @@ export function saveSession(s) {
   fs.mkdirSync(dir(), { recursive: true });
   const f = path.join(dir(), `${s.id}.json`);
   const tmp = `${f}.${process.pid}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(s, null, 1));
+  fs.writeFileSync(tmp, JSON.stringify(s, null, 1), { mode: 0o600 });
   fs.renameSync(tmp, f);
 }
 

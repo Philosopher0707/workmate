@@ -60,7 +60,7 @@ try {
   await click(`.pop button.opt[data-a="${work.id}"]`); await sleep(300);
   console.log("7 composer shows:", await ev("document.querySelector('#runOn').innerText.replace(/\\n/g,' ')"));
   await ev("document.querySelector('#input').value = 'read the note'"); await click("#send");
-  await until("document.querySelector('#log').innerText.includes('hello (acceptEdits)')");
+  await until("document.querySelector('#log').innerText.includes('hello (default)')");
   const call = JSON.parse(fs.readFileSync(path.join(ws, "fake-claude-call.json"), "utf8"));
   console.log("8 task ran with the Work folder:", call.env.CLAUDE_CONFIG_DIR === envFor(work).CLAUDE_CONFIG_DIR);
 } finally { await b.close(); await srv.close(); await stub.close(); fs.rmSync(root, { recursive: true, force: true }); }

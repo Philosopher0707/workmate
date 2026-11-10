@@ -10,6 +10,18 @@ export function userDir() {
   return process.env.WORKMATE_HOME || path.join(os.homedir(), DATA_FOLDER);
 }
 
+/**
+ * Make the data folder private to this user. It holds conversations, the browser profile (cookies), file
+ * checkpoints and keys; a 0755 folder let any other account on the Mac read them. Mode 0700 on the folder
+ * blocks traversal, so it protects everything beneath it, including files written earlier with 0644.
+ */
+export function ensurePrivateHome() {
+  const d = userDir();
+  fs.mkdirSync(d, { recursive: true, mode: 0o700 });
+  try { if ((fs.statSync(d).mode & 0o077) !== 0) fs.chmodSync(d, 0o700); } catch { /* not ours to change: leave it */ }
+  return d;
+}
+
 /** Project-level data folder ({workspace}/.workmate). */
 export function projectDir(workspace) {
   return path.join(workspace, DATA_FOLDER);
