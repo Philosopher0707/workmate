@@ -39,6 +39,18 @@ Lessons with evidence: `AGENTS_LEARNING.md`.
   announced on runs 1, 3, 10 (then daily-ish) and its recovery once; the list shows "failing N runs in a row" / "ok".
 - Checks: `scripts/ui-check-folder-tag.mjs` (real browser), `npm test` 140/140.
 
+## Round 3 (2026-11-10): WorkBuddy 5.9.4 study and what it lacked (graph nodes `wb2-*`)
+
+Study (REA + shipped files): `knowledge/workbuddy-5.9.4-gap.md`. Built and live-verified:
+- **Compaction (`src/compact.js`):** past 60% of the context budget (and on `/compact`) older turns become a model summary; the last 2 user
+  turns stay verbatim; originals archived (masked) in `~/.workmate/sessions/archive/`; max 2 per message; a failed summary falls back to
+  `fitContext`. Live: facts survived (kitchen budget/contractor recalled after compaction).
+- **Slash commands (`src/commands.js`):** /help /compact /style /init /security-review; only known commands are intercepted; composer shows hints.
+- **Output styles:** concise, proactive, explanatory, learning (Settings default, `/style` per task).
+- **Tool search:** MCP tool schemas beyond 8,000 chars are sent by name only; `tool_search` loads them (kept per task); saves the connector's schema size on every request.
+- Deferred (nodes in the graph with reasons): worktrees, structured forms, workflow engine, LSP, media tools, teams/A2A, more IM channels, bash OS sandbox.
+- Checks: `npm test` 152/152; `scripts/ui-check-commands.mjs`.
+
 ## What is running for the owner
 
 - **App:** `desktop/dist/WorkMate.app`, updated in place by `scripts/deploy-local.sh` (backup in

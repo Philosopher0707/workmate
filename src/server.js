@@ -7,6 +7,7 @@ import http from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { ensurePrivateHome } from "./config.js";
+import { COMMANDS } from "./commands.js";
 import { MODES } from "./agent.js";
 import { createApp } from "./app.js";
 import { listChanges, fileDiff, undoChanges, pruneCheckpoints } from "./checkpoints.js";
@@ -250,7 +251,7 @@ export async function startServer({ workspace, config, port = 4317, host = "127.
   if (scheduler) setTimeout(daily, 5000).unref();
 
   const state = () => ({
-    workspace: app.workspace, model: app.config.model, hasKey: Boolean(app.config.apiKey), modes: MODES,
+    workspace: app.workspace, model: app.config.model, hasKey: Boolean(app.config.apiKey), modes: MODES, commands: COMMANDS,
     modelProblem: modelProblem && modelProblem.model === app.config.model ? modelProblem : null,
     models: modelHealth(app.config),
     sessions: listSessions(),

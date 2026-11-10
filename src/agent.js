@@ -2,6 +2,8 @@
 // answers without calling a tool, the turn budget runs out, or the run is aborted.
 import { streamChat } from "./llm.js";
 import { buildSystemPrompt } from "./prompt.js";
+import { compactSession, contextSize, COMPACT_TRIGGER } from "./compact.js";
+import { parseCommand, runCommand } from "./commands.js";
 import { BUILTIN_TOOLS, ToolError, toSchema, describeError } from "./tools.js";
 import { saveSession } from "./sessions.js";
 import { schemaProblem } from "./schema.js";
@@ -134,6 +136,31 @@ const sizeOf = (m) => (typeof m.content === "string" ? m.content.length : (m.con
  * Keep the request inside a character budget: replace the output of the oldest tool calls with a
  * short note until the rest fits. Messages are never dropped, so every tool call keeps its result.
  */
+const TOOL_SEARCH_CHARS = 8000; // MCP tool schemas beyond this many characters are loaded on demand
+
+/** The tool that loads deferred tools: matches the query against their names and descriptions. */
+function toolSearchTool(deferred, loaded, session) {
+  const score = (t, words) => words.reduce((n, w) => n + (t.name.toLowerCase().includes(w) ? 3 : 0) + (String(t.description || "").toLowerCase().includes(w) ? 1 : 0), 0);
+  return {
+    name: "tool_search", access: "read",
+    description: "Load connector tools by keyword so you can call them. Connected tools are listed by name only until loaded. Query with words ('slack send message') or exact names ('select:mcp__a__x,mcp__a__y'). Loaded tools are available from your next step.",
+    parameters: { type: "object", properties: { query: { type: "string", description: "Keywords, or select:name1,name2" } }, required: ["query"], additionalProperties: false },
+    run: ({ query }) => {
+      const q = String(query || "").trim();
+      let hits;
+      if (/^select:/i.test(q)) hits = q.slice(7).split(/[\s,]+/).filter((n) => deferred.has(n)).map((n) => deferred.get(n));
+      else {
+        const words = q.toLowerCase().split(/[^a-z0-9_]+/).filter((w) => w.length > 1);
+        hits = [...deferred.values()].map((t) => [t, score(t, words)]).filter(([, n]) => n > 0).sort((a, b) => b[1] - a[1]).slice(0, 8).map(([t]) => t);
+      }
+      if (!hits.length) return `No connector tool matches "${q}". Connected tools: ${[...deferred.keys()].join(", ")}`;
+      for (const t of hits) loaded.add(t.name);
+      session.loadedTools = [...loaded];
+      return `Loaded ${hits.length} tool(s), available from your next step:\n${hits.map((t) => `- ${t.name}: ${String(t.description || "").slice(0, 160)}`).join("\n")}`;
+    },
+  };
+}
+
 export function fitContext(messages, budget = CONTEXT_CHARS) {
   let total = messages.reduce((n, m) => n + sizeOf(m), 0);
   if (total <= budget) return messages;
@@ -162,24 +189,48 @@ export function fitContext(messages, budget = CONTEXT_CHARS) {
  * @param {AbortSignal} [o.signal]
  */
 export async function runTurn(o) {
-  const { session, text, mode = "agent", config: baseConfig, emit = () => {}, approve, ask, extraTools = [], signal, chat = streamChat, depth = 0 } = o;
+  const { session, text: rawText, mode = "agent", config: baseConfig, emit = () => {}, approve, ask, extraTools = [], signal, chat = streamChat, depth = 0 } = o;
   if (!MODES.includes(mode)) throw new Error(`unknown mode: ${mode}`);
   // A task set to an installed coding agent (Claude Code, Codex) runs there; same events, same session.
   if (depth === 0 && session.engine && session.engine !== "workmate") {
     const account = accountFor(session.engine, session.account);
-    return runEngineTurn({ engine: session.engine, session, text, mode, config: baseConfig, emit, signal, account, accountEnv: envFor(account), approve, persist: () => { if (!session.ephemeral) saveSession(session); } });
+    return runEngineTurn({ engine: session.engine, session, text: rawText, mode, config: baseConfig, emit, signal, account, accountEnv: envFor(account), approve, persist: () => { if (!session.ephemeral) saveSession(session); } });
   }
   // WorkMate's own loop: the task's key account (or the default one) supplies the key and base; sub-agents
   // inherit it through o.config.
   const config = depth === 0 ? configFor(accountFor("workmate", session.account), baseConfig) : baseConfig;
   o = { ...o, config };
   const workspace = session.workspace;
+  const persist = () => { if (!session.ephemeral) saveSession(session); };
+  // Slash commands (top level only): action commands are finished here, prompt commands become the user's prompt.
+  let text = rawText;
+  if (depth === 0) {
+    const cmd = parseCommand(rawText);
+    if (cmd) {
+      const r = await runCommand(cmd, { session, config, emit, chat, signal, persist });
+      if (r.done) return r.outcome;
+      text = r.prompt;
+    }
+  }
   const all = [...BUILTIN_TOOLS, ...extraTools, ...(depth === 0 ? [taskTool(o)] : [])];
   const tools = toolsForMode(mode, all);
   const byName = new Map(all.map((t) => [t.name, t]));
-  const offered = new Set(tools.map((t) => t.name));
-  const schemas = tools.map(toSchema);
-  const persist = () => { if (!session.ephemeral) saveSession(session); };
+  // Tool search: a connector with dozens of tools would put all their schemas in every request. Past a size threshold
+  // the MCP tools are listed by name only; the model loads the ones it needs with tool_search (kept for the task).
+  const mcpTools = tools.filter((t) => t.name.startsWith("mcp__"));
+  const deferOn = depth === 0 && config.toolSearch !== "off" && JSON.stringify(mcpTools.map(toSchema)).length > (config.toolSearchChars ?? TOOL_SEARCH_CHARS);
+  const deferred = new Map(deferOn ? mcpTools.map((t) => [t.name, t]) : []);
+  const loaded = new Set((session.loadedTools || []).filter((n) => deferred.has(n)));
+  const searchTool = deferOn ? toolSearchTool(deferred, loaded, session) : null;
+  if (searchTool) byName.set(searchTool.name, searchTool);
+  const offered = new Set();
+  let schemas = [];
+  const refreshTools = () => {
+    const now = [...tools.filter((t) => !deferred.has(t.name) || loaded.has(t.name)), ...(searchTool ? [searchTool] : [])];
+    offered.clear(); for (const t of now) offered.add(t.name);
+    schemas = now.map(toSchema);
+  };
+  refreshTools();
 
   // What this turn changes in the workspace is recorded so it can be reviewed and undone (top level only:
   // sub-agents cannot write).
@@ -190,9 +241,22 @@ export async function runTurn(o) {
   noteUrls(session, text);
   persist();
 
+  let compactions = 0;
   for (let turn = 1; turn <= config.maxTurns; turn++) {
+    if (deferOn) refreshTools(); // tools loaded by tool_search last turn are offered now
     if (signal?.aborted) { finishChanges(); emit({ type: "done", reason: "aborted" }); return "aborted"; }
-    const system = buildSystemPrompt({ workspace, mode, config, extraToolNames: extraTools.map((t) => t.name), subagent: depth > 0, unattended: depth === 0 && !ask });
+    // Past 60% of the context budget the older turns are summarized (twice at most per message, so it cannot loop).
+    if (depth === 0 && compactions < 2 && contextSize(session.messages) > (config.contextChars || CONTEXT_CHARS) * COMPACT_TRIGGER) {
+      compactions++;
+      try {
+        const r = await compactSession(session, { chat, config, signal });
+        if (r) { persist(); emit({ type: "notice", message: `Long conversation: ${r.replaced} earlier messages were summarized to save context (${Math.round(r.before / 1000)}k → ${Math.round(r.after / 1000)}k characters). The originals are archived.` }); }
+      } catch (err) {
+        if (signal?.aborted) { finishChanges(); emit({ type: "done", reason: "aborted" }); return "aborted"; }
+        emit({ type: "diagnostic", kind: "compact_failed", message: String(err.message).slice(0, 200) }); // fitContext still applies
+      }
+    }
+    const system = buildSystemPrompt({ workspace, mode, config, style: session.style || config.outputStyle, extraToolNames: extraTools.map((t) => t.name), deferredTools: deferOn, subagent: depth > 0, unattended: depth === 0 && !ask });
     // On the last allowed turn, ask for an answer instead of more tool calls, so a budget
     // stop still yields what was found.
     const last = turn === config.maxTurns && turn > 1;
@@ -247,7 +311,7 @@ export async function runTurn(o) {
 
     const images = [];
     for (const call of reply.toolCalls) {
-      const out = await executeCall(call, { byName, offered, mode, workspace, session, emit, approve, ask, signal, config, truncated: reply.finishReason === "length", recorder });
+      const out = await executeCall(call, { byName, offered, deferred, mode, workspace, session, emit, approve, ask, signal, config, truncated: reply.finishReason === "length", recorder });
       session.messages.push({ role: "tool", tool_call_id: call.id, content: out.text });
       noteUrls(session, out.text);
       for (const url of out.images) images.push({ tool: call.function.name, url });
@@ -267,7 +331,7 @@ export async function runTurn(o) {
   return "turn_limit";
 }
 
-async function executeCall(call, { byName, offered, mode, workspace, session, emit, approve, ask, signal, config, truncated, recorder }) {
+async function executeCall(call, { byName, offered, deferred, mode, workspace, session, emit, approve, ask, signal, config, truncated, recorder }) {
   const name = call.function.name;
   let args;
   try {
@@ -291,7 +355,7 @@ async function executeCall(call, { byName, offered, mode, workspace, session, em
 
   const tool = byName.get(name);
   if (!tool) return result(emit, call, name, false, `Unknown tool: ${name}`);
-  if (!offered.has(name)) return result(emit, call, name, false, `${name} is not available in ${mode} mode. Do not change anything in this mode.`);
+  if (!offered.has(name)) return result(emit, call, name, false, deferred?.has(name) ? `${name} is a connector tool that is not loaded yet. Call tool_search with its name (select:${name}) first, then use it on your next step.` : `${name} is not available in ${mode} mode. Do not change anything in this mode.`);
   // Arguments are checked against the tool's own schema before the gate and before the tool runs,
   // so nothing the schema does not allow (an extra field, a wrong type) reaches a tool.
   const problem = schemaProblem(tool.parameters, args);

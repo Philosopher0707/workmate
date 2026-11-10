@@ -250,3 +250,10 @@ Lesson: state shown in the header and state used by the tools must come from one
 known token formats, the keys WorkMate holds and `NAME=value` secrets when a task or log line is written, and `scrubStoredSessions`
 cleaned old files once. Lessons: (1) mask string VALUES (JSON.stringify replacer), not JSON text, where `\nKEY=` hides the word boundary;
 (2) the first generic pattern flagged numeric limits (`max_output_tokens`), found only by listing hit NAMES on real data, never values.
+
+## Compaction, slash commands, tool search (2026-11-10)
+Studied WorkBuddy 5.9.4 (REA + its shipped product.json): what mattered was behaviour WorkMate lacked, not its size. Lessons: (1) `fitContext`
+blanking tool output is not compaction: a text-heavy history had no way to shrink; summarize at a user-turn boundary so tool_call/result pairs
+stay together. (2) A command that rewrites history must not count itself as a kept turn (order matters). (3) A `const` destructured name reused
+for a `let` later in the same function hit the temporal dead zone only on the engine path: run the whole suite after touching a shared entry point.
+(4) Tool schemas were small here (20 built-ins = 11k chars), so defer only the connector tools, by measured size, not by count.

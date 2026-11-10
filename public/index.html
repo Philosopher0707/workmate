@@ -159,6 +159,7 @@ pre.mem { white-space: pre-wrap; background: var(--code); padding: 10px; border-
   <div id="todos"></div>
   <footer>
     <div class="composer">
+      <div id="cmdhint" class="small" style="display:none;padding:2px 4px"></div>
       <textarea id="input" placeholder="Describe a task… (Enter to send, Shift+Enter for a new line)"></textarea>
       <div class="row">
         <div class="modes" id="modes">
@@ -205,6 +206,7 @@ pre.mem { white-space: pre-wrap; background: var(--code); padding: 10px; border-
       <label>Backup models, tried in order when the main one is retired, rate-limited or failing (comma separated)</label><input name="fallbackModels">
       <label>Local addresses WorkMate may open without asking (your own dev servers, e.g. localhost:3000, localhost:3001)</label><input name="localOrigins">
       <div class="row"><span style="flex:1"><label>Max tokens per reply</label><input name="maxTokens"></span><span style="flex:1"><label>Max model turns per message</label><input name="maxTurns"></span><span style="flex:1"><label>Sub-agents at once (1-8)</label><input name="subagentParallel"></span></div>
+      <div class="row"><span style="flex:1"><label>Answer style (a task can override with /style)</label><select name="outputStyle"><option value="default">Default</option><option value="concise">Concise: result first, short</option><option value="proactive">Proactive: act on reasonable assumptions</option><option value="explanatory">Explanatory: say why</option><option value="learning">Learning: teach as it goes</option></select></span></div>
     </fieldset>
     <fieldset><legend>Web search</legend>
       <label>Search provider</label>
@@ -748,7 +750,7 @@ function setMode(m) { state.mode = m; document.querySelectorAll("#modes button")
 async function openSettings() {
   const s = await getJson("/api/settings");
   const f = $("#settingsForm");
-  for (const k of ["model", "fallbackModels", "briefTime", "engineApproval", "claudeModel", "codexModel", "claudeBin", "codexBin", "antigravityModel", "antigravityBin", "workbuddyModel", "workbuddyCli", "imageModel", "apiBase", "localOrigins", "maxTokens", "maxTurns", "subagentParallel", "searchProvider"]) f[k].value = s[k] ?? "";
+  for (const k of ["model", "fallbackModels", "briefTime", "engineApproval", "claudeModel", "codexModel", "claudeBin", "codexBin", "antigravityModel", "antigravityBin", "workbuddyModel", "workbuddyCli", "imageModel", "apiBase", "localOrigins", "maxTokens", "maxTurns", "subagentParallel", "searchProvider", "outputStyle"]) f[k].value = s[k] ?? "";
   for (const k of ["apiKey", "tavilyKey", "braveKey", "tgToken", "slApp", "slBot"]) f[k].value = "";
   $("#keyState").textContent = s.apiKey ? "(set)" : "(not set)";
   $("#tavilyState").textContent = s.tavilyKey ? "(set)" : ""; $("#braveState").textContent = s.braveKey ? "(set)" : "";
@@ -768,7 +770,7 @@ $("#settingsForm").addEventListener("submit", async (e) => {
   const f = e.target;
   const body = { features: { browserUse: f.browserUse.checked, computerUse: f.computerUse.checked },
     channels: { telegram: { enabled: f.tgEnabled.checked, token: f.tgToken.value.trim(), allowedChatIds: f.tgChats.value, allowedUserIds: f.tgUsers.value, notify: f.tgNotify.checked }, slack: { enabled: f.slEnabled.checked, appToken: f.slApp.value.trim(), botToken: f.slBot.value.trim(), allowedUserIds: f.slUsers.value } } };
-  for (const k of ["model", "fallbackModels", "briefTime", "engineApproval", "claudeModel", "codexModel", "claudeBin", "codexBin", "antigravityModel", "antigravityBin", "workbuddyModel", "workbuddyCli", "imageModel", "apiBase", "localOrigins", "maxTokens", "maxTurns", "subagentParallel", "searchProvider"]) body[k] = f[k].value.trim();
+  for (const k of ["model", "fallbackModels", "briefTime", "engineApproval", "claudeModel", "codexModel", "claudeBin", "codexBin", "antigravityModel", "antigravityBin", "workbuddyModel", "workbuddyCli", "imageModel", "apiBase", "localOrigins", "maxTokens", "maxTurns", "subagentParallel", "searchProvider", "outputStyle"]) body[k] = f[k].value.trim();
   for (const k of ["apiKey", "tavilyKey", "braveKey"]) if (f[k].value.trim()) body[k] = f[k].value.trim();
   try { await api("/api/settings", { method: "POST", body: JSON.stringify(body) }); $("#settingsDialog").close(); refresh(); }
   catch (err) { $("#setErr").textContent = err.message; }
@@ -776,6 +778,14 @@ $("#settingsForm").addEventListener("submit", async (e) => {
 
 $("#send").onclick = () => send();
 $("#stop").onclick = () => state.session && api(`/api/sessions/${state.session.id}/stop`, { method: "POST" });
+$("#input").addEventListener("input", () => {
+  const v = $("#input").value, hint = $("#cmdhint"), cmds = state.st?.commands || {};
+  const m = /^\/([a-z-]*)$/.exec(v);
+  const hits = m ? Object.entries(cmds).filter(([n]) => n.startsWith(m[1])) : [];
+  hint.style.display = hits.length ? "" : "none";
+  hint.innerHTML = hits.map(([n, d]) => `<button class="link" data-cmd="${esc(n)}" title="${esc(d)}">/${esc(n)}</button> <span>${esc(d.split(". ")[0].slice(0, 70))}</span>`).join(" · ");
+});
+$("#cmdhint").addEventListener("click", (e) => { const n = e.target.dataset?.cmd; if (n) { $("#input").value = `/${n} `; $("#cmdhint").style.display = "none"; $("#input").focus(); } });
 $("#input").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); } });
 $("#modes").onclick = (e) => e.target.dataset.mode && setMode(e.target.dataset.mode);
 $("#newTask").onclick = () => { if (state.busy) return; state.session = null; emptyState(); renderTodos([]); refresh(); $("#input").focus(); };

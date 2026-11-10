@@ -626,6 +626,245 @@
         "2026-11-10 start",
         "2026-11-10 done"
       ]
+    },
+    {
+      "id": "wb2-recon",
+      "title": "Study WorkBuddy 5.9.4 with REA and write the gap table",
+      "deps": [
+        "accounts-live"
+      ],
+      "gate": "plan",
+      "steps": [
+        "REA analyze app.asar (summary), read cli/product.json and resources",
+        "knowledge/workbuddy-5.9.4-gap.md"
+      ],
+      "done_when": "gap table committed",
+      "status": "done",
+      "log": [
+        "2026-11-10 start",
+        "2026-11-10 done"
+      ]
+    },
+    {
+      "id": "wb2-compact",
+      "title": "Context compaction: model summary replaces old turns, auto and /compact",
+      "deps": [
+        "wb2-recon"
+      ],
+      "gate": "commit",
+      "steps": [
+        "src/compact.js: cut at a user turn, summarize, archive the removed messages",
+        "auto-trigger in runTurn before a model call when over 60% of the budget, bounded to 2 per turn",
+        "tests: pairing stays valid, summary replaces, archive written, no loop"
+      ],
+      "done_when": "a long conversation shrinks and keeps working; test fails without it",
+      "status": "done",
+      "log": [
+        "2026-11-10 start",
+        "2026-11-10 done"
+      ]
+    },
+    {
+      "id": "wb2-commands",
+      "title": "Slash commands: /compact /init /security-review /style /help",
+      "deps": [
+        "wb2-compact"
+      ],
+      "gate": "commit",
+      "steps": [
+        "src/commands.js parse + expand",
+        "hook at the top of runTurn (top level, own loop)",
+        "tests"
+      ],
+      "done_when": "each command works through runTurn; unknown command is explained",
+      "status": "done",
+      "log": [
+        "2026-11-10 done"
+      ]
+    },
+    {
+      "id": "wb2-styles",
+      "title": "Output styles: default, concise, proactive, explanatory, learning",
+      "deps": [
+        "wb2-commands"
+      ],
+      "gate": "commit",
+      "steps": [
+        "style text in buildSystemPrompt; session.style via /style; default from settings",
+        "tests"
+      ],
+      "done_when": "the style reaches the system prompt; a bad name is refused",
+      "status": "done",
+      "log": [
+        "2026-11-10 done"
+      ]
+    },
+    {
+      "id": "wb2-toolsearch",
+      "title": "Tool search: defer MCP/browser/computer schemas until asked for",
+      "deps": [
+        "wb2-recon"
+      ],
+      "gate": "commit",
+      "steps": [
+        "tool_search tool; schemas loaded per turn state",
+        "only when extra tools exceed a threshold",
+        "tests with 30 fake tools: smaller request, calling a deferred tool works after search"
+      ],
+      "done_when": "request tool schema size drops; behaviour unchanged",
+      "status": "done",
+      "log": [
+        "2026-11-10 done"
+      ]
+    },
+    {
+      "id": "wb2-ship",
+      "title": "Docs, deploy, live check",
+      "deps": [
+        "wb2-compact",
+        "wb2-commands",
+        "wb2-styles",
+        "wb2-toolsearch"
+      ],
+      "gate": "commit",
+      "steps": [
+        "CONTEXT.md, AGENTS_LEARNING.md, graph regenerated",
+        "scripts/deploy-local.sh",
+        "live check against the real model"
+      ],
+      "done_when": "deployed and verified",
+      "status": "in_progress",
+      "log": [
+        "2026-11-10 start"
+      ]
+    },
+    {
+      "id": "wb2-worktree",
+      "title": "Git worktree isolation tool (enter/leave)",
+      "deps": [
+        "wb2-ship"
+      ],
+      "gate": "plan",
+      "steps": [
+        "deferred: changes session.workspace; needs a design with the folder-rebind rule and undo; not safe to rush"
+      ],
+      "done_when": "design accepted by the owner or the blocker removed",
+      "status": "todo",
+      "log": [
+        "2026-11-10 deferred: changes session.workspace; needs a design with the folder-rebind rule and undo; not safe to rush"
+      ]
+    },
+    {
+      "id": "wb2-forms",
+      "title": "Structured-input forms (AskUserForStructuredInput)",
+      "deps": [
+        "wb2-ship"
+      ],
+      "gate": "plan",
+      "steps": [
+        "deferred: needs a UI card and answer schema; ask_user covers choices today"
+      ],
+      "done_when": "design accepted by the owner or the blocker removed",
+      "status": "todo",
+      "log": [
+        "2026-11-10 deferred: needs a UI card and answer schema; ask_user covers choices today"
+      ]
+    },
+    {
+      "id": "wb2-workflow",
+      "title": "Deterministic workflow engine (like deep-research.workflow.js)",
+      "deps": [
+        "wb2-ship"
+      ],
+      "gate": "plan",
+      "steps": [
+        "deferred: design first: step types, parallel fan-out, bounds; the deep-research skill covers the main case"
+      ],
+      "done_when": "design accepted by the owner or the blocker removed",
+      "status": "todo",
+      "log": [
+        "2026-11-10 deferred: design first: step types, parallel fan-out, bounds; the deep-research skill covers the main case"
+      ]
+    },
+    {
+      "id": "wb2-lsp",
+      "title": "LSP code intelligence tool",
+      "deps": [
+        "wb2-ship"
+      ],
+      "gate": "plan",
+      "steps": [
+        "deferred: per-language servers to install: owner decision (download gate)"
+      ],
+      "done_when": "design accepted by the owner or the blocker removed",
+      "status": "todo",
+      "log": [
+        "2026-11-10 deferred: per-language servers to install: owner decision (download gate)"
+      ]
+    },
+    {
+      "id": "wb2-media",
+      "title": "view_image, image edit, video, audio transcription",
+      "deps": [
+        "wb2-ship"
+      ],
+      "gate": "plan",
+      "steps": [
+        "deferred: needs a multimodal/other model per capability; paid-model gate"
+      ],
+      "done_when": "design accepted by the owner or the blocker removed",
+      "status": "todo",
+      "log": [
+        "2026-11-10 deferred: needs a multimodal/other model per capability; paid-model gate"
+      ]
+    },
+    {
+      "id": "wb2-teams",
+      "title": "Agent teams and A2A",
+      "deps": [
+        "wb2-ship"
+      ],
+      "gate": "plan",
+      "steps": [
+        "deferred: no second agent runtime to talk to yet"
+      ],
+      "done_when": "design accepted by the owner or the blocker removed",
+      "status": "todo",
+      "log": [
+        "2026-11-10 deferred: no second agent runtime to talk to yet"
+      ]
+    },
+    {
+      "id": "wb2-im",
+      "title": "More IM channels (WeCom, Lark, DingTalk, QQ, Discord)",
+      "deps": [
+        "wb2-ship"
+      ],
+      "gate": "plan",
+      "steps": [
+        "deferred: need real accounts to verify: not verifiable here"
+      ],
+      "done_when": "design accepted by the owner or the blocker removed",
+      "status": "todo",
+      "log": [
+        "2026-11-10 deferred: need real accounts to verify: not verifiable here"
+      ]
+    },
+    {
+      "id": "wb2-bash-sandbox",
+      "title": "OS sandbox for the bash tool (sandbox-exec)",
+      "deps": [
+        "wb2-ship"
+      ],
+      "gate": "plan",
+      "steps": [
+        "deferred: ai-digest runs write nvm/pnpm caches; needs a profile proven against the real automation first"
+      ],
+      "done_when": "design accepted by the owner or the blocker removed",
+      "status": "todo",
+      "log": [
+        "2026-11-10 deferred: ai-digest runs write nvm/pnpm caches; needs a profile proven against the real automation first"
+      ]
     }
   ]
 }

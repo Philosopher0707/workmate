@@ -65,6 +65,7 @@ export const SETTING_KEYS = {
   maxTokens: "WORKMATE_MAX_TOKENS",
   maxTurns: "WORKMATE_MAX_TURNS",
   language: "WORKMATE_LANGUAGE",
+  outputStyle: "WORKMATE_OUTPUT_STYLE",
   tavilyKey: "TAVILY_API_KEY",
   braveKey: "BRAVE_API_KEY",
   searchProvider: "WORKMATE_SEARCH_PROVIDER",
@@ -109,6 +110,8 @@ export function loadConfig(overrides = {}) {
     subagentParallel: Number(get("WORKMATE_SUBAGENT_PARALLEL") || 3),
     // Characters of history sent per request (older tool output is elided beyond it).
     contextChars: Number(get("WORKMATE_CONTEXT_CHARS") || 400000),
+    // Answer style for every task unless /style changes it: default, concise, proactive, explanatory, learning.
+    outputStyle: get("WORKMATE_OUTPUT_STYLE") || "default",
     // Local addresses (host:port on this computer) web_fetch and browser_navigate may open without asking.
     localOrigins: get("WORKMATE_LOCAL_ORIGINS") || "",
     // Backup models, tried in order when the main one is retired, rate-limited or failing.
@@ -149,6 +152,7 @@ export function saveSettings(changes) {
     if ((k === "claudeBin" || k === "codexBin" || k === "antigravityBin" || k === "workbuddyCli") && s && !s.startsWith("/")) throw new Error(`${k} must be an absolute path`);
     if (k === "briefTime" && s && !/^([01]?\d|2[0-3]):[0-5]\d$/.test(s)) throw new Error("briefTime must be HH:MM (24-hour), or empty for none");
     if (k === "fallbackModels" && s && !s.split(/[\s,]+/).filter(Boolean).every((m) => MODEL_ID.test(m))) throw new Error("fallbackModels must be model ids like provider/model, separated by commas");
+    if (k === "outputStyle" && s && !["default", "concise", "proactive", "explanatory", "learning"].includes(s)) throw new Error("outputStyle must be default, concise, proactive, explanatory or learning");
     if (k === "localOrigins" && s && !s.split(/[\s,]+/).filter(Boolean).every((o) => /^(https?:\/\/)?(localhost|127\.0\.0\.1|\[::1\]):\d{1,5}$/.test(o))) throw new Error("localOrigins must be local host:port entries, e.g. localhost:3000, localhost:3001");
     if (s) current[env] = s; else delete current[env];
   }
