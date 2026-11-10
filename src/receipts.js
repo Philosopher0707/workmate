@@ -1,12 +1,13 @@
 // Receipts: checks WorkMate runs itself to decide whether a step really happened. A model's "done" is a claim; a receipt
-// is a file that exists and is fresh, a local URL that answers, a command that exits 0. A playbook step counts as done
+// is a file that exists and is fresh, a local URL that answers, a command that exits 0. A file can be typed by an agent with
+// a shell, so for anything that matters prefer a `command` receipt: WorkMate runs the proof itself. A playbook step counts as done
 // only when its receipt verifies. Every check is read-only except `command`, which needs the same approval as bash.
 import fs from "node:fs";
 import { resolveInWorkspace, runShell } from "./tools.js";
 import { isAllowedLocal, assertPublicUrl } from "./netguard.js";
 
 const KINDS = ["file", "http", "command"];
-const FIELDS = { file: ["file", "fresh_minutes", "contains", "matches", "json", "not_empty"], http: ["http", "status", "json", "contains"], command: ["command", "exit", "stdout_contains"] };
+const FIELDS = { file: ["file", "fresh_minutes", "contains", "matches", "json", "not_empty", "not_written_by_agent"], http: ["http", "status", "json", "contains"], command: ["command", "exit", "stdout_contains", "timeout_s"] };
 
 /** Substitute {{date}} (UTC), {{local_date}}, {{workspace}}. An unknown variable is an error, not an empty string. */
 export function fill(text, { workspace, now = new Date() }) {
@@ -29,6 +30,7 @@ export function validateExpect(expect, where = "expect") {
     for (const k of Object.keys(e)) if (!FIELDS[kind].includes(k)) errors.push(`${at}: unknown field "${k}" for a ${kind} check`);
     if (typeof e[kind] !== "string" || !e[kind].trim()) errors.push(`${at}: ${kind} must be a non-empty string`);
     if (e.fresh_minutes !== undefined && !(e.fresh_minutes > 0 && e.fresh_minutes <= 10080)) errors.push(`${at}: fresh_minutes must be 1-10080`);
+    if (e.timeout_s !== undefined && !(e.timeout_s >= 1 && e.timeout_s <= 1800)) errors.push(`${at}: timeout_s must be 1-1800`);
     if (e.matches !== undefined) { try { new RegExp(e.matches); } catch { errors.push(`${at}: matches is not a valid regular expression`); } }
     if (e.json !== undefined && (typeof e.json !== "object" || Array.isArray(e.json) || !e.json)) errors.push(`${at}: json must be an object of path: value`);
   });
@@ -58,6 +60,8 @@ async function checkOne(e, ctx) {
     let abs; try { abs = resolveInWorkspace(workspace, rel); } catch (err) { return { ok: false, evidence: `file ${rel}: ${err.message}` }; }
     let st; try { st = fs.statSync(abs); } catch { return { ok: false, evidence: `file ${rel} does not exist` }; }
     if (!st.isFile()) return { ok: false, evidence: `${rel} is not a file` };
+    // A report that is supposed to come from a command is not evidence if the agent typed it with its own file tools.
+    if (e.not_written_by_agent && ctx.agentWritten?.has(abs)) return { ok: false, evidence: `file ${rel} was written by the agent's own file tools, not produced by a command, so it proves nothing` };
     if (e.not_empty !== false && st.size === 0) return { ok: false, evidence: `file ${rel} is empty` };
     if (e.fresh_minutes !== undefined) {
       const age = (now.getTime() - st.mtimeMs) / 60000;
@@ -83,7 +87,7 @@ async function checkOne(e, ctx) {
   const command = fill(e.command, ctx);
   const verdict = ctx.approve ? await ctx.approve({ id: `receipt-${Date.now()}`, name: "bash", args: { command, why: "playbook receipt check" } }) : false;
   if (verdict !== true && verdict !== "always") return { ok: false, evidence: `command not run: ${typeof verdict === "string" ? verdict : "no approval to run it"}` };
-  const out = await runShell(command, workspace, signal);
+  const out = await runShell(command, workspace, signal, (e.timeout_s ?? 120) * 1000);
   const exit = Number((/^exit: (\S+)/.exec(out) || [])[1]);
   const want = e.exit ?? 0;
   if (exit !== want) return { ok: false, evidence: `\`${command.slice(0, 80)}\` exited ${Number.isNaN(exit) ? "abnormally" : exit}, wanted ${want}: ${out.split("\n").slice(1).join(" ").trim().slice(-120)}` };

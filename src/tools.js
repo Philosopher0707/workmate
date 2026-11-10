@@ -96,7 +96,7 @@ export async function killShellGroups(graceMs = KILL_GRACE_MS) {
   return live.length;
 }
 
-export function runShell(command, cwd, signal) {
+export function runShell(command, cwd, signal, timeoutMs = BASH_TIMEOUT_MS) {
   return new Promise((resolve) => {
     // Non-login shell: a login profile prints into every command's output (nvm warnings seen under npm)
     // and costs time; PATH is inherited from the process that started WorkMate.
@@ -119,7 +119,7 @@ export function runShell(command, cwd, signal) {
       killGroup("SIGTERM");
       hard = setTimeout(() => killGroup("SIGKILL"), KILL_GRACE_MS);
     };
-    const timer = setTimeout(() => stop(`\n[timed out after ${BASH_TIMEOUT_MS / 1000}s]`), BASH_TIMEOUT_MS);
+    const timer = setTimeout(() => stop(`\n[timed out after ${timeoutMs / 1000}s]`), timeoutMs);
     const onAbort = () => stop("\n[stopped]");
     signal?.addEventListener("abort", onAbort, { once: true });
     let exit = null;

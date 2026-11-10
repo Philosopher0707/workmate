@@ -271,3 +271,8 @@ strip backticked and path-like tokens before testing prose. (2) Verify what the 
 loop. (3) BM25 over history is enough here (659 passages, 34 ms): no embeddings; cache per file by mtime+size so a changed task is never
 served stale; one hit per task so one long task cannot fill the list.
 A live run found a recall flaw the tests did not: the best-scoring chunk of an earlier task was the user's short question, so the model read "no decision recorded". Fix: a matching question carries the start of its reply, and up to two passages per task are shown. Lesson: run every new retrieval tool once on the real model; the failure was in what the model could read, not in the ranking.
+
+## A receipt an agent can type is not a receipt (2026-11-10)
+Live: the model, blocked from write_file on the harness report, forged it with `echo` in bash. Prefer `command` receipts (WorkMate runs the
+proof); `not_written_by_agent` only stops the file tools, not a shell. Also: write receipt field names from the real artifact (`summary.overall`),
+not from a prompt's wording: the first real run is the only test of that.

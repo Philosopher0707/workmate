@@ -74,6 +74,16 @@ Study (REA + shipped files): `knowledge/workbuddy-5.9.4-gap.md`. Built and live-
   `/recall words [--all]` (no model call). Results are framed as history/data. Live: 659 passages searched in 34 ms cold, 2 ms warm.
 - Checks: `npm test` 167 tests.
 
+## Live playbook run on ai-digest (2026-11-10, evening)
+
+Ran `/playbook daily-maintenance` on the real project (bash only, 25-minute cap). It failed honestly at step 1 ("the agent hit an error"): the
+model's replies were cut by a 402 (below). Findings that changed the design: (1) the free model tried to write `latest-report.json` itself
+(file tool, refused) and then forged it with `echo` (bash): a file receipt is forgeable by an agent with a shell, so the harness step now uses a
+`command` receipt (WorkMate runs `.agent/setup.sh --full` itself, `timeout_s` up to 1800) plus `not_written_by_agent` on the file; (2) my
+playbook looked for `overall` but the real report has `summary.overall` (caught by running it for real); (3) the real harness was re-run
+afterwards to regenerate a genuine report (4/4 sensors pass). **OpenRouter:** key limit $5, used $1.71, so the key is fine; the 402 says the
+*account* can afford only ~2-4k tokens per reply: top up the OpenRouter account credit (not the key limit).
+
 ## What is running for the owner
 
 - **App:** `desktop/dist/WorkMate.app`, updated in place by `scripts/deploy-local.sh` (backup in

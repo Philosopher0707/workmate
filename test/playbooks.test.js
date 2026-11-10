@@ -115,3 +115,23 @@ test("unattended, a command receipt is refused unless bash is allowed; list, che
   assert.match((await play("/playbook nope", [])).report, /No playbook named "nope"\. Available: broken, cmdonly, demo, wrong/);
   assert.equal(listPlaybooks(dirs.workspace).length, 4);
 });
+
+test("a receipt file the agent typed itself is rejected when the step says it must come from a command (live run: the model tried to write the harness report)", async () => {
+  save({ name: "forge", steps: [{ id: "report", do: "Produce harness.json", expect: { file: "harness.json", json: { overall: "pass" }, not_written_by_agent: true }, attempts: 1 }] });
+  const r = await play("/playbook forge", [
+    { toolCalls: [{ name: "write_file", args: { path: "harness.json", content: JSON.stringify({ overall: "pass" }) } }] }, { content: "harness is green" },
+  ]);
+  assert.match(r.report, /^FAIL report — file harness\.json was written by the agent's own file tools, not produced by a command/m);
+  const honest = await play("/playbook forge", [{ toolCalls: [{ name: "bash", args: { command: `echo '{"overall":"pass"}' > harness.json` } }] }, { content: "ran it" }]);
+  assert.match(honest.report, /^PASS report — file harness\.json/m, "a command-produced file passes");
+});
+
+test("command receipts take their own timeout (a harness run needs more than two minutes)", async () => {
+  assert.deepEqual(validateExpect({ command: "x", timeout_s: 0 }), ["expect[0]: timeout_s must be 1-1800"]);
+  assert.deepEqual(validateExpect({ command: "x", timeout_s: 900 }), []);
+  const slow = await checkReceipt({ command: "sleep 3; echo done", stdout_contains: "done", timeout_s: 10 }, { workspace: dirs.workspace, approve: async () => true });
+  assert.equal(slow.ok, true, slow.evidence);
+  const cut = await checkReceipt({ command: "sleep 5", timeout_s: 1 }, { workspace: dirs.workspace, approve: async () => true });
+  assert.equal(cut.ok, false);
+  assert.match(cut.evidence, /exited/);
+});

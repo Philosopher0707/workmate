@@ -6,6 +6,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { projectDir, userDir } from "./config.js";
 import { checkReceipt, validateExpect, fill } from "./receipts.js";
+import { resolveInWorkspace } from "./tools.js";
 
 export const MAX_STEPS = 30;
 export const MAX_ATTEMPTS = 5;
@@ -66,8 +67,13 @@ export const EXAMPLE = {
 export async function runPlaybook(pb, { session, config, emit, signal, approve, ask, chat, runTurn, now = () => new Date() }) {
   const results = [];
   let aborted = false;
-  const stepEmit = (e) => { if (e.type !== "done") emit(e); };
-  const ctxFor = () => ({ workspace: session.workspace, config, signal, approve, now: now() });
+  // Files the agent wrote with write_file/edit_file during the run: a receipt marked not_written_by_agent rejects them.
+  const agentWritten = new Set();
+  const stepEmit = (e) => {
+    if (e.type === "tool_call" && (e.name === "write_file" || e.name === "edit_file") && e.args?.path) { try { agentWritten.add(resolveInWorkspace(session.workspace, e.args.path)); } catch { /* outside: not a receipt candidate */ } }
+    if (e.type !== "done") emit(e);
+  };
+  const ctxFor = () => ({ workspace: session.workspace, config, signal, approve, now: now(), agentWritten });
   for (let i = 0; i < pb.steps.length && !aborted; i++) {
     const step = pb.steps[i];
     const label = `${i + 1}/${pb.steps.length} ${step.title || step.id}`;
