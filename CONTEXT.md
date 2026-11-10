@@ -28,6 +28,17 @@ Lessons with evidence: `AGENTS_LEARNING.md`.
   is constant-time. Real-browser checks pass under the CSP (`scripts/ui-check-*.mjs`; the accounts one had a stale expectation).
 - Antigravity read-only is OS-enforced (above). Not applied to WorkBuddy/Codex (Codex has its own sandbox; WorkBuddy unverified).
 
+## Round 2 (2026-11-10): budget guard, folder tag, automation health
+
+- **Budget guard (`src/llm.js`):** a 402 "can only afford N" lowers the reply limit to 90% of N (min 1024), retries at once and
+  remembers it 10 min per model. A hopeless balance is still an error (then the backup-model chain). Seen live: key could pay
+  6416 of 16384.
+- **Folder tag:** task rows show the folder when it is not the chosen one; the composer shows "📁 folder" (files are written only
+  there). A person's message rebinds an old task to the chosen folder (notice, `session_rebound` log).
+- **Automation health:** `failStreak`, `failingSince`, `lastOkAt` per automation; with notify "failures" a standing failure is
+  announced on runs 1, 3, 10 (then daily-ish) and its recovery once; the list shows "failing N runs in a row" / "ok".
+- Checks: `scripts/ui-check-folder-tag.mjs` (real browser), `npm test` 140/140.
+
 ## What is running for the owner
 
 - **App:** `desktop/dist/WorkMate.app`, updated in place by `scripts/deploy-local.sh` (backup in

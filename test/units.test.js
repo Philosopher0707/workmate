@@ -261,3 +261,15 @@ test("OpenRouter web search reads url_citation annotations and needs at least on
     await assert.rejects(webSearch("q", 5, cfg), /returned no web results/);
   } finally { await stub.close(); }
 });
+
+test("recordRun counts runs that went bad in a row and remembers the last good one", async () => {
+  const { automationUpdate, recordRun, loadAutomations } = await import("../src/automations.js");
+  const a = automationUpdate({ mode: "create", title: "streak", prompt: "p", scheduleType: "recurring", rrule: "FREQ=HOURLY;INTERVAL=4" }, dirs.workspace);
+  assert.deepEqual(recordRun(a.id, new Date(), "completed", [], "ok", true), { streak: 1, prev: 0 });
+  assert.deepEqual(recordRun(a.id, new Date(), "completed", [], "ok", true), { streak: 2, prev: 1 });
+  const bad = loadAutomations().find((x) => x.id === a.id);
+  assert.equal(bad.failStreak, 2); assert.ok(bad.failingSince); assert.equal(bad.lastOkAt, undefined);
+  assert.deepEqual(recordRun(a.id, new Date(), "completed", [], "ok", false), { streak: 0, prev: 2 });
+  const good = loadAutomations().find((x) => x.id === a.id);
+  assert.equal(good.failStreak, 0); assert.ok(good.lastOkAt); assert.equal(good.failingSince, undefined);
+});

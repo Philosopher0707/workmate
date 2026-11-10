@@ -20,11 +20,17 @@ export function failLines(text, max = 3) {
  * Whether and what to say about a finished automation run. `a.notify`: "failures" (default) | "always" | "never".
  * Returns { title, body, level } or null.
  */
-export function automationMessage(a, { outcome, problems = [], answer = "", didNothing = false, error }) {
+export function automationMessage(a, { outcome, problems = [], answer = "", didNothing = false, error, streak, prev = 0 }) {
   const mode = a.notify || "failures";
   if (mode === "never") return null;
   const fails = failLines(answer);
   const bad = outcome !== "completed" || didNothing || fails.length > 0 || problems.length > 0;
+  // A failure that stands is reported on its first run, on the third, the tenth and then daily-ish, and its end is
+  // reported once: a 4-hourly watchdog that stays red must not push six notices a day. (streak undefined = every run.)
+  if (mode === "failures" && streak !== undefined) {
+    if (!bad && prev > 0) return { title: `✓ ${a.title}`, body: `Recovered after ${prev} failing run${prev === 1 ? "" : "s"} in a row.`, level: "info" };
+    if (bad && !(streak === 1 || streak === 3 || streak === 10 || (streak > 10 && streak % 24 === 0))) return null;
+  }
   if (!bad && mode !== "always") return null;
   let body;
   if (didNothing) body = `Did nothing: ${String(error || "the model did not answer").split("\n")[0].slice(0, 160)}`;
@@ -33,6 +39,7 @@ export function automationMessage(a, { outcome, problems = [], answer = "", didN
   else if (fails.length) body = fails.join("\n");
   else if (problems.length) body = `${problems.length} step(s) failed or were refused, e.g. ${String(problems[0]).slice(0, 140)}`;
   else body = String(answer).split("\n").filter((l) => l.trim()).slice(-3).join("\n").slice(0, 400) || "Finished.";
+  if (bad && streak > 1) body = `Still failing: ${streak} runs in a row. ${body}`;
   return { title: `${bad ? "⚠ " : "✓ "}${a.title}`, body, level: bad ? "warn" : "info" };
 }
 

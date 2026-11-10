@@ -80,3 +80,19 @@ test("the morning brief sums up the last 24 hours without a model, once a day at
   assert.equal(briefDue("09:30", new Date(nine.getTime() + 3600000)), false, "once a day");
   assert.equal(briefDue("", nine), false);
 });
+
+test("a standing failure is announced on runs 1, 3 and 10, quiet between, and its recovery once", async () => {
+  const { automationMessage } = await import("../src/notify.js");
+  const a = { title: "watchdog", notify: "failures" };
+  const bad = (streak) => automationMessage(a, { outcome: "completed", answer: "FAIL harness — stale report", streak, prev: streak - 1 });
+  assert.match(bad(1).body, /stale report/);
+  assert.equal(bad(2), null);
+  assert.match(bad(3).body, /^Still failing: 3 runs in a row/);
+  assert.equal(bad(4), null);
+  assert.ok(bad(10));
+  assert.equal(bad(11), null);
+  const ok = automationMessage(a, { outcome: "completed", answer: "all PASS", streak: 0, prev: 5 });
+  assert.match(ok.body, /Recovered after 5 failing runs/);
+  assert.equal(automationMessage(a, { outcome: "completed", answer: "all PASS", streak: 0, prev: 0 }), null, "healthy and was healthy: silent");
+  assert.ok(automationMessage({ ...a, notify: "always" }, { outcome: "completed", answer: "FAIL x", streak: 2, prev: 1 }), "'always' still reports every run");
+});

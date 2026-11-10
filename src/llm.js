@@ -10,6 +10,14 @@ export class LLMError extends Error {
   }
 }
 
+// OpenRouter reserves the whole max_tokens against the key's remaining credit and answers 402 "...but can only afford N".
+// WorkMate then lowers the reply limit to what the key can pay for (and remembers it for a while) instead of failing.
+const MIN_AFFORDED_TOKENS = 1024;
+const AFFORD_MEMORY_MS = 10 * 60000;
+const affordCap = new Map(); // apiBase|model -> { tokens, until }
+export const resetAffordCap = () => affordCap.clear();
+export const affordedTokens = (body) => { const m = /can only afford (\d+)/i.exec(String(body)); return m ? Math.floor(Number(m[1]) * 0.9) : null; };
+
 export const RETRY_DELAYS_MS = [1000, 2000, 4000, 8000]; // one retry per entry, then give up
 const MAX_RETRY_AFTER_MS = 30000;
 // A request with no bytes at all (not even SSE keep-alive comments) for this long is stalled.
@@ -50,6 +58,9 @@ function retryAfterMs(res, fallback) {
 export async function streamChat(config, { messages, tools, toolChoice, signal, onDelta = () => {}, onRetry = () => {} }) {
   if (!config.apiKey) throw new LLMError("No API key: set OPENROUTER_API_KEY (or WORKMATE_API_KEY).");
   const body = { model: config.model, messages, stream: true, max_tokens: config.maxTokens };
+  const capKey = `${config.apiBase}|${config.model}`;
+  const known = affordCap.get(capKey);
+  if (known && known.until > Date.now() && known.tokens < body.max_tokens) body.max_tokens = known.tokens;
   if (tools && tools.length) body.tools = tools;
   if (toolChoice && body.tools) body.tool_choice = toolChoice;
   const delays = config.retryDelaysMs ?? RETRY_DELAYS_MS;
@@ -83,6 +94,13 @@ export async function streamChat(config, { messages, tools, toolChoice, signal, 
       clearTimeout(timer);
       const text = await res.text().catch(() => "");
       const retryable = res.status === 429 || res.status >= 500;
+      const afford = res.status === 402 ? affordedTokens(text) : null;
+      if (afford && afford >= MIN_AFFORDED_TOKENS && afford < body.max_tokens) {
+        body.max_tokens = afford;
+        affordCap.set(capKey, { tokens: afford, until: Date.now() + AFFORD_MEMORY_MS });
+        onRetry({ attempt: attempt + 1, reason: `the key's credit covers ${afford} tokens per reply, so the reply limit was lowered to that` });
+        continue;
+      }
       if (retryable && canRetry) { onRetry({ attempt: attempt + 1, reason: `HTTP ${res.status}` }); await sleep(retryAfterMs(res, delays[attempt]), signal); continue; }
       throw new LLMError(explain(res.status, text), { status: res.status, retryable });
     }

@@ -566,3 +566,25 @@ test("model ids with stray punctuation are refused in Settings", async () => {
   assert.throws(() => saveSettings({ fallbackModels: "a/b:free., c/d" }), /fallbackModels/);
   assert.doesNotThrow(() => saveSettings({ model: "nvidia/nemotron-3.5-super-vl:free" }));
 });
+
+test("a 402 'can only afford N' lowers the reply limit to what the key can pay for, once, and remembers it", async () => {
+  const { resetAffordCap } = await import("../src/llm.js");
+  resetAffordCap();
+  const afford = '{"error":{"message":"This request requires more credits, or fewer max_tokens. You requested up to 16384 tokens, but can only afford 6416.","code":402}}';
+  const stub = await stubModel([{ status: 402, body: afford }, { content: "ok" }, { content: "again" }]);
+  try {
+    const cfg = { ...testConfig(stub.apiBase), maxTokens: 16384 };
+    const retries = [];
+    const r = await streamChat(cfg, { messages: [{ role: "user", content: "hi" }], onRetry: (x) => retries.push(x.reason) });
+    assert.equal(r.content, "ok");
+    assert.deepEqual(stub.requests.map((q) => q.body.max_tokens), [16384, 5774], "second request fits the credit (90% of 6416)");
+    assert.match(retries[0], /covers 5774 tokens/);
+    await streamChat(cfg, { messages: [{ role: "user", content: "hi" }] });
+    assert.equal(stub.requests[2].body.max_tokens, 5774, "remembered: no second 402 round trip");
+    // A hopeless balance is still an error, with the provider's words.
+    resetAffordCap();
+    const poor = await stubModel([{ status: 402, body: afford.replace("6416", "300") }]);
+    await assert.rejects(() => streamChat({ ...testConfig(poor.apiBase), maxTokens: 16384 }, { messages: [] }), /lack of credit/);
+    await poor.close();
+  } finally { await stub.close(); resetAffordCap(); }
+});

@@ -39,6 +39,8 @@ aside h2 { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; co
 .row-item { display: flex; justify-content: space-between; align-items: center; gap: 6px; padding: 3px 8px; font-size: 12.5px; }
 .row-item span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .small { font-size: 12px; color: var(--muted); }
+.ftag { font-size: 10px; color: var(--muted); border: 1px solid var(--line, #8884); border-radius: 8px; padding: 0 5px; margin-left: 6px; white-space: nowrap; }
+#scope { font-size: 12px; color: var(--muted); align-self: center; max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
 #topbar { display: flex; justify-content: space-between; align-items: center; padding: 8px 16px; border-bottom: 1px solid var(--line); font-size: 12.5px; color: var(--muted); gap: 8px; }
 #log { flex: 1; overflow-y: auto; padding: 24px max(16px, calc(50% - 380px)); }
@@ -164,6 +166,7 @@ pre.mem { white-space: pre-wrap; background: var(--code); padding: 10px; border-
           <button data-mode="plan" title="Think first, do second">Plan</button>
           <button data-mode="ask" title="Talk only, hands off">Ask</button>
         </div>
+        <span id="scope"></span>
         <button id="runOn" title="Run on: the engine and account this task uses"><span class="dot"></span><span class="t">WorkMate</span><span>▾</span></button>
         <div><button id="stop" style="display:none">Stop</button> <button class="primary" id="send">Send</button></div>
       </div>
@@ -322,6 +325,7 @@ async function refresh() {
   const st = state.st = await getJson("/api/state");
   const resting = (st.models || []).filter((m) => m.resting);
   const active = (st.models || []).find((m) => !m.resting)?.model || st.model;
+  { const sc = $("#scope"); if (sc) { const f = String(state.session?.title || "").startsWith("⏰") && state.session.workspace ? state.session.workspace : st.workspace; sc.textContent = `📁 ${f.split("/").filter(Boolean).pop() || "/"}`; sc.title = `Files are written only inside ${f}`; } }
   $("#meta").textContent = `📁 ${st.workspace} · ${active}${active !== st.model ? ` (backup; ${st.model} is resting)` : ""}`;
   $("#meta").title = (st.models || []).map((m) => `${m.resting ? "⏸" : "●"} ${m.model}${m.resting ? ` — ${m.kind} until ${new Date(m.until).toLocaleTimeString()}` : ""}`).join("\n");
   const b = $("#banner");
@@ -330,7 +334,7 @@ async function refresh() {
   else b.style.display = "none";
   renderRunOn();
   renderSessions();
-  $("#autos").innerHTML = st.automations.map((a) => `<div class="item" title="${esc(a.prompt)}">${a.enabled ? "⏰" : "⏸"} ${esc(a.title)}<div class="small">${a.nextRunAt ? "next " + new Date(a.nextRunAt).toLocaleString() : "no next run"}${(() => { const f = (String(a.lastSummary || "").match(/^\s*(?:[-*•]\s*)?(?:\*\*)?(?:FAIL|FAILED|❌)\b.*$/gim) || []); return f.length ? ` · <span class="error" title="${esc(f.join("\n"))}">⚠ ${esc(f[0].replace(/\*\*/g, "").trim().slice(0, 70))}</span>` : ""; })()}${a.lastProblems ? ` · <span class="error" title="${esc((a.lastProblemSample || []).join("\n"))}">⚠ last run: ${a.lastProblems} step(s) failed or refused</span>` : ""} · <button class="link" data-run="${a.id}">run now</button> · <button class="link" data-notify="${a.id}" title="When to notify you about a run">alerts: ${esc(a.notify || "failures")}</button> · <button class="link" data-perm="${a.id}">permissions${(a.allowedTools || []).length ? ` (${esc(a.allowedTools.join(", "))})` : ""}</button> · <button class="link" data-del="${a.id}">delete</button></div></div>`).join("") || '<div class="small" style="padding:0 8px">none</div>';
+  $("#autos").innerHTML = st.automations.map((a) => `<div class="item" title="${esc(a.prompt)}">${a.enabled ? "⏰" : "⏸"} ${esc(a.title)}<div class="small">${a.nextRunAt ? "next " + new Date(a.nextRunAt).toLocaleString() : "no next run"}${a.failStreak ? ` · <span class="error" title="failing since ${esc(a.failingSince || "")}${a.lastOkAt ? "; last good run " + esc(new Date(a.lastOkAt).toLocaleString()) : "; no good run recorded"}">⚠ failing ${a.failStreak} run${a.failStreak === 1 ? "" : "s"} in a row</span>` : a.lastOkAt ? ` · <span title="last good run ${esc(new Date(a.lastOkAt).toLocaleString())}">✓ ok</span>` : ""}${(() => { const f = (String(a.lastSummary || "").match(/^\s*(?:[-*•]\s*)?(?:\*\*)?(?:FAIL|FAILED|❌)\b.*$/gim) || []); return f.length ? ` · <span class="error" title="${esc(f.join("\n"))}">⚠ ${esc(f[0].replace(/\*\*/g, "").trim().slice(0, 70))}</span>` : ""; })()}${a.lastProblems ? ` · <span class="error" title="${esc((a.lastProblemSample || []).join("\n"))}">⚠ last run: ${a.lastProblems} step(s) failed or refused</span>` : ""} · <button class="link" data-run="${a.id}">run now</button> · <button class="link" data-notify="${a.id}" title="When to notify you about a run">alerts: ${esc(a.notify || "failures")}</button> · <button class="link" data-perm="${a.id}">permissions${(a.allowedTools || []).length ? ` (${esc(a.allowedTools.join(", "))})` : ""}</button> · <button class="link" data-del="${a.id}">delete</button></div></div>`).join("") || '<div class="small" style="padding:0 8px">none</div>';
   $("#mcp").innerHTML = st.mcp.map((m) => `<div class="row-item" title="${esc(m.target)}${m.error ? "\n" + esc(m.error) : ""}"><span>${m.connected ? "●" : m.error ? '<span class="error">✗</span>' : "○"} ${esc(m.name)} <span class="small">${m.connected ? m.tools + " tools" : m.trusted ? (m.error ? "failed" : "off") : "not trusted"}</span></span>${m.trusted ? `<button class="link" data-untrust="${esc(m.name)}">untrust</button>` : `<button class="link" data-trust="${esc(m.name)}">Trust</button>`}</div>`).join("") || '<div class="small" style="padding:0 8px">none; ask WorkMate to add one</div>';
   $("#skills").innerHTML = st.skills.map((s) => `<div class="row-item" title="${esc(s.description)}"><span>${s.enabled ? "●" : "○"} ${esc(s.name)} <span class="small">${s.level}</span></span><button class="link" data-skill="${esc(s.name)}" data-on="${s.enabled ? 0 : 1}">${s.enabled ? "disable" : "enable"}</button></div>`).join("");
   const ch = st.settings.channels || {};
@@ -503,7 +507,7 @@ function renderSessions() {
   rerendering = true;
   $("#sessions").innerHTML = visible.slice(0, 200).map((s) => `<div class="item sess ${state.session?.id === s.id ? "active" : ""}" data-id="${s.id}" title="${esc(s.title)}">${renaming === s.id
     ? `<input data-rename="${s.id}" value="${esc(s.title)}" maxlength="120">`
-    : `<span class="t">${s.pinned ? "📌 " : ""}${st.running.includes(s.id) ? "◐ " : ""}${esc(s.title)}</span><button class="dots" data-menu="${s.id}" aria-label="Task actions">⋯</button>`}</div>`).join("")
+    : `<span class="t">${s.pinned ? "📌 " : ""}${st.running.includes(s.id) ? "◐ " : ""}${esc(s.title)}${s.workspace && s.workspace !== st.workspace ? `<span class="ftag" title="Started in ${esc(s.workspace)}${s.automation ? " (a scheduled run keeps its folder)" : "; sending a message moves it to the current folder"}">${esc(s.workspace.split("/").filter(Boolean).pop() || "/")}</span>` : ""}</span><button class="dots" data-menu="${s.id}" aria-label="Task actions">⋯</button>`}</div>`).join("")
     || `<div class="small" style="padding:0 8px">${q ? "no matching tasks" : "none yet"}</div>`;
   rerendering = false;
   const inp = $("#sessions [data-rename]");

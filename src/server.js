@@ -164,11 +164,12 @@ export async function startServer({ workspace, config, port = 4317, host = "127.
       .then((outcome) => {
         const list = problems();
         const answer = session.messages.filter((m) => m.role === "assistant" && m.content).at(-1)?.content || "";
-        recordRun(a.id, new Date(), outcome, list, answer);
         const didNothing = !run.events.some((e) => e.type === "tool_result");
         const fails = failLines(answer); // the run's own verdict counts as much as failed tools
+        const bad = outcome !== "completed" || (didNothing && outcome !== "completed") || fails.length > 0 || list.length > 0;
+        const { streak, prev } = recordRun(a.id, new Date(), outcome, list, answer, bad);
         logEvent(outcome !== "completed" ? "error" : list.length || fails.length ? "warn" : "info", "automation_end", { automation: a.id, title: a.title, session: session.id, outcome, problems: list.length, fails: fails.length, sample: [...fails, ...list].slice(0, 3).join(" | "), error: session.lastError?.message });
-        const msg = automationMessage(a, { outcome, problems: list, answer, didNothing: didNothing && outcome !== "completed", error: session.lastError?.message });
+        const msg = automationMessage(a, { outcome, problems: list, answer, didNothing: didNothing && outcome !== "completed", error: session.lastError?.message, streak, prev });
         if (msg) notify({ ...msg, sessionId: session.id });
         // A run that failed before doing anything (network down after a wake, provider hiccup) gets one retry.
         if (outcome === "error" && didNothing && !a._retry && !closed) {

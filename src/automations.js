@@ -138,10 +138,20 @@ export function automationUpdate(input, workspace) {
 }
 
 /** Mark a run and compute the next one. */
-export function recordRun(id, at = new Date(), outcome = "ok", problems = [], summary) {
+/**
+ * Record a finished run. `bad` is the caller's verdict (a failed run, failed steps, or FAIL lines in its own answer);
+ * without it only the outcome and problems count. Tracks how many runs in a row went bad so a standing failure is
+ * reported once, then again if it persists, then as recovered, instead of on every run. Returns { streak, prev }.
+ */
+export function recordRun(id, at = new Date(), outcome = "ok", problems = [], summary, bad) {
   const list = loadAutomations();
   const a = list.find((x) => x.id === id);
-  if (!a) return;
+  if (!a) return { streak: 0, prev: 0 };
+  const failed = bad ?? (!["ok", "completed"].includes(outcome) || problems.length > 0);
+  const prev = a.failStreak || 0;
+  a.failStreak = failed ? prev + 1 : 0;
+  if (!failed) a.lastOkAt = at.toISOString();
+  if (failed && !prev) a.failingSince = at.toISOString(); else if (!failed) delete a.failingSince;
   a.lastRunAt = at.toISOString();
   a.lastOutcome = outcome;
   // Steps that failed or were refused: a run that "completed" without doing them did not succeed.
@@ -152,6 +162,7 @@ export function recordRun(id, at = new Date(), outcome = "ok", problems = [], su
   a.nextRunAt = n ? n.toISOString() : null;
   if (!n) a.enabled = a.scheduleType === "once" ? false : a.enabled;
   save(list);
+  return { streak: a.failStreak, prev };
 }
 
 export function dueAutomations(now = new Date()) {
