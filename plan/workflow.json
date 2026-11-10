@@ -603,9 +603,10 @@
         "composer picker popover"
       ],
       "done_when": "real-browser checks with real clicks",
-      "status": "in_progress",
+      "status": "done",
       "log": [
-        "2026-11-10 start"
+        "2026-11-10 start",
+        "2026-11-10 done"
       ]
     },
     {
@@ -620,8 +621,10 @@
         "merge, deploy"
       ],
       "done_when": "live app shows real account status",
-      "status": "todo",
-      "log": []
+      "status": "in_progress",
+      "log": [
+        "2026-11-10 start"
+      ]
     }
   ]
 }
