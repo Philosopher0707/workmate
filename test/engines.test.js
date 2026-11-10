@@ -13,7 +13,7 @@ import { detectEngines, explainEngineError } from "../src/engines.js";
 const dirs = tempDirs();
 after(() => dirs.cleanup());
 const FIX = path.join(path.dirname(fileURLToPath(import.meta.url)), "fixtures");
-const config = { ...testConfig("http://127.0.0.1:9/v1"), claudeBin: path.join(FIX, "fake-claude.cjs"), codexBin: path.join(FIX, "fake-codex.cjs"), antigravityBin: path.join(FIX, "fake-agy.cjs") };
+const config = { ...testConfig("http://127.0.0.1:9/v1"), claudeBin: path.join(FIX, "fake-claude.cjs"), codexBin: path.join(FIX, "fake-codex.cjs"), antigravityBin: path.join(FIX, "fake-agy.cjs"), workbuddyCli: path.join(FIX, "fake-codebuddy.cjs") };
 const run = async (engine, text, { mode = "agent", session, cfg = {} } = {}) => {
   const s = session || Object.assign(createSession(dirs.workspace), { engine });
   const events = [];
@@ -89,7 +89,7 @@ test("engine failures are explained: not signed in, usage limit, not installed; 
 
 test("the daemon lists installed engines and a task's engine is set through the API", async () => {
   const list = await detectEngines(config, { fresh: true });
-  assert.deepEqual(list.map((e) => [e.id, e.available, e.version, e.experimental]), [["claude", true, "2.1.292 (Claude Code)", false], ["codex", true, "codex-cli 0.166.0", false], ["antigravity", true, "1.0.2-R2040.1", true]]);
+  assert.deepEqual(list.map((e) => [e.id, e.available, e.version, e.experimental]), [["claude", true, "2.1.292 (Claude Code)", false], ["codex", true, "codex-cli 0.166.0", false], ["antigravity", true, "1.0.2-R2040.1", true], ["workbuddy", true, "2.165.0", false]]);
   const stub = await stubModel([{ content: "x" }]);
   const srv = await startServer({ workspace: dirs.workspace, config: { ...testConfig(stub.apiBase), claudeBin: config.claudeBin, codexBin: config.codexBin }, port: 0, scheduler: false, mcp: false, channels: false });
   const api = (p, init = {}) => fetch(new URL(p, srv.url), { ...init, headers: { "content-type": "application/json", "x-workmate-token": srv.token } });
@@ -128,4 +128,25 @@ test("an engine that macOS kills at start is explained, not shown as a bare fail
   const { events, outcome } = await run("antigravity", "KILLME", { cfg });
   assert.equal(outcome, "error");
   assert.match(events.find((e) => e.type === "error").message, /could not start: macOS refused to run its program/);
+});
+
+test("WorkBuddy (CodeBuddy) engine: the CLI inside WorkBuddy, run with Node, Claude-shaped events, resume, sign-in hint", async () => {
+  const cfg = { workbuddyCli: path.join(FIX, "fake-codebuddy.cjs") };
+  const { s, events, outcome } = await run("workbuddy", "read the note", { cfg });
+  assert.equal(outcome, "completed");
+  assert.deepEqual(events.filter((e) => e.type === "tool_call").map((e) => e.name), ["Read"]);
+  assert.match(events.filter((e) => e.type === "text").map((e) => e.delta).join(""), /codebuddy says hello/);
+  const c = call("fake-codebuddy-call.json");
+  assert.deepEqual(c.args.slice(0, 5), ["-p", "--output-format", "stream-json", "--permission-mode", "acceptEdits"]);
+  assert.equal(c.args.at(-1), "read the note", "the prompt is the last argument");
+  await run("workbuddy", "next", { session: getSession(s.id), cfg });
+  assert.ok(call("fake-codebuddy-call.json").args.join(" ").includes("--resume 01a1c3ea-5ca9"));
+  const login = await run("workbuddy", "LOGIN", { cfg });
+  assert.equal(login.outcome, "error");
+  assert.match(login.events.find((e) => e.type === "error").message, /WorkBuddy \(CodeBuddy\) is not signed in[\s\S]*type \/login/);
+  const { resolveCommand } = await import("../src/engines.js");
+  const rc = resolveCommand("workbuddy", cfg);
+  assert.match(rc.cmd, /node$/);
+  assert.deepEqual(rc.prefix, [cfg.workbuddyCli]);
+  assert.equal(resolveCommand("workbuddy", { workbuddyCli: "/nonexistent.mjs" }), null);
 });

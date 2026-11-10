@@ -21,7 +21,36 @@ export const ENGINES = {
   // from agy's own release notes (init, step_update with tool_info, result with finished_reason) and are read
   // tolerantly until a live run confirms them.
   antigravity: { label: "Antigravity", bin: "agy", experimental: true },
+  // WorkBuddy's own agent: the CodeBuddy Code CLI bundled inside the WorkBuddy app, run with Node. Its headless
+  // output is Claude Code's stream-json, so it shares that translation. It needs its own sign-in (once, in a
+  // terminal: start it and type /login); WorkMate does not take the WorkBuddy app's session.
+  workbuddy: { label: "WorkBuddy (CodeBuddy)", script: "/Applications/WorkBuddy AI.app/Contents/Resources/app.asar.unpacked/cli/dist/codebuddy-lite-wb.mjs", shape: "claude" },
 };
+
+/** How to start an engine: { cmd, prefix } (prefix = arguments before its own), or null when not found. */
+export function resolveCommand(id, config = {}) {
+  const e = ENGINES[id];
+  if (!e) return null;
+  if (e.script) {
+    const script = config[`${id}Cli`] || e.script;
+    if (!fs.existsSync(script)) return null;
+    const node = findOnPath("node");
+    if (node) return { cmd: node, prefix: [script], env: {} };
+    // Inside the desktop app, Electron's own Node runs it.
+    if (process.versions.electron) return { cmd: process.execPath, prefix: [script], env: { ELECTRON_RUN_AS_NODE: "1" } };
+    return null;
+  }
+  const bin = findBinary(id, config);
+  return bin ? { cmd: bin, prefix: [], env: {} } : null;
+}
+
+function findOnPath(name) {
+  for (const dir of childPath().split(":")) {
+    const p = path.join(dir, name);
+    try { fs.accessSync(p, fs.constants.X_OK); return p; } catch { /* next */ }
+  }
+  return null;
+}
 
 export const childPath = () => [...new Set([...(process.env.PATH || "").split(":").filter(Boolean), ...EXTRA_PATH])].join(":");
 
@@ -29,11 +58,7 @@ export const childPath = () => [...new Set([...(process.env.PATH || "").split(":
 export function findBinary(id, config = {}) {
   const set = config[`${id}Bin`];
   if (set) return fs.existsSync(set) ? set : null;
-  for (const dir of childPath().split(":")) {
-    const p = path.join(dir, ENGINES[id].bin);
-    try { fs.accessSync(p, fs.constants.X_OK); return p; } catch { /* next */ }
-  }
-  return null;
+  return ENGINES[id]?.bin ? findOnPath(ENGINES[id].bin) : null;
 }
 
 let detected = { at: 0, list: [] };
@@ -42,14 +67,15 @@ export async function detectEngines(config = {}, { fresh = false } = {}) {
   if (!fresh && Date.now() - detected.at < 60000) return detected.list;
   const list = [];
   for (const [id, e] of Object.entries(ENGINES)) {
-    const bin = findBinary(id, config);
+    const run = resolveCommand(id, config);
+    const bin = run?.cmd;
     let version = null;
     let problem = null;
-    if (bin) version = await new Promise((r) => execFile(bin, ["--version"], { timeout: 15000, env: childEnv() }, (err, out) => {
+    if (run) version = await new Promise((r) => execFile(run.cmd, [...run.prefix, "--version"], { timeout: 20000, env: { ...childEnv(), ...run.env } }, (err, out) => {
       if (err && (err.signal === "SIGKILL" || err.code === 137)) problem = "macOS refused to start it (security policy); a restart of the Mac usually clears this";
       r(err ? null : String(out).trim().split("\n")[0].slice(0, 80) || "installed");
     }));
-    list.push({ id, label: e.label, available: Boolean(bin && version), path: bin, version, experimental: Boolean(e.experimental), problem: bin ? problem : "not installed" });
+    list.push({ id, label: e.label, available: Boolean(bin && version), path: run ? [run.cmd, ...run.prefix].join(" ") : null, version, experimental: Boolean(e.experimental), problem: bin ? problem : "not installed" });
   }
   detected = { at: Date.now(), list };
   return list;
@@ -69,7 +95,10 @@ export function explainEngineError(id, message) {
   if (/exited with code (137|-9|null)|SIGKILL|killed/i.test(m) || m === "") return `${label} could not start: macOS refused to run its program (security policy). Restarting the Mac usually clears this.`;
   if (/usage limit|upgrade to plus|rate limit|quota/i.test(m)) return `${label} reports a usage limit on your account: ${m.slice(0, 200)}`;
   if (/not supported when using .* (ChatGPT|account)|model.*not (supported|available)/i.test(m)) return `${label} cannot use that model on your account: ${m.slice(0, 200)} Set another model for ${label} in Settings.`;
-  if (/not logged in|log ?in|authenticat|unauthori[sz]ed|401|invalid api key|credentials/i.test(m)) return `${label} is not signed in. Open a terminal and run \`${ENGINES[id]?.bin} login\` (or start it once) to sign in. ${m.slice(0, 160)}`;
+  if (/not logged in|log ?in|authenticat|unauthori[sz]ed|401|invalid api key|credentials/i.test(m)) {
+    const how = id === "workbuddy" ? `In Terminal run: node "${ENGINES.workbuddy.script}" and type /login (once).` : `Open a terminal and run \`${ENGINES[id]?.bin} login\` (or start it once) to sign in.`;
+    return `${label} is not signed in. ${how} ${m.slice(0, 160)}`;
+  }
   return `${label}: ${m.slice(0, 400)}`;
 }
 
@@ -77,6 +106,10 @@ const text = (c) => (typeof c === "string" ? c : Array.isArray(c) ? c.map((x) =>
 
 /** Command line for one turn of an engine. */
 export function engineArgs(id, { mode, config, resumeId, prompt, workspace }) {
+  if (id === "workbuddy") {
+    const perm = mode !== "agent" ? "plan" : config.engineApproval === "full" ? "bypassPermissions" : "acceptEdits";
+    return { args: ["-p", "--output-format", "stream-json", "--permission-mode", perm, ...(config.workbuddyModel ? ["--model", config.workbuddyModel] : []), ...(resumeId ? ["--resume", resumeId] : []), prompt], stdin: null };
+  }
   if (id === "claude") {
     const perm = mode !== "agent" ? "plan" : config.engineApproval === "full" ? "bypassPermissions" : "acceptEdits";
     return { args: ["-p", "--output-format", "stream-json", "--verbose", "--permission-mode", perm, ...(config.claudeModel ? ["--model", config.claudeModel] : []), ...(resumeId ? ["--resume", resumeId] : [])], stdin: prompt };
@@ -102,7 +135,7 @@ const pick = (o, ...names) => { for (const n of names) if (o && o[n] !== undefin
  * (tool names by id, the session id, the final text, the outcome).
  */
 export function translate(id, e, st, emit) {
-  if (id === "claude") {
+  if (id === "claude" || ENGINES[id]?.shape === "claude") {
     if (e.type === "system" && e.subtype === "init") { st.sessionId = e.session_id; st.model = e.model; return; }
     if (e.type === "assistant") {
       for (const c of e.message?.content || []) {
@@ -121,8 +154,8 @@ export function translate(id, e, st, emit) {
     }
     if (e.type === "result") {
       st.sessionId = e.session_id || st.sessionId;
-      if (e.permission_denials?.length) emit({ type: "notice", message: `Claude Code was not allowed to use: ${[...new Set(e.permission_denials.map((d) => d.tool_name))].join(", ")}. Settings → Engines → allow everything lets it.` });
-      if (e.is_error || (e.subtype && e.subtype !== "success")) { st.error = e.result || e.subtype; st.outcome = "error"; }
+      if (e.permission_denials?.length) emit({ type: "notice", message: `${ENGINES[id]?.label || "The agent"} was not allowed to use: ${[...new Set(e.permission_denials.map((d) => d.tool_name))].join(", ")}. Settings → Engines → allow everything lets it.` });
+      if (e.is_error || (e.subtype && e.subtype !== "success")) { st.error = e.result || st.final || e.subtype; st.outcome = "error"; }
       else { st.outcome = "completed"; if (e.result && !st.final) st.final = e.result; }
       if (typeof e.total_cost_usd === "number") st.cost = e.total_cost_usd;
     }
@@ -189,8 +222,8 @@ export function translate(id, e, st, emit) {
  * emits UI events, returns "completed" | "error" | "aborted".
  */
 export async function runEngineTurn({ engine, session, text: prompt, mode = "agent", config = {}, emit = () => {}, signal, persist = () => {} }) {
-  const bin = findBinary(engine, config);
-  if (!bin) {
+  const run = resolveCommand(engine, config);
+  if (!run) {
     const msg = `${ENGINES[engine]?.label || engine} is not installed (or not found). Install it, or set its path in Settings → Engines.`;
     emit({ type: "error", message: msg }); emit({ type: "done", reason: "error" }); return "error";
   }
@@ -200,7 +233,7 @@ export async function runEngineTurn({ engine, session, text: prompt, mode = "age
   const resumeId = session.engineSession?.engine === engine ? session.engineSession.id : null;
   const { args, stdin } = engineArgs(engine, { mode, config, resumeId, prompt, workspace: session.workspace });
   const st = { tools: new Map(), sessionId: null, final: "", outcome: null, error: null };
-  const child = spawn(bin, args, { cwd: session.workspace, env: childEnv(), stdio: [stdin == null ? "ignore" : "pipe", "pipe", "pipe"], detached: true });
+  const child = spawn(run.cmd, [...run.prefix, ...args], { cwd: session.workspace, env: { ...childEnv(), ...run.env }, stdio: [stdin == null ? "ignore" : "pipe", "pipe", "pipe"], detached: true });
   if (stdin != null) { child.stdin.on("error", () => {}); child.stdin.end(stdin); }
   const killGroup = (sig) => { try { process.kill(-child.pid, sig); } catch { /* gone */ } };
   let stopped = false;

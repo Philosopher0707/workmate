@@ -67,6 +67,8 @@ export const SETTING_KEYS = {
   codexModel: "WORKMATE_CODEX_MODEL",
   antigravityBin: "WORKMATE_ANTIGRAVITY_BIN",
   antigravityModel: "WORKMATE_ANTIGRAVITY_MODEL",
+  workbuddyCli: "WORKMATE_WORKBUDDY_CLI",
+  workbuddyModel: "WORKMATE_WORKBUDDY_MODEL",
 };
 export const SECRET_SETTINGS = new Set(["apiKey", "tavilyKey", "braveKey"]);
 
@@ -109,6 +111,8 @@ export function loadConfig(overrides = {}) {
     codexModel: get("WORKMATE_CODEX_MODEL") || "",
     antigravityBin: get("WORKMATE_ANTIGRAVITY_BIN") || "",
     antigravityModel: get("WORKMATE_ANTIGRAVITY_MODEL") || "",
+    workbuddyCli: get("WORKMATE_WORKBUDDY_CLI") || "",
+    workbuddyModel: get("WORKMATE_WORKBUDDY_MODEL") || "",
   };
 }
 
@@ -126,7 +130,7 @@ export function saveSettings(changes) {
     if ((k === "maxTokens" || k === "maxTurns") && s && !(Number.isInteger(Number(s)) && Number(s) > 0 && Number(s) <= 1_000_000)) throw new Error(`${k} must be a positive integer`);
     if (k === "apiBase" && s && !/^https?:\/\//.test(s)) throw new Error("apiBase must be an http(s) URL");
     if (k === "engineApproval" && s && !["edits", "full"].includes(s)) throw new Error("engineApproval must be edits or full");
-    if ((k === "claudeBin" || k === "codexBin" || k === "antigravityBin") && s && !s.startsWith("/")) throw new Error(`${k} must be an absolute path`);
+    if ((k === "claudeBin" || k === "codexBin" || k === "antigravityBin" || k === "workbuddyCli") && s && !s.startsWith("/")) throw new Error(`${k} must be an absolute path`);
     if (k === "briefTime" && s && !/^([01]?\d|2[0-3]):[0-5]\d$/.test(s)) throw new Error("briefTime must be HH:MM (24-hour), or empty for none");
     if (k === "fallbackModels" && s && !s.split(/[\s,]+/).filter(Boolean).every((m) => /^[\w.-]+\/[\w.:-]+$/.test(m))) throw new Error("fallbackModels must be model ids like provider/model, separated by commas");
     if (k === "localOrigins" && s && !s.split(/[\s,]+/).filter(Boolean).every((o) => /^(https?:\/\/)?(localhost|127\.0\.0\.1|\[::1\]):\d{1,5}$/.test(o))) throw new Error("localOrigins must be local host:port entries, e.g. localhost:3000, localhost:3001");
