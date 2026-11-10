@@ -63,7 +63,7 @@ Study (REA + shipped files): `knowledge/workbuddy-5.9.4-gap.md`. Built and live-
   answers validated and typed. The real-browser check found a bug no unit test could (a `:` in a pending id broke a `#id` selector).
 - **Memory review:** every note file listed (older ones marked), editable in the page (secrets masked), Delete moves to `memory/.trash`;
   a MEMORY.md over 8000 characters is flagged (its end never reaches a prompt).
-- Checks: `npm test` 164 tests; real-browser `scripts/ui-check-{forms,memory,commands,folder-tag,task-menu,accounts}.mjs`.
+- Checks: `npm test` 161 tests; real-browser `scripts/ui-check-{forms,memory,commands,folder-tag,task-menu,accounts}.mjs`.
 
 ## What is running for the owner
 
