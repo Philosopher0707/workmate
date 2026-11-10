@@ -67,7 +67,13 @@ main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
 .diff .add { color: var(--ok); } .diff .del { color: var(--bad); } .diff .hunk { color: var(--muted); }
 .sub { font-size: 12.5px; color: var(--muted); margin: 2px 0 2px 12px; }
 #todos { border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; margin: 0 max(16px, calc(50% - 380px)) 8px; background: var(--panel); display: none; font-size: 13px; }
-#todos div.completed { text-decoration: line-through; color: var(--muted); }
+#todos .todo-head { display: flex; align-items: center; gap: 8px; width: 100%; border: 0; background: none; padding: 0; text-align: left; color: var(--ink); font-size: 13px; }
+#todos .todo-head .now { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
+#todos .todo-head .chev { color: var(--muted); transition: transform .2s ease; }
+#todos.collapsed .todo-head .chev { transform: rotate(180deg); }
+#todos .todo-list { overflow-y: auto; max-height: 30vh; margin-top: 6px; transition: max-height .2s ease, margin-top .2s ease, opacity .2s ease; }
+#todos.collapsed .todo-list { max-height: 0; margin-top: 0; opacity: 0; }
+#todos .todo-list div.completed { text-decoration: line-through; color: var(--muted); }
 footer { padding: 12px max(16px, calc(50% - 380px)) 18px; }
 .composer { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 8px; }
 textarea { width: 100%; border: 0; outline: 0; resize: none; background: transparent; color: var(--ink); font: inherit; min-height: 52px; max-height: 240px; padding: 4px 6px; }
@@ -215,12 +221,25 @@ const fileUrl = (p) => `/api/file?path=${encodeURIComponent(p)}&key=${FILE_KEY}`
 const fileLink = (p) => /\.(png|jpe?g|webp|gif)$/i.test(p) ? `<a href="${fileUrl(p)}" target="_blank" rel="noopener">🖼 ${esc(p)}<img src="${fileUrl(p)}" alt=""></a>` : `<a href="${fileUrl(p)}" target="_blank" rel="noopener">📄 ${esc(p)}</a>`;
 
 function add(html, cls = "") { const d = document.createElement("div"); d.className = cls; d.innerHTML = html; $("#log").appendChild(d); $("#log").scrollTop = 1e9; return d; }
+// The agent's task list above the message box. It folds down to one line (progress and the step in progress);
+// the choice is remembered.
 function renderTodos(todos) {
   const el = $("#todos");
   if (!todos || !todos.length) { el.style.display = "none"; return; }
   el.style.display = "block";
   const icon = { pending: "○", in_progress: "◐", completed: "●" };
-  el.innerHTML = todos.map((t) => `<div class="${t.status}">${icon[t.status] || "○"} ${esc(t.content)}</div>`).join("");
+  const done = todos.filter((t) => t.status === "completed").length;
+  const now = todos.find((t) => t.status === "in_progress") || todos.find((t) => t.status === "pending");
+  const collapsed = Boolean(prefs.todosCollapsed);
+  el.classList.toggle("collapsed", collapsed);
+  el.innerHTML = `<button class="todo-head" aria-expanded="${!collapsed}" title="${collapsed ? "Show" : "Hide"} the task list"><strong>Task list ${done}/${todos.length}</strong><span class="now">${done === todos.length ? "all done" : now ? `${icon[now.status]} ${esc(now.content)}` : ""}</span><span class="chev">▾</span></button>
+    <div class="todo-list">${todos.map((t) => `<div class="${t.status}">${icon[t.status] || "○"} ${esc(t.content)}</div>`).join("")}</div>`;
+  el.querySelector(".todo-head").onclick = () => {
+    prefs.todosCollapsed = !prefs.todosCollapsed; savePrefs();
+    el.classList.toggle("collapsed", prefs.todosCollapsed);
+    el.querySelector(".todo-head").setAttribute("aria-expanded", String(!prefs.todosCollapsed));
+    el.querySelector(".todo-head").title = `${prefs.todosCollapsed ? "Show" : "Hide"} the task list`;
+  };
 }
 function emptyState() {
   $("#log").innerHTML = `<div class="empty"><h2>What should we get done?</h2><p>Agent does it, Plan proposes first, Ask only talks.</p>
