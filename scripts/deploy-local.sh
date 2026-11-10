@@ -1,7 +1,8 @@
 #!/bin/bash
 # Deploy the current source into the running desktop app without touching its executables
 # (macOS will not launch a freshly built ad-hoc bundle on this machine; see AGENTS_LEARNING.md).
-# Refuses while a task is running. Backup of the replaced code: desktop/dist/backup-<date>/.
+# Refuses while a task is running. Deploys committed `main` (DEPLOY_REF to choose), never the working tree.
+# Backup of the replaced code: desktop/dist/backup-<date>/.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 APP="$ROOT/desktop/dist/WorkMate.app/Contents/Resources/app/workmate"
@@ -22,9 +23,14 @@ PY
 fi
 BK="$ROOT/desktop/dist/backup-$(date +%Y-%m-%d)"
 [ -d "$BK/workmate" ] || { mkdir -p "$BK"; ditto "$APP" "$BK/workmate"; }
-for d in bin src public skills; do /bin/rm -rf "${APP:?}/$d"; ditto "$ROOT/$d" "$APP/$d"; done
-/bin/cp -f "$ROOT/package.json" "$ROOT/README.md" "$APP/"
-diff -rq "$ROOT/src" "$APP/src" >/dev/null && echo "deployed $(git -C "$ROOT" rev-parse --short HEAD)"
+# Deploy committed main only, never the working tree (it may hold a branch or half-done edits).
+REF="${DEPLOY_REF:-main}"
+SRC=$(mktemp -d)
+trap '/bin/rm -rf "$SRC"' EXIT
+git -C "$ROOT" archive "$REF" bin src public skills package.json README.md | tar -x -C "$SRC"
+for d in bin src public skills; do /bin/rm -rf "${APP:?}/$d"; ditto "$SRC/$d" "$APP/$d"; done
+/bin/cp -f "$SRC/package.json" "$SRC/README.md" "$APP/"
+diff -rq "$SRC/src" "$APP/src" >/dev/null && echo "deployed $REF $(git -C "$ROOT" rev-parse --short "$REF")"
 if [ -n "$D" ]; then
   kill -TERM "$D"
   for _ in $(seq 1 40); do N=$(pgrep -f "$PAT" || true); [ -n "$N" ] && [ "$N" != "$D" ] && { echo "daemon restarted ($D -> $N)"; exit 0; }; /bin/sleep 0.5; done
