@@ -204,3 +204,13 @@ and is marked experimental until a live run confirms them; detection reports the
   children shrink and clip their rows). `flex-shrink: 0` on the cards. A script-click check would have passed.
 - Editing an executable script in place (python open "w") got it killed at exec on this Mac, like the renamed
   fixtures before; copying it to a new file and moving that over it fixed it. Recreate, do not rewrite, executables.
+
+## Engines must get the task's context and WorkMate's approvals (2026-11-10)
+
+Owner: after switching a task to Claude it knew nothing of the conversation and could not use Bash. The engine
+started a fresh session with only the new message, and Agent mode mapped to acceptEdits, which refuses Bash in
+headless runs. Claude Code 2.1.292 asks its host before tools when run with `--input-format stream-json
+--permission-prompt-tool stdio`: it prints `control_request {subtype: can_use_tool, tool_name, input}` and waits for
+`control_response {behavior: allow|deny}` on stdin (probed live). CodeBuddy rejects `--permission-prompt-tool`, and
+`codex exec` cannot ask mid-run: those ask once per run. Hand over the conversation as text on a fresh engine session
+and only the part after `engineSession.upto` on resume.

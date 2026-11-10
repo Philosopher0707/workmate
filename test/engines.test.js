@@ -14,10 +14,10 @@ const dirs = tempDirs();
 after(() => dirs.cleanup());
 const FIX = path.join(path.dirname(fileURLToPath(import.meta.url)), "fixtures");
 const config = { ...testConfig("http://127.0.0.1:9/v1"), claudeBin: path.join(FIX, "fake-claude.cjs"), codexBin: path.join(FIX, "fake-codex.cjs"), antigravityBin: path.join(FIX, "fake-agy.cjs"), workbuddyCli: path.join(FIX, "fake-codebuddy.cjs") };
-const run = async (engine, text, { mode = "agent", session, cfg = {} } = {}) => {
+const run = async (engine, text, { mode = "agent", session, cfg = {}, approve } = {}) => {
   const s = session || Object.assign(createSession(dirs.workspace), { engine });
   const events = [];
-  const outcome = await runTurn({ session: s, text, mode, config: { ...config, ...cfg }, emit: (e) => events.push(e) });
+  const outcome = await runTurn({ session: s, text, mode, config: { ...config, ...cfg }, emit: (e) => events.push(e), approve });
   return { s, events, outcome };
 };
 const call = (name) => JSON.parse(fs.readFileSync(path.join(dirs.workspace, name), "utf8"));
@@ -30,11 +30,12 @@ test("Claude Code engine: its tools, text and task list reach the UI; the next m
   assert.deepEqual(events.filter((e) => e.type === "tool_call").map((e) => e.name), ["Read", "TodoWrite"]);
   assert.equal(events.find((e) => e.type === "tool_result").output, "1\thello");
   assert.deepEqual(events.find((e) => e.type === "todos").todos.map((t) => t.status), ["completed", "in_progress"]);
-  assert.match(events.filter((e) => e.type === "text").map((e) => e.delta).join(""), /hello \(acceptEdits\)/);
-  assert.deepEqual(getSession(s.id).engineSession, { engine: "claude", account: "claude:system", id: "sess-123" });
+  assert.match(events.filter((e) => e.type === "text").map((e) => e.delta).join(""), /hello \(default\)/, "Agent mode: Claude asks before acting");
+  assert.deepEqual(getSession(s.id).engineSession, { engine: "claude", account: "claude:system", id: "sess-123", upto: 2 });
   const c1 = call("fake-claude-call.json");
-  assert.equal(c1.prompt, "read the note", "the prompt goes on stdin");
-  assert.ok(c1.args.includes("stream-json") && c1.args.includes("acceptEdits"));
+  assert.equal(c1.prompt, "read the note", "a fresh task has no earlier conversation to hand over");
+  assert.ok(c1.args.includes("stream-json") && c1.args.includes("--permission-prompt-tool"));
+  assert.match(c1.appendSystemPrompt, /inside WorkMate[\s\S]*<working_rules>/, "WorkMate's conventions go along");
   assert.equal(c1.env.OPENROUTER_API_KEY, null, "WorkMate's own key is not passed to the engine");
   const second = await run("claude", "and now?", { session: getSession(s.id) });
   assert.match(second.events.filter((e) => e.type === "text").map((e) => e.delta).join(""), /continued sess-123: and now\?/);
@@ -48,8 +49,11 @@ test("modes map to the engines' own permission settings", async () => {
   assert.ok(call("fake-claude-call.json").args.includes("bypassPermissions"));
   await run("codex", "look", { mode: "ask" });
   assert.ok(call("fake-codex-call.json").args.includes('sandbox_mode="read-only"'));
-  await run("codex", "do", {});
-  assert.ok(call("fake-codex-call.json").args.includes('sandbox_mode="workspace-write"'));
+  const unattended = await run("codex", "do", {});
+  assert.ok(call("fake-codex-call.json").args.includes('sandbox_mode="read-only"'), "nobody to approve: read-only");
+  assert.ok(unattended.events.some((e) => e.type === "notice" && /runs read-only/.test(e.message)));
+  await run("codex", "do", { approve: async () => true });
+  assert.ok(call("fake-codex-call.json").args.includes('sandbox_mode="workspace-write"'), "approved: it may work in the folder");
   const denied = await run("claude", "run BASH please");
   assert.ok(denied.events.some((e) => e.type === "notice" && /not allowed to use: Bash/.test(e.message)));
 });
@@ -63,7 +67,8 @@ test("Codex engine: commands, file changes, task list and messages; resume uses 
   assert.equal(getSession(s.id).engineSession.id, "thread-abc");
   const c = call("fake-codex-call.json");
   assert.deepEqual(c.args.slice(0, 1), ["exec"]);
-  assert.ok(c.args.includes("-C") && c.args.at(-1) === "do it");
+  assert.ok(c.args.includes("-C") && c.args.at(-1).endsWith("do it"));
+  assert.match(c.args.at(-1), /^<workmate_instructions>[\s\S]*inside WorkMate/, "a new Codex session gets WorkMate's conventions in its prompt");
   const again = await run("codex", "more", { session: getSession(s.id) });
   assert.deepEqual(call("fake-codex-call.json").args.slice(0, 3), ["exec", "resume", "thread-abc"]);
   assert.match(again.events.find((e) => e.type === "text").delta, /resumed thread-abc/);
@@ -107,16 +112,17 @@ test("the daemon lists installed engines and a task's engine is set through the 
 
 test("Antigravity engine (experimental): tool steps, streamed text and resume through --conversation", async () => {
   const cfg = { antigravityBin: path.join(FIX, "fake-agy.cjs") };
-  const { s, events, outcome } = await run("antigravity", "read the note", { cfg });
+  const { s, events, outcome } = await run("antigravity", "read the note", { cfg, approve: async () => true });
   assert.equal(outcome, "completed");
   assert.deepEqual(events.filter((e) => e.type === "tool_call").map((e) => [e.name, e.args.path]), [["view_file", "note.txt"]]);
   assert.equal(events.find((e) => e.type === "tool_result").output, "hello");
   assert.equal(events.filter((e) => e.type === "text").map((e) => e.delta).join(""), "The note says hello.");
   assert.equal(getSession(s.id).messages.at(-1).content, "The note says hello.");
-  assert.deepEqual(getSession(s.id).engineSession, { engine: "antigravity", account: "antigravity:system", id: "conv-777" });
+  assert.deepEqual(getSession(s.id).engineSession, { engine: "antigravity", account: "antigravity:system", id: "conv-777", upto: 2 });
   const args1 = call("fake-agy-call.json").args;
-  assert.deepEqual(args1.slice(0, 2), ["-p", "read the note"]);
-  assert.ok(args1.includes("stream-json") && !args1.includes("--sandbox"));
+  assert.equal(args1[0], "-p");
+  assert.ok(args1[1].startsWith("<workmate_instructions>") && args1[1].endsWith("read the note"));
+  assert.ok(args1.includes("stream-json") && !args1.includes("--sandbox") && args1.includes("--dangerously-skip-permissions"), "approved run");
   await run("antigravity", "and then?", { session: getSession(s.id), cfg });
   assert.deepEqual(call("fake-agy-call.json").args.slice(-2), ["--conversation", "conv-777"]);
   await run("antigravity", "just look", { mode: "ask", cfg });
@@ -137,7 +143,7 @@ test("WorkBuddy (CodeBuddy) engine: the CLI inside WorkBuddy, run with Node, Cla
   assert.deepEqual(events.filter((e) => e.type === "tool_call").map((e) => e.name), ["Read"]);
   assert.match(events.filter((e) => e.type === "text").map((e) => e.delta).join(""), /codebuddy says hello/);
   const c = call("fake-codebuddy-call.json");
-  assert.deepEqual(c.args.slice(0, 5), ["-p", "--output-format", "stream-json", "--permission-mode", "acceptEdits"]);
+  assert.deepEqual(c.args.slice(0, 5), ["-p", "--output-format", "stream-json", "--permission-mode", "plan"], "nobody to approve: read-only");
   assert.equal(c.args.at(-1), "read the note", "the prompt is the last argument");
   await run("workbuddy", "next", { session: getSession(s.id), cfg });
   assert.ok(call("fake-codebuddy-call.json").args.join(" ").includes("--resume 01a1c3ea-5ca9"));
@@ -149,4 +155,59 @@ test("WorkBuddy (CodeBuddy) engine: the CLI inside WorkBuddy, run with Node, Cla
   assert.match(rc.cmd, /node$/);
   assert.deepEqual(rc.prefix, [cfg.workbuddyCli]);
   assert.equal(resolveCommand("workbuddy", { workbuddyCli: "/nonexistent.mjs" }), null);
+});
+
+test("Claude Code asks WorkMate before Bash: allow runs it, deny refuses it, 'always' covers the rest of the task", async () => {
+  const asked = [];
+  const allow = await run("claude", "run BASH please", { approve: async (c) => { asked.push(c); return true; } });
+  assert.equal(asked.length, 1);
+  assert.equal(asked[0].name, "Claude Code · Bash");
+  assert.equal(asked[0].args.command, "echo ran > bash-ran.txt", "the card shows the command");
+  assert.ok(fs.existsSync(path.join(dirs.workspace, "bash-ran.txt")));
+  fs.rmSync(path.join(dirs.workspace, "bash-ran.txt"));
+  const no = await run("claude", "run BASH please", { approve: async () => false });
+  assert.ok(!fs.existsSync(path.join(dirs.workspace, "bash-ran.txt")), "declined: not run");
+  assert.ok(no.events.some((e) => e.type === "tool_result" && !e.ok && /declined this action in WorkMate/.test(e.output)));
+  let count = 0;
+  const first = await run("claude", "run BASH please", { approve: async () => { count++; return "always"; } });
+  await run("claude", "run BASH again", { session: getSession(first.s.id), approve: async () => { count++; return false; } });
+  assert.equal(count, 1, "'Always allow' is remembered for this task");
+  assert.ok(getSession(first.s.id).allowedTools.includes("claude:Bash"));
+});
+
+test("switching engines hands over the task's conversation, and later only what the engine has not seen", async () => {
+  const s = createSession(dirs.workspace);
+  s.messages.push(
+    { role: "user", content: "Plan a trip to Kuari Pass in October" },
+    { role: "assistant", content: "", tool_calls: [{ id: "c1", type: "function", function: { name: "write_file", arguments: '{"path":"trip.md","content":"x"}' } }] },
+    { role: "tool", tool_call_id: "c1", content: "wrote" },
+    { role: "assistant", content: "I wrote trip.md with a 5-day plan." },
+  );
+  s.engine = "claude";
+  await run("claude", "now pack list please", { session: s });
+  const p1 = call("fake-claude-call.json").prompt;
+  assert.match(p1, /^<workmate_context>[\s\S]*User: Plan a trip to Kuari Pass in October[\s\S]*\(tools used: write_file trip\.md\)[\s\S]*Assistant: I wrote trip\.md[\s\S]*<\/workmate_context>\n\nnow pack list please$/);
+  // Back in WorkMate for a turn, then Claude again: it resumes and gets only what it missed.
+  const s2 = getSession(s.id);
+  s2.messages.push({ role: "user", content: "add rain gear (asked in WorkMate)" }, { role: "assistant", content: "Added rain gear." });
+  await run("claude", "and boots?", { session: s2 });
+  const c2 = call("fake-claude-call.json");
+  assert.ok(c2.args.includes("--resume"));
+  assert.match(c2.prompt, /Since your last turn[\s\S]*add rain gear \(asked in WorkMate\)[\s\S]*Added rain gear\./);
+  assert.doesNotMatch(c2.prompt, /Kuari Pass/, "what it already saw is not sent again");
+});
+
+test("engines without per-action questions get one WorkMate approval per run (WorkBuddy shown)", async () => {
+  const cfg = { workbuddyCli: path.join(FIX, "fake-codebuddy.cjs") };
+  const asked = [];
+  await run("workbuddy", "fix it", { cfg, approve: async (c) => { asked.push(c); return "always"; } });
+  assert.equal(asked[0].name, "WorkBuddy (CodeBuddy) · run");
+  assert.match(asked[0].args.may, /run commands and edit files/);
+  const a1 = call("fake-codebuddy-call.json").args;
+  assert.equal(a1[a1.indexOf("--permission-mode") + 1], "bypassPermissions");
+  assert.ok(a1.includes("--append-system-prompt"));
+  const read = await run("workbuddy", "fix it", { cfg, approve: async () => false });
+  const a2 = call("fake-codebuddy-call.json").args;
+  assert.equal(a2[a2.indexOf("--permission-mode") + 1], "plan", "declined: read-only, as the notice says");
+  assert.ok(read.events.some((e) => e.type === "notice" && /runs read-only/.test(e.message)));
 });

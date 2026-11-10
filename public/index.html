@@ -713,7 +713,12 @@ async function send(textArg, modeArg) {
 
 const answer = (area, pendingId, value) => api(`/api/${area}`, { method: "POST", body: JSON.stringify({ pendingId, value }) });
 function showApproval(e) {
-  const detail = e.name === "bash" ? e.args.command : e.name === "write_file" ? `${e.args.path}\n\n${String(e.args.content).slice(0, 1500)}` : JSON.stringify(e.args, null, 1);
+  // WorkMate's tools and engines' tools (Bash, Write, Edit, …) shown the same way: the command, or the file and its new text.
+  const a = e.args || {};
+  const detail = a.may ? `${a.engine} may ${a.may}.\nFolder: ${a.folder}\nTask: ${a.task}`
+    : a.command ? String(a.command)
+    : (a.path || a.file_path) ? `${a.path || a.file_path}${(a.content ?? a.new_string) !== undefined ? `\n\n${String(a.content ?? a.new_string).slice(0, 1500)}` : ""}`
+    : JSON.stringify(a, null, 1);
   const el = add(`<div><strong>Allow ${esc(e.name)}?</strong></div><pre>${esc(detail)}</pre><div class="actions"><button class="primary" data-v="1">Allow</button><button data-v="always">Always allow ${esc(e.name)} in this task</button><button data-v="0">Deny</button></div>`, "card approval");
   if (desktop && document.hidden) desktop.notify("WorkMate needs approval", `Allow ${e.name}?`);
   el.querySelectorAll("button").forEach((b) => b.onclick = async () => {

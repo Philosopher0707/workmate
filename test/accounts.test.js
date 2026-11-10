@@ -39,7 +39,7 @@ test("a task runs under its account; the agent session does not continue across 
   const s = Object.assign(createSession(dirs.workspace), { engine: "claude", account: work.id });
   await runTurn({ session: s, text: "first", mode: "agent", config, emit: () => {} });
   assert.equal(lastCall("fake-claude-call.json").env.CLAUDE_CONFIG_DIR, envFor(work).CLAUDE_CONFIG_DIR);
-  assert.deepEqual(getSession(s.id).engineSession, { engine: "claude", account: work.id, id: "sess-123" });
+  assert.deepEqual(getSession(s.id).engineSession, { engine: "claude", account: work.id, id: "sess-123", upto: 2 });
   const again = getSession(s.id);
   again.account = undefined; // switch to This Mac's login
   await runTurn({ session: again, text: "second", mode: "agent", config, emit: () => {} });

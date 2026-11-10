@@ -167,7 +167,7 @@ export async function runTurn(o) {
   // A task set to an installed coding agent (Claude Code, Codex) runs there; same events, same session.
   if (depth === 0 && session.engine && session.engine !== "workmate") {
     const account = accountFor(session.engine, session.account);
-    return runEngineTurn({ engine: session.engine, session, text, mode, config: baseConfig, emit, signal, account, accountEnv: envFor(account), persist: () => { if (!session.ephemeral) saveSession(session); } });
+    return runEngineTurn({ engine: session.engine, session, text, mode, config: baseConfig, emit, signal, account, accountEnv: envFor(account), approve, persist: () => { if (!session.ephemeral) saveSession(session); } });
   }
   // WorkMate's own loop: the task's key account (or the default one) supplies the key and base; sub-agents
   // inherit it through o.config.

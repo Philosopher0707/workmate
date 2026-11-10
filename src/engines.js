@@ -7,6 +7,7 @@ import { spawn, execFile } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { engineGuidelines, contextHandoff } from "./prompt.js";
 
 const HOME = os.homedir();
 // The desktop app starts with a minimal PATH; these are where these programs are usually installed.
@@ -104,28 +105,44 @@ export function explainEngineError(id, message) {
 
 const text = (c) => (typeof c === "string" ? c : Array.isArray(c) ? c.map((x) => x?.text ?? (typeof x === "string" ? x : "")).join("") : JSON.stringify(c ?? ""));
 
-/** Command line for one turn of an engine. */
-export function engineArgs(id, { mode, config, resumeId, prompt, workspace }) {
+/**
+ * Command line for one turn of an engine. `prompt` already carries the context handoff; `guidelines` are WorkMate's
+ * conventions; `runApproved` is the user's per-run yes (engines that cannot ask per action).
+ */
+export function engineArgs(id, { mode, config, resumeId, prompt, workspace, guidelines = "", runApproved = false }) {
+  const full = config.engineApproval === "full";
   if (id === "workbuddy") {
-    const perm = mode !== "agent" ? "plan" : config.engineApproval === "full" ? "bypassPermissions" : "acceptEdits";
-    return { args: ["-p", "--output-format", "stream-json", "--permission-mode", perm, ...(config.workbuddyModel ? ["--model", config.workbuddyModel] : []), ...(resumeId ? ["--resume", resumeId] : []), prompt], stdin: null };
+    // Not approved (or not Agent mode): plan mode, i.e. read-only, as the user was told.
+    const perm = mode === "agent" && (full || runApproved) ? "bypassPermissions" : "plan";
+    return { args: ["-p", "--output-format", "stream-json", "--permission-mode", perm, ...(guidelines ? ["--append-system-prompt", guidelines] : []), ...(config.workbuddyModel ? ["--model", config.workbuddyModel] : []), ...(resumeId ? ["--resume", resumeId] : []), prompt], stdin: null };
   }
   if (id === "claude") {
-    const perm = mode !== "agent" ? "plan" : config.engineApproval === "full" ? "bypassPermissions" : "acceptEdits";
-    return { args: ["-p", "--output-format", "stream-json", "--verbose", "--permission-mode", perm, ...(config.claudeModel ? ["--model", config.claudeModel] : []), ...(resumeId ? ["--resume", resumeId] : [])], stdin: prompt };
+    // Prompts go in as stream-json and stdin stays open: Claude Code asks WorkMate before each tool that needs
+    // permission (control_request can_use_tool, the SDK host protocol), and WorkMate shows its approval card.
+    const perm = mode !== "agent" ? "plan" : full ? "bypassPermissions" : "default";
+    return {
+      args: ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--permission-mode", perm, "--permission-prompt-tool", "stdio", ...(guidelines ? ["--append-system-prompt", guidelines] : []), ...(config.claudeModel ? ["--model", config.claudeModel] : []), ...(resumeId ? ["--resume", resumeId] : [])],
+      stdin: JSON.stringify({ type: "user", message: { role: "user", content: prompt } }) + "\n", keepStdinOpen: true,
+    };
   }
   if (id === "codex") {
-    const sandbox = mode !== "agent" ? "read-only" : config.engineApproval === "full" ? "danger-full-access" : "workspace-write";
+    const sandbox = mode !== "agent" ? "read-only" : full ? "danger-full-access" : runApproved ? "workspace-write" : "read-only";
+    const text = resumeId || !guidelines ? prompt : `<workmate_instructions>\n${guidelines}\n</workmate_instructions>\n\n${prompt}`;
     const common = ["--json", "--skip-git-repo-check", "-c", `sandbox_mode="${sandbox}"`, ...(config.codexModel ? ["-m", config.codexModel] : [])];
-    return { args: resumeId ? ["exec", "resume", resumeId, ...common, prompt] : ["exec", ...common, "-C", workspace, prompt], stdin: null };
+    return { args: resumeId ? ["exec", "resume", resumeId, ...common, text] : ["exec", ...common, "-C", workspace, text], stdin: null };
   }
   if (id === "antigravity") {
-    const perm = mode === "agent" && config.engineApproval === "full" ? ["--dangerously-skip-permissions"] : [];
-    const readOnly = mode !== "agent" ? ["--sandbox"] : [];
-    return { args: ["-p", prompt, "--output-format", "stream-json", ...perm, ...readOnly, ...(config.antigravityModel ? ["--model", config.antigravityModel] : []), ...(resumeId ? ["--conversation", resumeId] : [])], stdin: null };
+    const approvedRun = mode === "agent" && (full || runApproved);
+    const skip = approvedRun ? ["--dangerously-skip-permissions"] : [];
+    const readOnly = approvedRun ? [] : ["--sandbox"];
+    const text = resumeId || !guidelines ? prompt : `<workmate_instructions>\n${guidelines}\n</workmate_instructions>\n\n${prompt}`;
+    return { args: ["-p", text, "--output-format", "stream-json", ...skip, ...readOnly, ...(config.antigravityModel ? ["--model", config.antigravityModel] : []), ...(resumeId ? ["--conversation", resumeId] : [])], stdin: null };
   }
   throw new Error(`unknown engine: ${id}`);
 }
+
+// Engines that cannot ask per action get one approval per run (Agent mode), WorkMate-style.
+const RUN_SCOPE = { codex: "run commands and edit files in this folder (Codex's sandbox: this folder only, no network)", workbuddy: "run commands and edit files with your user's permissions", antigravity: "run commands and edit files with your user's permissions" };
 
 /** First present field among names (agy's stream fields are read tolerantly). */
 const pick = (o, ...names) => { for (const n of names) if (o && o[n] !== undefined && o[n] !== null && o[n] !== "") return o[n]; return undefined; };
@@ -221,7 +238,7 @@ export function translate(id, e, st, emit) {
  * Run one user turn on an engine. Same contract as the built-in loop: appends to session.messages,
  * emits UI events, returns "completed" | "error" | "aborted".
  */
-export async function runEngineTurn({ engine, session, text: prompt, mode = "agent", config = {}, emit = () => {}, signal, persist = () => {}, account = null, accountEnv = {} }) {
+export async function runEngineTurn({ engine, session, text: prompt, mode = "agent", config = {}, emit = () => {}, signal, persist = () => {}, account = null, accountEnv = {}, approve = null }) {
   const run = resolveCommand(engine, config);
   if (!run) {
     const msg = `${ENGINES[engine]?.label || engine} is not installed (or not found). Install it, or set its path in Settings → Engines.`;
@@ -234,10 +251,41 @@ export async function runEngineTurn({ engine, session, text: prompt, mode = "age
   // A conversation continues only on the same engine and the same account (another account cannot see it).
   const same = session.engineSession?.engine === engine && (session.engineSession.account || null) === (account?.id || null);
   const resumeId = same ? session.engineSession.id : null;
-  const { args, stdin } = engineArgs(engine, { mode, config, resumeId, prompt, workspace: session.workspace });
+  const label = ENGINES[engine]?.label || engine;
+  // What the engine has not seen of this task: all of it when it starts fresh, else what happened since its turn.
+  const fromIndex = resumeId ? (session.engineSession.upto ?? session.messages.length - 1) : 0;
+  const handoff = contextHandoff(session.messages, { fromIndex, engineLabel: label });
+  if (handoff) emit({ type: "notice", message: `${label} receives this task's earlier conversation${resumeId ? " since its last turn" : ""}.` });
+  const guidelines = engineGuidelines({ workspace: session.workspace, mode, config, engineLabel: label });
+  const allowed = new Set(session.allowedTools || []);
+  const remember = (key) => { allowed.add(key); session.allowedTools = [...allowed]; };
+  // One approval per run for engines that cannot ask per action.
+  let runApproved = false;
+  if (RUN_SCOPE[engine] && mode === "agent" && config.engineApproval !== "full") {
+    if (allowed.has(`${engine}:run`)) runApproved = true;
+    else if (approve) {
+      const answer = await approve({ id: `${engine}-run-${Date.now()}`, name: `${label} · run`, args: { engine: label, may: RUN_SCOPE[engine], folder: session.workspace, task: prompt.slice(0, 300) } });
+      if (answer === "always") remember(`${engine}:run`);
+      runApproved = answer === true || answer === "always";
+      if (!runApproved) emit({ type: "notice", message: `Not allowed: ${label} runs read-only this time (it can read and answer, not change anything).` });
+    } else emit({ type: "notice", message: `Nobody is here to approve, so ${label} runs read-only.` });
+  }
+  const { args, stdin, keepStdinOpen } = engineArgs(engine, { mode, config, resumeId, prompt: handoff + prompt, workspace: session.workspace, guidelines, runApproved });
   const st = { tools: new Map(), sessionId: null, final: "", outcome: null, error: null };
   const child = spawn(run.cmd, [...run.prefix, ...args], { cwd: session.workspace, env: { ...childEnv(), ...run.env, ...accountEnv }, stdio: [stdin == null ? "ignore" : "pipe", "pipe", "pipe"], detached: true });
-  if (stdin != null) { child.stdin.on("error", () => {}); child.stdin.end(stdin); }
+  if (stdin != null) { child.stdin.on("error", () => {}); if (keepStdinOpen) child.stdin.write(stdin); else child.stdin.end(stdin); }
+  // Claude Code's permission questions (control_request can_use_tool) become WorkMate approval cards.
+  const answerControl = async (e) => {
+    const r = e.request || {};
+    const reply = (response) => { try { child.stdin.write(JSON.stringify({ type: "control_response", response: { subtype: "success", request_id: e.request_id, response } }) + "\n"); } catch { /* process gone */ } };
+    if (r.subtype !== "can_use_tool") return reply({});
+    const key = `${engine}:${r.tool_name}`;
+    if (allowed.has(key)) return reply({ behavior: "allow", updatedInput: r.input });
+    if (!approve) return reply({ behavior: "deny", message: "Nobody is here to approve this action in WorkMate." });
+    const answer = await approve({ id: e.request_id, name: `${label} · ${r.display_name || r.tool_name}`, args: r.input || {} });
+    if (answer === "always") remember(key);
+    reply(answer === true || answer === "always" ? { behavior: "allow", updatedInput: r.input } : { behavior: "deny", message: "The user declined this action in WorkMate. Adapt rather than retrying it unchanged." });
+  };
   const killGroup = (sig) => { try { process.kill(-child.pid, sig); } catch { /* gone */ } };
   let stopped = false;
   const stop = () => { if (stopped) return; stopped = true; killGroup("SIGTERM"); setTimeout(() => killGroup("SIGKILL"), KILL_GRACE_MS).unref(); };
@@ -250,15 +298,20 @@ export async function runEngineTurn({ engine, session, text: prompt, mode = "age
     while ((nl = buf.indexOf("\n")) >= 0) {
       const line = buf.slice(0, nl).trim(); buf = buf.slice(nl + 1);
       if (!line.startsWith("{")) continue;
-      try { translate(engine, JSON.parse(line), st, emit); } catch { /* a line we do not understand */ }
+      let e;
+      try { e = JSON.parse(line); } catch { continue; }
+      if (e.type === "control_request") { answerControl(e); continue; }
+      try { translate(engine, e, st, emit); } catch { /* a line we do not understand */ }
+      if (keepStdinOpen && e.type === "result") { try { child.stdin.end(); } catch { /* gone */ } }
     }
   });
   child.stderr.on("data", (d) => { stderr = (stderr + d).slice(-4000); });
   const exitCode = await new Promise((resolve) => { child.on("error", (err) => { st.error = err.message; resolve(-1); }); child.on("close", (code, sig) => resolve(code ?? (sig === "SIGKILL" ? 137 : sig))); });
   clearTimeout(limit);
   signal?.removeEventListener("abort", stop);
-  if (st.sessionId) session.engineSession = { engine, account: account?.id || null, id: st.sessionId };
   if (st.final) session.messages.push({ role: "assistant", content: st.final });
+  // upto: how much of the conversation this engine has seen, so its next turn gets only what came after.
+  if (st.sessionId) session.engineSession = { engine, account: account?.id || null, id: st.sessionId, upto: session.messages.length };
   if (signal?.aborted) { persist(); emit({ type: "done", reason: "aborted" }); return "aborted"; }
   const failed = st.outcome !== "completed" || st.error;
   if (failed) {

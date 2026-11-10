@@ -22,7 +22,7 @@ Dated history of how it got here: `knowledge/history-2026-11.md`. The audit that
 
 ## Checks
 
-- `npm test`: 128/128 (Node 26.7.0). Tests use local fakes only.
+- `npm test`: 131/131 (Node 26.7.0). Tests use local fakes only.
 - 2026-11-10: model chain (live: 7/7 with the retired model as main, all through backups), notifications
   (FAIL-line alerts, Telegram, morning brief), Changes card with undo. Real-browser checks with real clicks.
 - Task list (2026-11-10): search, rename, pin, export, delete with undo (trash 30 days), scheduled runs hidden by
@@ -52,6 +52,14 @@ Dated history of how it got here: `knowledge/history-2026-11.md`. The audit that
 - Design: `knowledge/accounts-design.md`. Accounts sheet + Run-on picker; separate sign-ins via CLAUDE_CONFIG_DIR /
   CODEX_HOME / CODEBUDDY_CONFIG_DIR / GEMINI_HOME; WorkMate key accounts; free checks; Terminal sign-in. 128 tests;
   real-click check `scripts/ui-check-accounts.mjs` (dark and light).
+
+## Engines follow WorkMate conventions (2026-11-10)
+
+- Owner: switching to Claude lost the session's context and Claude could not use Bash. Now: context handoff (all of
+  it on a fresh engine session, the missed part on resume), WorkMate guidelines + memory via --append-system-prompt
+  (Codex/agy: in the first prompt), Claude Code per-action approvals over stdio (control_request can_use_tool ->
+  WorkMate card), per-run approval for Codex/WorkBuddy/Antigravity. Live with real Claude Code: it answered from the
+  handed-over conversation and ran an approved Bash command. Codex not run live (account usage limit).
 
 ## Not verified
 
