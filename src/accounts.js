@@ -216,6 +216,8 @@ export async function openSignIn(id, config = {}, { osascript = "osascript", run
   const command = signInCommand(id, config);
   if (!command) throw new Error("this account signs in with an API key, not in Terminal");
   if (process.platform !== "darwin") return { opened: false, command };
+  // Tests and UI checks must not open Terminal on the developer's screen.
+  if (process.env.WORKMATE_SIGNIN_DRYRUN === "1") return { opened: false, dryRun: true, command };
   const as = command.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
   const r = await runner(osascript, ["-e", 'tell application "Terminal" to activate', "-e", `tell application "Terminal" to do script "${as}"`], process.env, 15000);
   return { opened: r.code === 0, command, ...(r.code ? { error: (r.err || "").trim().slice(0, 200) } : {}) };

@@ -12,6 +12,7 @@ How WorkBuddy itself is built, as found with REA, and how WorkMate maps to it:
 | Area | What you get |
 |---|---|
 | Engines | each task runs on **WorkMate**'s own agent (any OpenAI-compatible model) or on a **coding agent installed on this computer: Claude Code, Codex, Antigravity (`agy`, experimental) or WorkBuddy's own agent (the CodeBuddy CLI inside WorkBuddy AI.app, which needs its own one-time `/login`)**. Like OpenMausBot, WorkMate starts the agent's own program headless and it uses its own login and subscription; WorkMate never reads their credentials. Their tool calls, replies and task lists show in the chat, the next message continues the same agent session, Stop ends it. Agent mode lets them edit files in the workspace (or, if you choose, do everything); Plan and Ask keep them read-only |
+| Accounts | **◉ Accounts** in the sidebar: one card per engine, one row per account with live status (signed in, needs sign-in, limit, blocked), identity, plan or usage meter; add a separate sign-in for Claude Code, Codex, WorkBuddy or Antigravity (a private folder the tool signs into, through Terminal) or another API key for WorkMate; make default, rename, remove. **Run on** in the composer picks engine and account per task |
 | Modes | **Agent** does the work, **Plan** proposes steps first (then *Run this plan*), **Ask** only talks and reads |
 | Tasks | search the task list; **⋯** on a task to rename (or double-click), pin to the top, export as Markdown, or delete (moved to `~/.workmate/trash/sessions` for 30 days, with Undo); runs of automations are hidden unless you show them; reloading or closing the window leaves a running task going |
 | Files & shell | read, list, grep, write (large files in parts: `append` adds each part on a new line), edit files in the workspace; run shell commands (2-minute limit); background jobs for dev servers and long builds (`bash` with `background`, then `job_output` with wait/until, `job_stop`) |
@@ -125,7 +126,7 @@ Computer use needs **Screen Recording** and **Accessibility** permission for the
 ## Test
 
 ```bash
-npm test                      # 122 tests: units, agent loop, daemon API, runs, logs, MCP, channels, real browser, regressions
+npm test                      # 128 tests: units, agent loop, daemon API, runs, logs, MCP, channels, real browser, regressions
 npm run package:mac           # build desktop/dist/WorkMate.app and verify the packaged artifact
 # WORKMATE_APP_OUT=<path> builds elsewhere; WORKMATE_ELECTRON_APP=<an existing WorkMate.app> reuses its Electron runtime
 ```
@@ -151,6 +152,7 @@ src/automations.js     schedule store, permissions, time limits and next-run cal
 src/jobs.js            background commands (bash background=true, job_output, job_stop)
 src/log.js             the daemon log and the Problems list
 src/models.js          the model chain: backups, rest periods, switching
+src/accounts.js        accounts: separate sign-ins, key accounts, checks, sign-in
 src/engines.js         coding-agent engines: find, start and translate claude / codex / agy / codebuddy headless
 src/notify.js          automation alerts and the morning brief
 src/checkpoints.js     what each task changed: before/after contents, diffs, undo

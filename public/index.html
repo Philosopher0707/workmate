@@ -67,7 +67,48 @@ main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
 .diff .add { color: var(--ok); } .diff .del { color: var(--bad); } .diff .hunk { color: var(--muted); }
 .sub { font-size: 12.5px; color: var(--muted); margin: 2px 0 2px 12px; }
 #todos { border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; margin: 0 max(16px, calc(50% - 380px)) 8px; background: var(--panel); display: none; font-size: 13px; }
-#engine { font: inherit; font-size: 12.5px; padding: 4px 6px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--ink); margin-left: 8px; max-width: 220px; }
+/* Accounts sheet: one card per engine, one row per account */
+dialog.sheet { width: min(780px, 94vw); max-height: 88vh; padding: 0; border: 1px solid var(--line); border-radius: 14px; background: var(--bg); color: var(--ink); overflow: hidden; }
+dialog.sheet::backdrop { background: rgba(0,0,0,.35); }
+.sheet-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 18px 20px 12px; border-bottom: 1px solid var(--line); background: var(--panel); }
+.sheet-head h3 { margin: 0 0 2px; font-size: 17px; }
+.sheet-body { padding: 14px 20px 20px; overflow-y: auto; max-height: calc(88vh - 120px); display: flex; flex-direction: column; gap: 14px; }
+.sheet-foot { padding: 10px 20px; border-top: 1px solid var(--line); font-size: 12px; color: var(--muted); background: var(--panel); }
+.ecard { border: 1px solid var(--line); border-radius: 12px; background: var(--panel); overflow: hidden; flex-shrink: 0; } /* the sheet scrolls; cards never squeeze */
+.ecard-head { display: flex; align-items: center; gap: 10px; padding: 12px 14px; }
+.ecard-head .mark { width: 28px; height: 28px; border-radius: 8px; display: grid; place-items: center; font-weight: 700; font-size: 13px; color: #fff; flex-shrink: 0; }
+.ecard-head .name { font-weight: 600; } .ecard-head .ver { color: var(--muted); font-size: 12px; }
+.ecard-head .grow { flex: 1; min-width: 0; }
+.pill { font-size: 11px; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); white-space: nowrap; }
+.pill.ok { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 40%, transparent); }
+.pill.bad { color: var(--bad); border-color: color-mix(in srgb, var(--bad) 40%, transparent); }
+.pill.def { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 40%, transparent); font-weight: 600; }
+.acct-list { border-top: 1px solid var(--line); }
+.acct { display: grid; grid-template-columns: 14px 1fr auto; gap: 4px 10px; align-items: center; padding: 10px 14px; border-top: 1px solid var(--line); }
+.acct:first-child { border-top: 0; }
+.dot { width: 9px; height: 9px; border-radius: 50%; background: var(--muted); justify-self: center; }
+.dot.ok { background: var(--ok); } .dot.signed_out, .dot.limit { background: #d68a00; } .dot.blocked, .dot.error { background: var(--bad); } .dot.unknown { background: var(--muted); }
+.acct .who { min-width: 0; } .acct .who .lbl { font-weight: 600; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.acct .who .sub { font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.acct .acts { display: flex; gap: 6px; align-items: center; }
+.acct .acts button { font-size: 12px; padding: 4px 10px; }
+.meter { grid-column: 2 / 4; height: 6px; border-radius: 999px; background: var(--code); overflow: hidden; }
+.meter > i { display: block; height: 100%; background: var(--accent); border-radius: 999px; }
+.meter.warn > i { background: #d68a00; } .meter.full > i { background: var(--bad); }
+.addform { display: none; gap: 8px; padding: 10px 14px 14px; border-top: 1px dashed var(--line); flex-wrap: wrap; align-items: center; }
+.addform.open { display: flex; }
+.addform input { flex: 1 1 160px; font: inherit; font-size: 13px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--ink); }
+.ecard .note { padding: 0 14px 12px; font-size: 12px; color: var(--muted); }
+/* Run on: the composer's engine and account picker */
+#runOn { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; padding: 5px 10px; border-radius: 999px; margin-left: 8px; max-width: 280px; }
+#runOn .t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pop { position: fixed; z-index: 40; width: 300px; max-height: 60vh; overflow-y: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 10px 30px rgba(0,0,0,.18); padding: 6px; }
+.pop .grp { font-size: 11px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); padding: 8px 8px 4px; display: flex; justify-content: space-between; }
+.pop button.opt { display: flex; align-items: center; gap: 8px; width: 100%; border: 0; background: none; text-align: left; padding: 7px 8px; border-radius: 8px; font-size: 13px; }
+.pop button.opt:hover:not(:disabled) { background: var(--code); } .pop button.opt.on { background: var(--q-bg); }
+.pop button.opt:disabled { color: var(--muted); cursor: default; }
+.pop button.opt .s { margin-left: auto; font-size: 11px; color: var(--muted); }
+.pop .foot { border-top: 1px solid var(--line); margin-top: 6px; padding-top: 6px; }
 #todos .todo-head { display: flex; align-items: center; gap: 8px; width: 100%; border: 0; background: none; padding: 0; text-align: left; color: var(--ink); font-size: 13px; }
 #todos .todo-head .now { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
 #todos .todo-head .chev { color: var(--muted); transition: transform .2s ease; }
@@ -99,7 +140,7 @@ pre.mem { white-space: pre-wrap; background: var(--code); padding: 10px; border-
 </head>
 <body>
 <aside>
-  <h1>WorkMate <button class="link" id="openSettings" title="Settings">⚙︎ Settings</button></h1>
+  <h1>WorkMate <span><button class="link" id="openAccounts" title="Accounts: which sign-in each engine uses">◉ Accounts</button> &nbsp;<button class="link" id="openSettings" title="Settings">⚙︎ Settings</button></span></h1>
   <button class="primary" id="newTask">+ New task</button>
   <section><h2>Tasks <button class="link" id="toggleRuns" title="Show or hide runs of automations"></button></h2><input id="sessionSearch" type="search" placeholder="Search tasks" autocomplete="off"><div id="sessions"></div></section>
   <section><h2>Automations <button class="link" id="addAuto">add</button></h2><div id="autos"></div></section>
@@ -123,7 +164,7 @@ pre.mem { white-space: pre-wrap; background: var(--code); padding: 10px; border-
           <button data-mode="plan" title="Think first, do second">Plan</button>
           <button data-mode="ask" title="Talk only, hands off">Ask</button>
         </div>
-        <select id="engine" title="Who does the work: WorkMate's own agent, or a coding agent installed on this computer (it uses its own login)"></select>
+        <button id="runOn" title="Run on: the engine and account this task uses"><span class="dot"></span><span class="t">WorkMate</span><span>▾</span></button>
         <div><button id="stop" style="display:none">Stop</button> <button class="primary" id="send">Send</button></div>
       </div>
     </div>
@@ -191,6 +232,11 @@ pre.mem { white-space: pre-wrap; background: var(--code); padding: 10px; border-
   </form>
 </dialog>
 
+<dialog id="accountsDialog" class="sheet" aria-labelledby="accTitle">
+  <div class="sheet-head"><div><h3 id="accTitle">Accounts</h3><div class="small">Each engine signs in with its own account. Choose one per task under <b>Run on</b>; the default is used otherwise.</div></div><button id="accClose" aria-label="Close">✕</button></div>
+  <div class="sheet-body" id="accountsBody"></div>
+  <div class="sheet-foot">WorkMate keeps only its own API keys (in <code>~/.workmate/accounts</code>, readable by you alone). Other tools keep their own sign-ins: a separate account is a separate folder the tool signs into, and removing it signs it out.</div>
+</dialog>
 <dialog id="memDialog"><h3 style="margin-top:0" id="memTitle">Memory</h3><pre class="mem" id="memText"></pre><div class="row"><span class="small" id="memFile"></span><button onclick="this.closest('dialog').close()">Close</button></div></dialog>
 
 <script>
@@ -282,7 +328,7 @@ async function refresh() {
   if (!st.hasKey) { b.style.display = "block"; b.innerHTML = 'No API key yet. <button class="link" onclick="openSettings()">Open Settings</button> and paste your OpenRouter key.'; }
   else if (st.modelProblem) { b.style.display = "block"; b.innerHTML = `${st.modelProblem.reason ? esc(st.modelProblem.reason) + "." : `The model <b>${esc(st.modelProblem.model)}</b> is not available any more.`} ${(st.models || []).some((m) => !m.resting && m.model !== st.modelProblem.model) ? "Tasks are running on a backup model." : "Tasks will fail."} <button class="link" onclick="openSettings()">Open Settings</button> and pick another.${st.modelProblem.suggestions?.length ? ` Free models with tool use: ${st.modelProblem.suggestions.map(esc).join(", ")}.` : ""}`; }
   else b.style.display = "none";
-  renderEngines(st);
+  renderRunOn();
   renderSessions();
   $("#autos").innerHTML = st.automations.map((a) => `<div class="item" title="${esc(a.prompt)}">${a.enabled ? "⏰" : "⏸"} ${esc(a.title)}<div class="small">${a.nextRunAt ? "next " + new Date(a.nextRunAt).toLocaleString() : "no next run"}${(() => { const f = (String(a.lastSummary || "").match(/^\s*(?:[-*•]\s*)?(?:\*\*)?(?:FAIL|FAILED|❌)\b.*$/gim) || []); return f.length ? ` · <span class="error" title="${esc(f.join("\n"))}">⚠ ${esc(f[0].replace(/\*\*/g, "").trim().slice(0, 70))}</span>` : ""; })()}${a.lastProblems ? ` · <span class="error" title="${esc((a.lastProblemSample || []).join("\n"))}">⚠ last run: ${a.lastProblems} step(s) failed or refused</span>` : ""} · <button class="link" data-run="${a.id}">run now</button> · <button class="link" data-notify="${a.id}" title="When to notify you about a run">alerts: ${esc(a.notify || "failures")}</button> · <button class="link" data-perm="${a.id}">permissions${(a.allowedTools || []).length ? ` (${esc(a.allowedTools.join(", "))})` : ""}</button> · <button class="link" data-del="${a.id}">delete</button></div></div>`).join("") || '<div class="small" style="padding:0 8px">none</div>';
   $("#mcp").innerHTML = st.mcp.map((m) => `<div class="row-item" title="${esc(m.target)}${m.error ? "\n" + esc(m.error) : ""}"><span>${m.connected ? "●" : m.error ? '<span class="error">✗</span>' : "○"} ${esc(m.name)} <span class="small">${m.connected ? m.tools + " tools" : m.trusted ? (m.error ? "failed" : "off") : "not trusted"}</span></span>${m.trusted ? `<button class="link" data-untrust="${esc(m.name)}">untrust</button>` : `<button class="link" data-trust="${esc(m.name)}">Trust</button>`}</div>`).join("") || '<div class="small" style="padding:0 8px">none; ask WorkMate to add one</div>';
@@ -296,23 +342,150 @@ async function refresh() {
   $("#memory").innerHTML = st.memory.map((m) => `<div class="item small" data-mem-scope="${m.scope}" data-mem-name="${esc(m.file.split("/").pop())}">${m.scope} · ${m.kind === "long_term" ? "MEMORY.md" : esc(m.file.split("/").pop())}</div>`).join("") || '<div class="small" style="padding:0 8px">empty</div>';
 }
 
-// ---- Engine: WorkMate's own loop, or a coding agent installed here (Claude Code, Codex) ----
+// ---- Engines and accounts: Run on (composer) and the Accounts sheet ----
+const ENGINE_META = { workmate: { name: "WorkMate", sub: "OpenRouter or any compatible API", color: "#2f6fde", mark: "W" }, claude: { name: "Claude Code", color: "#d97757", mark: "C" }, codex: { name: "Codex", color: "#10a37f", mark: "X" }, workbuddy: { name: "WorkBuddy", sub: "CodeBuddy agent", color: "#7c4dff", mark: "B" }, antigravity: { name: "Antigravity", sub: "agy", color: "#4285f4", mark: "A" } };
+const STATE_TEXT = { ok: "signed in", signed_out: "needs sign-in", limit: "limit reached", blocked: "blocked by macOS", error: "check failed", unknown: "not checked" };
 function currentEngine() { return state.session?.engine || prefs.engine || "workmate"; }
-function renderEngines(st) {
-  const sel = $("#engine"); if (!sel || document.activeElement === sel) return;
-  const opts = [{ id: "workmate", label: `WorkMate · ${(st.models || []).find((m) => !m.resting)?.model || st.model}`, available: true }, ...(st.engines || []).map((e) => ({ ...e, label: `${e.label}${e.experimental ? " (experimental)" : ""}${e.version ? ` · ${e.version.replace(/\s*\(.*\)/, "")}` : ""}${e.available ? "" : ` — ${e.problem || "not installed"}`}` }))];
-  sel.innerHTML = opts.map((o) => `<option value="${o.id}" ${o.available ? "" : "disabled"}>${esc(o.label)}</option>`).join("");
-  sel.value = currentEngine();
+function currentAccount() {
+  const engine = currentEngine();
+  const id = state.session ? state.session.account : prefs.account?.[engine];
+  const all = (state.st?.accounts || []).filter((a) => a.engine === engine);
+  return all.find((a) => a.id === id) || all.find((a) => a.default) || null;
 }
-$("#engine").addEventListener("change", async (e) => {
-  const engine = e.target.value;
-  prefs.engine = engine; savePrefs(); // new tasks start on it
+function engineInfo(id) { return id === "workmate" ? { available: true } : (state.st?.engines || []).find((e) => e.id === id) || { available: false, problem: "not installed" }; }
+function renderRunOn() {
+  const b = $("#runOn"); if (!b || !state.st) return;
+  const e = currentEngine(), a = currentAccount();
+  b.querySelector(".dot").className = `dot ${a?.check?.state || "unknown"}`;
+  b.querySelector(".t").textContent = `${ENGINE_META[e]?.name || e}${a ? ` · ${a.label}` : ""}`;
+  b.title = `Run on ${ENGINE_META[e]?.name || e}${a ? `, account “${a.label}”` : ""}${a?.check ? ` (${STATE_TEXT[a.check.state] || a.check.state})` : ""}`;
+}
+function renderEngines() { renderRunOn(); } // kept for refresh()
+async function chooseRunOn(engine, accountId) {
+  prefs.engine = engine; prefs.account = { ...(prefs.account || {}), [engine]: accountId }; savePrefs();
   if (state.session && !state.busy) {
-    try { state.session = { ...state.session, ...(await patchSession(state.session.id, { engine })) }; }
-    catch (err) { alert(err.message); }
-    if (state.session.messages.length) add(`ⓘ From here on this task runs on ${esc(e.target.selectedOptions[0].textContent)}. ${engine === "workmate" ? "" : "It starts its own conversation and sees only what you send from now on."}`, "sub");
+    const before = `${state.session.engine || "workmate"}/${state.session.account || ""}`;
+    try { state.session = { ...state.session, ...(await patchSession(state.session.id, { engine, account: accountId })) }; } catch (err) { alert(err.message); }
+    if (state.session.messages.length && before !== `${engine}/${accountId}`) {
+      const a = (state.st.accounts || []).find((x) => x.id === accountId);
+      add(`ⓘ From here on this task runs on ${esc(ENGINE_META[engine]?.name || engine)}${a ? ` · ${esc(a.label)}` : ""}.${engine === "workmate" ? "" : " A new agent conversation starts: it sees only what you send from now on."}`, "sub");
+    }
+  }
+  renderRunOn();
+}
+function openRunOn(anchor) {
+  const open = document.querySelector(".pop"); closeMenus(); if (open) { open.remove(); return; }
+  const accs = state.st?.accounts || [];
+  const p = document.createElement("div"); p.className = "pop menu"; p.setAttribute("role", "menu");
+  const curE = currentEngine(), curA = currentAccount()?.id;
+  p.innerHTML = Object.keys(ENGINE_META).map((e) => {
+    const info = engineInfo(e); const list = accs.filter((a) => a.engine === e);
+    return `<div class="grp"><span>${esc(ENGINE_META[e].name)}</span><span>${info.available ? "" : esc(info.problem || "not installed")}</span></div>` +
+      list.map((a) => `<button class="opt ${e === curE && a.id === curA ? "on" : ""}" role="menuitemradio" data-e="${e}" data-a="${a.id}" ${info.available ? "" : "disabled"}><span class="dot ${a.check?.state || "unknown"}"></span>${esc(a.label)}${a.default ? ` <span class="pill def">default</span>` : ""}<span class="s">${esc(a.check ? STATE_TEXT[a.check.state] || "" : "")}</span></button>`).join("");
+  }).join("") + `<div class="foot"><button class="opt" data-manage>◉ Manage accounts…</button></div>`;
+  p.addEventListener("click", (ev) => {
+    ev.stopPropagation();
+    const o = ev.target.closest("button.opt"); if (!o || o.disabled) return;
+    p.remove();
+    if (o.dataset.manage !== undefined) return openAccounts();
+    chooseRunOn(o.dataset.e, o.dataset.a);
+  });
+  document.body.appendChild(p);
+  const r = anchor.getBoundingClientRect();
+  p.style.left = `${Math.max(8, Math.min(r.left, innerWidth - p.offsetWidth - 8))}px`;
+  p.style.top = `${Math.max(8, r.top - p.offsetHeight - 6)}px`; // opens upward from the composer
+  p.querySelector("button.opt.on, button.opt:not(:disabled)")?.focus();
+}
+$("#runOn").addEventListener("click", (e) => { e.stopPropagation(); openRunOn(e.currentTarget); });
+
+// Accounts sheet
+const ago = (iso) => { if (!iso) return ""; const m = Math.round((Date.now() - Date.parse(iso)) / 60000); return m < 1 ? "just now" : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} d ago`; };
+let accData = null;
+async function openAccounts() {
+  closeMenus();
+  $("#accountsDialog").showModal();
+  await loadAccounts();
+  // Free checks for accounts never checked (the CodeBuddy probe runs a turn, so only on request).
+  for (const a of accData.accounts) if (!a.check && a.engine !== "workbuddy" && engineInfo(a.engine).available) checkAcct(a.id, true);
+}
+async function loadAccounts() { accData = await getJson("/api/accounts"); renderAccounts(); }
+function acctRow(a) {
+  const c = a.check || {}; const st = c.state || "unknown";
+  const kind = { settings: "Settings key", system: "This Mac's login", home: "Separate sign-in", key: "API key" }[a.kind];
+  const sub = [c.identity, c.detail, c.at ? `checked ${ago(c.at)}` : "not checked yet"].filter(Boolean).join(" · ");
+  const u = c.usage; const pct = u && u.limit ? Math.min(100, Math.round((u.used / u.limit) * 100)) : null;
+  const canSign = a.engine !== "workmate";
+  return `<div class="acct" data-id="${a.id}">
+    <span class="dot ${st}" title="${esc(STATE_TEXT[st] || st)}"></span>
+    <div class="who"><div class="lbl">${esc(a.label)} ${a.default ? `<span class="pill def">default</span>` : ""}${kind !== a.label ? `<span class="pill">${esc(kind)}</span>` : ""}${st !== "unknown" ? `<span class="pill ${st === "ok" ? "ok" : "bad"}">${esc(STATE_TEXT[st] || st)}</span>` : ""}</div><div class="sub" title="${esc(sub)}">${esc(sub)}${a.keyHint ? ` · ${esc(a.keyHint)}` : ""}</div></div>
+    <div class="acts">${canSign && st !== "ok" ? `<button class="primary" data-act="signin">Sign in</button>` : ""}<button data-act="check">Check</button>${a.default ? "" : `<button data-act="default">Make default</button>`}<button class="dots" data-act="more" aria-label="More actions" style="visibility:visible">⋯</button></div>
+    ${pct !== null ? `<div class="meter ${pct >= 100 ? "full" : pct >= 80 ? "warn" : ""}" title="${esc(c.detail)}"><i style="width:${pct}%"></i></div>` : ""}
+  </div>`;
+}
+function renderAccounts() {
+  const engines = accData.engines || [];
+  $("#accountsBody").innerHTML = Object.entries(ENGINE_META).map(([id, m]) => {
+    const info = id === "workmate" ? { available: true } : engines.find((e) => e.id === id) || { available: false, problem: "not installed" };
+    const list = accData.accounts.filter((a) => a.engine === id);
+    const status = id === "workmate" ? `<span class="pill ok">built in</span>` : info.available ? `<span class="pill ok">installed</span>` : `<span class="pill bad">${esc(info.problem || "not installed")}</span>`;
+    return `<section class="ecard" data-engine="${id}">
+      <div class="ecard-head"><span class="mark" style="background:${m.color}">${m.mark}</span><div class="grow"><div class="name">${esc(m.name)}${info.experimental ? ` <span class="pill">experimental</span>` : ""}</div><div class="ver">${esc([info.version, m.sub].filter(Boolean).join(" · "))}</div></div>${status}<button data-add>${id === "workmate" ? "+ Add key" : "+ Add account"}</button></div>
+      <div class="acct-list">${list.map(acctRow).join("")}</div>
+      <form class="addform" data-form><input name="label" placeholder="${id === "workmate" ? "Name, e.g. Team key" : "Name, e.g. Work"}" maxlength="40" required>${id === "workmate" ? `<input name="apiKey" type="password" placeholder="API key (sk-or-…)" autocomplete="off" required><input name="apiBase" placeholder="API base (empty: OpenRouter)">` : ""}<button class="primary" type="submit">${id === "workmate" ? "Save key" : "Create and sign in"}</button><button type="button" data-cancel>Cancel</button></form>
+      ${id === "workbuddy" ? `<div class="note">CodeBuddy has no status command: Check runs one short test turn.</div>` : ""}
+    </section>`;
+  }).join("");
+}
+async function checkAcct(id, quiet) {
+  const btn = document.querySelector(`.acct[data-id="${id}"] [data-act="check"]`);
+  if (btn) { btn.disabled = true; btn.textContent = "Checking…"; }
+  try { await getJson(`/api/accounts/${id}/check`, { method: "POST" }); } catch (err) { if (!quiet) alert(err.message); }
+  await loadAccounts(); refresh().catch(() => {});
+}
+$("#accountsBody").addEventListener("click", async (e) => {
+  const card = e.target.closest(".ecard"); if (!card) return;
+  const engine = card.dataset.engine;
+  if (e.target.dataset.add !== undefined) { const f = card.querySelector("[data-form]"); f.classList.add("open"); f.querySelector("input").focus(); return; }
+  if (e.target.dataset.cancel !== undefined) { card.querySelector("[data-form]").classList.remove("open"); return; }
+  const row = e.target.closest(".acct"); const act = e.target.dataset.act; if (!row || !act) return;
+  const id = row.dataset.id; const a = accData.accounts.find((x) => x.id === id);
+  if (act === "check") return checkAcct(id);
+  if (act === "default") { await getJson(`/api/accounts/${id}`, { method: "PATCH", body: JSON.stringify({ makeDefault: true }) }); await loadAccounts(); return refresh(); }
+  if (act === "signin") {
+    const r = await getJson(`/api/accounts/${id}/signin`, { method: "POST" }).catch((err) => ({ error: err.message }));
+    toast(r.opened ? `Terminal opened: sign in to “${a.label}”, then press Check` : `Could not open Terminal${r.error ? `: ${r.error}` : ""}. Run this yourself: ${r.command || ""}`);
+    return;
+  }
+  if (act === "more") {
+    e.stopPropagation(); closeMenus();
+    const m = document.createElement("div"); m.className = "menu";
+    m.innerHTML = `${a.builtIn ? "" : `<button data-m="rename">Rename</button>`}${a.kind === "key" ? `<button data-m="key">Replace key</button>` : ""}${a.builtIn ? `<button disabled>Built-in account</button>` : `<button data-m="remove" class="danger">${a.kind === "home" ? "Remove (signs out)" : "Remove"}</button>`}`;
+    m.addEventListener("click", async (ev) => {
+      ev.stopPropagation(); const k = ev.target.dataset.m; if (!k) return; m.remove();
+      try {
+        if (k === "rename") { const v = prompt("Name for this account", a.label); if (v) await getJson(`/api/accounts/${id}`, { method: "PATCH", body: JSON.stringify({ label: v }) }); }
+        if (k === "key") { const v = prompt(`New API key for “${a.label}” (it is stored for WorkMate only and never shown again)`); if (v) await getJson(`/api/accounts/${id}`, { method: "PATCH", body: JSON.stringify({ apiKey: v }) }); }
+        if (k === "remove" && confirm(`Remove “${a.label}”?${a.kind === "home" ? " Its sign-in folder is deleted, which signs it out." : ""}`)) await api(`/api/accounts/${id}`, { method: "DELETE" });
+      } catch (err) { alert(err.message); }
+      await loadAccounts(); refresh().catch(() => {});
+    });
+    document.body.appendChild(m);
+    const r = e.target.getBoundingClientRect();
+    m.style.left = `${Math.max(8, Math.min(r.right - m.offsetWidth, innerWidth - m.offsetWidth - 8))}px`; m.style.top = `${r.bottom + 4}px`;
   }
 });
+$("#accountsBody").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const f = e.target; const engine = f.closest(".ecard").dataset.engine;
+  const body = { engine, label: f.label.value, ...(engine === "workmate" ? { apiKey: f.apiKey.value, apiBase: f.apiBase.value.trim() || undefined } : {}) };
+  let a;
+  try { a = await getJson("/api/accounts", { method: "POST", body: JSON.stringify(body) }); } catch (err) { alert(err.message); return; }
+  await loadAccounts(); refresh().catch(() => {});
+  if (engine === "workmate") checkAcct(a.id, true);
+  else { const r = await getJson(`/api/accounts/${a.id}/signin`, { method: "POST" }).catch(() => ({})); toast(r.opened ? `Terminal opened: sign in to “${a.label}”, then press Check` : `Created “${a.label}”. Press Sign in to sign it in.`); }
+});
+$("#openAccounts").onclick = openAccounts;
+$("#accClose").onclick = () => $("#accountsDialog").close();
 
 // ---- Task list: search, pin, rename, export, delete (with undo), scheduled runs shown or hidden ----
 const prefs = (() => { try { return JSON.parse(localStorage.getItem("wm-prefs") || "{}"); } catch { return {}; } })();
@@ -521,8 +694,9 @@ async function send(textArg, modeArg) {
   const mode = modeArg || state.mode;
   if (!text || state.busy) return;
   if (!state.session) state.session = await getJson("/api/sessions", { method: "POST" });
-  if ((state.session.engine || "workmate") !== currentEngine() && !state.session.messages.length) {
-    state.session = await patchSession(state.session.id, { engine: currentEngine() }).catch(() => state.session);
+  if (!state.session.messages.length) {
+    const acc = currentAccount();
+    state.session = await patchSession(state.session.id, { engine: currentEngine(), account: acc && !acc.default ? acc.id : null }).catch(() => state.session);
   }
   if (!state.session.messages.length) $("#log").innerHTML = "";
   if (textArg === undefined) $("#input").value = "";

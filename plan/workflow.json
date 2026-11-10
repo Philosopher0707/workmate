@@ -567,9 +567,10 @@
         "tests with fake CLIs"
       ],
       "done_when": "tests",
-      "status": "in_progress",
+      "status": "done",
       "log": [
-        "2026-11-10 start"
+        "2026-11-10 start",
+        "2026-11-10 done"
       ]
     },
     {
@@ -585,8 +586,10 @@
         "server routes, session account"
       ],
       "done_when": "tests",
-      "status": "todo",
-      "log": []
+      "status": "done",
+      "log": [
+        "2026-11-10 done"
+      ]
     },
     {
       "id": "accounts-ui",
@@ -600,8 +603,10 @@
         "composer picker popover"
       ],
       "done_when": "real-browser checks with real clicks",
-      "status": "todo",
-      "log": []
+      "status": "in_progress",
+      "log": [
+        "2026-11-10 start"
+      ]
     },
     {
       "id": "accounts-live",

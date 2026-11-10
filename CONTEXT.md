@@ -22,7 +22,7 @@ Dated history of how it got here: `knowledge/history-2026-11.md`. The audit that
 
 ## Checks
 
-- `npm test`: 122/122 (Node 26.7.0). Tests use local fakes only.
+- `npm test`: 128/128 (Node 26.7.0). Tests use local fakes only.
 - 2026-11-10: model chain (live: 7/7 with the retired model as main, all through backups), notifications
   (FAIL-line alerts, Telegram, morning brief), Changes card with undo. Real-browser checks with real clicks.
 - Task list (2026-11-10): search, rename, pin, export, delete with undo (trash 30 days), scheduled runs hidden by
@@ -46,6 +46,12 @@ Dated history of how it got here: `knowledge/history-2026-11.md`. The audit that
   its output is Claude Code's stream-json. Live: it answers "Authentication required. Please use /login" because the
   standalone CLI has no sign-in (the app keeps its own); the owner signs in once in Terminal. Not taking the app's session.
 - Engines run the owner's global Claude hooks (board, commonplace) like any Claude Code session.
+
+## Accounts (2026-11-10)
+
+- Design: `knowledge/accounts-design.md`. Accounts sheet + Run-on picker; separate sign-ins via CLAUDE_CONFIG_DIR /
+  CODEX_HOME / CODEBUDDY_CONFIG_DIR / GEMINI_HOME; WorkMate key accounts; free checks; Terminal sign-in. 128 tests;
+  real-click check `scripts/ui-check-accounts.mjs` (dark and light).
 
 ## Not verified
 
