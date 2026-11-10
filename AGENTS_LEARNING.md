@@ -221,3 +221,11 @@ The owner's model setting became `nvidia/nemotron-3.5-super-vl:free.`; the model
 requests were accepted and priced as the paid variant: every turn got HTTP 402 "requires more credits, or fewer
 max_tokens" (16384 reserved). Nothing was charged (usage unchanged). 402 counted as an account error, so free backups
 were never tried. Settings now refuse ids ending in punctuation, and 402 moves to the next (free) model.
+
+## Antigravity agy event shape and read-only (2026-11-10)
+The engine parser was written from release notes and a fake that shared its guesses, so every unit test passed while the
+real `agy` 1.4.12 stream (`{"event":"step_update","step_update":{state,step_type,text_delta,tool_info}}`) matched nothing.
+A real run (`agy -p … --output-format stream-json`, throwaway dir) found it in minutes. Also observed: `--sandbox` does not
+stop writes; `--mode plan` keeps the workspace unchanged but still runs shell commands. Fix: parser + fake replay the
+recorded shape (mutation check: old parser fails both new tests). Lesson: record a real run before writing the fake.
+Related: OpenRouter key hit HTTP 402 ("can only afford 6416 tokens" at max_tokens 16384) when WorkMate's own engine ran.

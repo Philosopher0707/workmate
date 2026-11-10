@@ -18,9 +18,9 @@ const DEFAULT_MAX_MINUTES = 60;
 export const ENGINES = {
   claude: { label: "Claude Code", bin: "claude" },
   codex: { label: "Codex", bin: "codex" },
-  // Google Antigravity's CLI (`agy -p … --output-format stream-json`). Experimental: its event fields were taken
-  // from agy's own release notes (init, step_update with tool_info, result with finished_reason) and are read
-  // tolerantly until a live run confirms them.
+  // Google Antigravity's CLI (`agy -p … --output-format stream-json`). Event fields confirmed by a live run on
+  // agy 1.4.12 (2026-11-10). Its --sandbox does NOT block writes (a write succeeded), so unapproved runs use
+  // --mode plan as well, which keeps the workspace unchanged but is advice to the agent, not enforcement.
   antigravity: { label: "Antigravity", bin: "agy", experimental: true },
   // WorkBuddy's own agent: the CodeBuddy Code CLI bundled inside the WorkBuddy app, run with Node. Its headless
   // output is Claude Code's stream-json, so it shares that translation. It needs its own sign-in (once, in a
@@ -134,7 +134,7 @@ export function engineArgs(id, { mode, config, resumeId, prompt, workspace, guid
   if (id === "antigravity") {
     const approvedRun = mode === "agent" && (full || runApproved);
     const skip = approvedRun ? ["--dangerously-skip-permissions"] : [];
-    const readOnly = approvedRun ? [] : ["--sandbox"];
+    const readOnly = approvedRun ? [] : ["--mode", "plan", "--sandbox"];
     const text = resumeId || !guidelines ? prompt : `<workmate_instructions>\n${guidelines}\n</workmate_instructions>\n\n${prompt}`;
     return { args: ["-p", text, "--output-format", "stream-json", ...skip, ...readOnly, ...(config.antigravityModel ? ["--model", config.antigravityModel] : []), ...(resumeId ? ["--conversation", resumeId] : [])], stdin: null };
   }
@@ -143,6 +143,9 @@ export function engineArgs(id, { mode, config, resumeId, prompt, workspace, guid
 
 // Engines that cannot ask per action get one approval per run (Agent mode), WorkMate-style.
 const RUN_SCOPE = { codex: "run commands and edit files in this folder (Codex's sandbox: this folder only, no network)", workbuddy: "run commands and edit files with your user's permissions", antigravity: "run commands and edit files with your user's permissions" };
+
+// Engines whose read-only mode is a request to the agent, not enforcement (observed live: agy's --sandbox let a write through).
+const SOFT_READ_ONLY = { antigravity: " Antigravity's read-only mode is advisory, not enforced: it was asked not to change anything." };
 
 /** First present field among names (agy's stream fields are read tolerantly). */
 const pick = (o, ...names) => { for (const n of names) if (o && o[n] !== undefined && o[n] !== null && o[n] !== "") return o[n]; return undefined; };
@@ -179,35 +182,38 @@ export function translate(id, e, st, emit) {
     return;
   }
   if (id === "antigravity") {
-    const conv = pick(e, "conversation_id", "conversationId", "session_id");
+    // Real shape (agy 1.4.12, observed live): {event, <event>: {...}}. init has no model; step_update carries
+    // state ACTIVE|DONE, step_type user_input|agent_response|tool, text_delta, tool_info {name, parameters, output};
+    // result has status SUCCESS|ERROR, response, error.
+    const kind = e.event;
+    const body = (kind && typeof e[kind] === "object" && e[kind]) || {};
+    const conv = body.conversation_id || e.conversation_id;
     if (conv) st.sessionId = conv;
-    if (e.type === "init") { st.model = pick(e, "model", "model_display_name"); return; }
-    if (e.type === "step_update") {
-      const key = String(pick(e, "step_index", "idx", "step_id", "id") ?? st.tools.size);
-      const ti = e.tool_info;
-      const status = String(pick(e, "status") || "").toLowerCase();
-      const done = /done|complete|success|finished|error|fail/.test(status);
-      if (ti) {
-        const name = pick(ti, "name", "tool_name", "canonical_name") || String(pick(e, "step_type") || "tool").toLowerCase();
-        if (!st.tools.has(key)) { st.tools.set(key, name); emit({ type: "tool_call", id: key, name, args: pick(ti, "parameters", "params", "arguments") || {} }); }
+    if (kind === "step_update") {
+      const key = String(body.step_index ?? st.tools.size);
+      const done = body.state === "DONE";
+      if (body.step_type === "tool") {
+        const ti = body.tool_info || {};
+        const name = ti.name || body.tool_name || "tool";
+        if (!st.tools.has(key)) { st.tools.set(key, name); emit({ type: "tool_call", id: key, name, args: ti.parameters || {} }); }
         if (done && !st.tools.get(`${key}:done`)) {
           st.tools.set(`${key}:done`, true);
-          const out = pick(ti, "output", "result", "error");
-          emit({ type: "tool_result", id: key, name, ok: !/error|fail/.test(status), output: (typeof out === "string" ? out : JSON.stringify(out ?? "")).slice(0, 4000), images: 0 });
+          const out = ti.output ?? ti.error ?? "";
+          emit({ type: "tool_result", id: key, name, ok: !ti.error, output: (typeof out === "string" ? out : JSON.stringify(out)).slice(0, 4000), images: 0 });
         }
         return;
       }
-      const t = pick(e, "text", "delta", "text_delta", "content", "response");
-      if (typeof t === "string" && t) { st.partial = (st.partial || "") + t; emit({ type: "text", delta: t }); if (done) { emit({ type: "assistant_done" }); st.final = st.partial; st.partial = ""; } }
+      if (body.step_type === "agent_response") {
+        if (typeof body.text_delta === "string" && body.text_delta) { st.partial = (st.partial || "") + body.text_delta; emit({ type: "text", delta: body.text_delta }); }
+        if (done && st.partial) { emit({ type: "assistant_done" }); st.final = st.partial; st.partial = ""; }
+      }
       return;
     }
-    if (e.type === "result") {
+    if (kind === "result") {
       if (st.partial) { emit({ type: "assistant_done" }); st.final = st.final || st.partial; st.partial = ""; }
-      const r = pick(e, "result", "text", "response");
-      const reason = String(pick(e, "finished_reason") || "");
-      if (e.is_error || e.error || /error|fail/.test(reason)) { st.error = pick(e, "error", "result") || reason || "Antigravity reported an error"; st.outcome = "error"; }
-      else { st.outcome = "completed"; if (typeof r === "string" && r && !st.final) { emit({ type: "text", delta: r }); emit({ type: "assistant_done" }); st.final = r; } }
-      if (reason && reason !== "completed" && reason !== "stop" && !st.error) emit({ type: "notice", message: `Antigravity ended early: ${reason}` });
+      const reason = String(body.finished_reason || "");
+      if (body.status !== "SUCCESS" || body.error) { st.error = body.error || body.response || reason || "Antigravity reported an error"; st.outcome = "error"; }
+      else { st.outcome = "completed"; if (typeof body.response === "string" && body.response && !st.final) { emit({ type: "text", delta: body.response }); emit({ type: "assistant_done" }); st.final = body.response; } }
     }
     return;
   }
@@ -267,8 +273,8 @@ export async function runEngineTurn({ engine, session, text: prompt, mode = "age
       const answer = await approve({ id: `${engine}-run-${Date.now()}`, name: `${label} · run`, args: { engine: label, may: RUN_SCOPE[engine], folder: session.workspace, task: prompt.slice(0, 300) } });
       if (answer === "always") remember(`${engine}:run`);
       runApproved = answer === true || answer === "always";
-      if (!runApproved) emit({ type: "notice", message: `Not allowed: ${label} runs read-only this time (it can read and answer, not change anything).` });
-    } else emit({ type: "notice", message: `Nobody is here to approve, so ${label} runs read-only.` });
+      if (!runApproved) emit({ type: "notice", message: `Not allowed: ${label} runs read-only this time (it can read and answer, not change anything).${SOFT_READ_ONLY[engine] || ""}` });
+    } else emit({ type: "notice", message: `Nobody is here to approve, so ${label} runs read-only.${SOFT_READ_ONLY[engine] || ""}` });
   }
   const { args, stdin, keepStdinOpen } = engineArgs(engine, { mode, config, resumeId, prompt: handoff + prompt, workspace: session.workspace, guidelines, runApproved });
   const st = { tools: new Map(), sessionId: null, final: "", outcome: null, error: null };

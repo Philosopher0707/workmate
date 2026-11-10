@@ -94,7 +94,7 @@ test("engine failures are explained: not signed in, usage limit, not installed; 
 
 test("the daemon lists installed engines and a task's engine is set through the API", async () => {
   const list = await detectEngines(config, { fresh: true });
-  assert.deepEqual(list.map((e) => [e.id, e.available, e.version, e.experimental]), [["claude", true, "2.1.292 (Claude Code)", false], ["codex", true, "codex-cli 0.166.0", false], ["antigravity", true, "1.0.2-R2040.1", true], ["workbuddy", true, "2.165.0", false]]);
+  assert.deepEqual(list.map((e) => [e.id, e.available, e.version, e.experimental]), [["claude", true, "2.1.292 (Claude Code)", false], ["codex", true, "codex-cli 0.166.0", false], ["antigravity", true, "1.4.12", true], ["workbuddy", true, "2.165.0", false]]);
   const stub = await stubModel([{ content: "x" }]);
   const srv = await startServer({ workspace: dirs.workspace, config: { ...testConfig(stub.apiBase), claudeBin: config.claudeBin, codexBin: config.codexBin }, port: 0, scheduler: false, mcp: false, channels: false });
   const api = (p, init = {}) => fetch(new URL(p, srv.url), { ...init, headers: { "content-type": "application/json", "x-workmate-token": srv.token } });
@@ -126,7 +126,15 @@ test("Antigravity engine (experimental): tool steps, streamed text and resume th
   await run("antigravity", "and then?", { session: getSession(s.id), cfg });
   assert.deepEqual(call("fake-agy-call.json").args.slice(-2), ["--conversation", "conv-777"]);
   await run("antigravity", "just look", { mode: "ask", cfg });
-  assert.ok(call("fake-agy-call.json").args.includes("--sandbox"));
+  const ro = call("fake-agy-call.json").args;
+  assert.ok(ro.includes("--sandbox") && ro.join(" ").includes("--mode plan") && !ro.includes("--dangerously-skip-permissions"), "unapproved run: plan mode (agy's --sandbox alone let a write through)");
+});
+
+test("Antigravity: an ERROR result (real shape: bad model) is a failed run with agy's own message", async () => {
+  const cfg = { antigravityBin: path.join(FIX, "fake-agy.cjs") };
+  const { events, outcome } = await run("antigravity", "BADMODEL", { cfg });
+  assert.equal(outcome, "error");
+  assert.match(events.find((e) => e.type === "error").message, /invalid model selection/);
 });
 
 test("an engine that macOS kills at start is explained, not shown as a bare failure", async () => {

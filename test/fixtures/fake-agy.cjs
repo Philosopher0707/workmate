@@ -1,18 +1,27 @@
 #!/usr/bin/env node
-// A stand-in for Antigravity's `agy -p … --output-format stream-json`, emitting the event types its release notes
-// document: init, step_update (with tool_info for tool calls), and a terminal result with finished_reason.
+// A stand-in for Antigravity's `agy -p … --output-format stream-json`, replaying the event shapes recorded from a real
+// agy 1.4.12 run on 2026-11-10: {event, <event>: {...}} with init, step_update (state ACTIVE|DONE, step_type
+// user_input|agent_response|tool, text_delta, tool_info) and a terminal result (status SUCCESS|ERROR).
 const fs = require("node:fs");
 const args = process.argv.slice(2);
-if (args[0] === "--version") { console.log("1.0.2-R2040.1"); process.exit(0); }
+if (args[0] === "--version") { console.log("1.4.12"); process.exit(0); }
 const prompt = args[args.indexOf("-p") + 1];
 const conv = args.includes("--conversation") ? args[args.indexOf("--conversation") + 1] : null;
 fs.writeFileSync("fake-agy-call.json", JSON.stringify({ args }));
-const out = (o) => process.stdout.write(JSON.stringify(o) + "\n");
+const out = (event, body) => process.stdout.write(JSON.stringify({ event, conversation_id: id, [event]: body }) + "\n");
 if (/KILLME/.test(prompt)) process.kill(process.pid, "SIGKILL");
 const id = conv || "conv-777";
-out({ type: "init", conversation_id: id, model: "gemini-3.8-flash", tools: ["view_file", "write_to_file"] });
-out({ type: "step_update", step_index: 1, step_type: "TOOL_CALL", status: "running", tool_info: { name: "view_file", parameters: { path: "note.txt" } } });
-out({ type: "step_update", step_index: 1, step_type: "TOOL_CALL", status: "done", tool_info: { name: "view_file", parameters: { path: "note.txt" }, output: "hello" } });
-out({ type: "step_update", step_index: 2, step_type: "PLANNER_RESPONSE", status: "running", text: conv ? `continued ${conv}` : "The note " });
-out({ type: "step_update", step_index: 2, step_type: "PLANNER_RESPONSE", status: "done", text: conv ? "" : "says hello." });
-out({ type: "result", conversation_id: id, result: conv ? `continued ${conv}` : "The note says hello.", finished_reason: "completed", usage: { input_tokens: 9 } });
+if (/BADMODEL/.test(prompt)) {
+  out("result", { conversation_id: "", status: "ERROR", response: "", error: "invalid model selection: model x is not recognized", finished_reason: "error" });
+  process.exit(1);
+}
+const step = (o) => out("step_update", { conversation_id: id, ...o });
+out("init", { cwd: process.cwd(), tools: ["view_file", "write_to_file"], permission_mode: "always-proceed" });
+step({ step_index: 0, state: "DONE", step_type: "user_input" });
+step({ step_index: 1, state: "DONE", step_type: "agent_response", usage: { input_tokens: 9 } });
+step({ step_index: 2, state: "ACTIVE", step_type: "tool", tool_name: "view_file", tool_info: { name: "view_file", parameters: { path: "note.txt" } } });
+step({ step_index: 2, state: "DONE", step_type: "tool", tool_name: "view_file", tool_info: { name: "view_file", parameters: { path: "note.txt" }, output: "hello" } });
+step({ step_index: 3, state: "ACTIVE", step_type: "agent_response", text_delta: conv ? `continued ${conv}` : "The note " });
+if (!conv) step({ step_index: 3, state: "ACTIVE", step_type: "agent_response", text_delta: "says hello." });
+step({ step_index: 3, state: "DONE", step_type: "agent_response", usage: { input_tokens: 9 } });
+out("result", { conversation_id: id, status: "SUCCESS", response: conv ? `continued ${conv}` : "The note says hello.\n", num_turns: 1 });
