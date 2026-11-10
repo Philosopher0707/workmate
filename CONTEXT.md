@@ -22,7 +22,7 @@ Dated history of how it got here: `knowledge/history-2026-11.md`. The audit that
 
 ## Checks
 
-- `npm test`: 119/119 (Node 26.7.0). Tests use local fakes only.
+- `npm test`: 121/121 (Node 26.7.0). Tests use local fakes only.
 - 2026-11-10: model chain (live: 7/7 with the retired model as main, all through backups), notifications
   (FAIL-line alerts, Telegram, morning brief), Changes card with undo. Real-browser checks with real clicks.
 - Task list (2026-11-10): search, rename, pin, export, delete with undo (trash 30 days), scheduled runs hidden by
@@ -38,6 +38,10 @@ Dated history of how it got here: `knowledge/history-2026-11.md`. The audit that
   Codex is signed in with a free ChatGPT account: its default `gpt-6-sol` is refused; the plan's `gpt-6-luna`
   (set as the owner's Codex model) reports a usage limit until it resets. opencode is installed but its login fails
   ("User not found", 401); not wired.
+- Antigravity (`~/.local/bin/agy` 1.0.2, Google-signed) is wired as an experimental engine (`agy -p … --output-format
+  stream-json`, `--conversation` to resume). Not run live: macOS kills agy at exec on this Mac ("ASP: Security policy
+  would not allow process"), the same family as the fresh-bundle kills; the owner should restart the Mac, then
+  verify the event fields with a live run.
 - Engines run the owner's global Claude hooks (board, commonplace) like any Claude Code session.
 
 ## Not verified

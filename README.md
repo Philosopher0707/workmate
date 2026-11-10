@@ -11,7 +11,7 @@ How WorkBuddy itself is built, as found with REA, and how WorkMate maps to it:
 
 | Area | What you get |
 |---|---|
-| Engines | each task runs on **WorkMate**'s own agent (any OpenAI-compatible model) or on a **coding agent installed on this computer: Claude Code or Codex**. Like OpenMausBot, WorkMate starts the agent's own program headless and it uses its own login and subscription; WorkMate never reads their credentials. Their tool calls, replies and task lists show in the chat, the next message continues the same agent session, Stop ends it. Agent mode lets them edit files in the workspace (or, if you choose, do everything); Plan and Ask keep them read-only |
+| Engines | each task runs on **WorkMate**'s own agent (any OpenAI-compatible model) or on a **coding agent installed on this computer: Claude Code, Codex or Antigravity (`agy`, experimental)**. Like OpenMausBot, WorkMate starts the agent's own program headless and it uses its own login and subscription; WorkMate never reads their credentials. Their tool calls, replies and task lists show in the chat, the next message continues the same agent session, Stop ends it. Agent mode lets them edit files in the workspace (or, if you choose, do everything); Plan and Ask keep them read-only |
 | Modes | **Agent** does the work, **Plan** proposes steps first (then *Run this plan*), **Ask** only talks and reads |
 | Tasks | search the task list; **⋯** on a task to rename (or double-click), pin to the top, export as Markdown, or delete (moved to `~/.workmate/trash/sessions` for 30 days, with Undo); runs of automations are hidden unless you show them; reloading or closing the window leaves a running task going |
 | Files & shell | read, list, grep, write (large files in parts: `append` adds each part on a new line), edit files in the workspace; run shell commands (2-minute limit); background jobs for dev servers and long builds (`bash` with `background`, then `job_output` with wait/until, `job_stop`) |
@@ -79,6 +79,7 @@ All of these can be set in the app's Settings dialog (saved to `~/.workmate/.env
 | `WORKMATE_CONTEXT_CHARS` | `400000` (history sent per request; older tool output is elided beyond it) |
 | `WORKMATE_ENGINE_APPROVAL` | `edits` (engines may edit files in the workspace; `full` = their own bypass mode) |
 | `WORKMATE_CLAUDE_MODEL`, `WORKMATE_CODEX_MODEL` | none (each agent's own default) |
+| `WORKMATE_ANTIGRAVITY_MODEL`, `WORKMATE_ANTIGRAVITY_BIN` | none / found on PATH (`~/.local/bin/agy`) |
 | `WORKMATE_CLAUDE_BIN`, `WORKMATE_CODEX_BIN` | found on PATH and the usual install folders |
 | `WORKMATE_FALLBACK_MODELS` | none (backup models, comma separated, tried in order) |
 | `WORKMATE_BRIEF_TIME` | none (local `HH:MM` for the daily morning brief) |
@@ -123,7 +124,7 @@ Computer use needs **Screen Recording** and **Accessibility** permission for the
 ## Test
 
 ```bash
-npm test                      # 119 tests: units, agent loop, daemon API, runs, logs, MCP, channels, real browser, regressions
+npm test                      # 121 tests: units, agent loop, daemon API, runs, logs, MCP, channels, real browser, regressions
 npm run package:mac           # build desktop/dist/WorkMate.app and verify the packaged artifact
 # WORKMATE_APP_OUT=<path> builds elsewhere; WORKMATE_ELECTRON_APP=<an existing WorkMate.app> reuses its Electron runtime
 ```
@@ -149,7 +150,7 @@ src/automations.js     schedule store, permissions, time limits and next-run cal
 src/jobs.js            background commands (bash background=true, job_output, job_stop)
 src/log.js             the daemon log and the Problems list
 src/models.js          the model chain: backups, rest periods, switching
-src/engines.js         coding-agent engines: find, start and translate claude / codex headless
+src/engines.js         coding-agent engines: find, start and translate claude / codex / agy headless
 src/notify.js          automation alerts and the morning brief
 src/checkpoints.js     what each task changed: before/after contents, diffs, undo
 src/audit.js           session audit (daily and on demand)

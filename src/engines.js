@@ -17,6 +17,10 @@ const DEFAULT_MAX_MINUTES = 60;
 export const ENGINES = {
   claude: { label: "Claude Code", bin: "claude" },
   codex: { label: "Codex", bin: "codex" },
+  // Google Antigravity's CLI (`agy -p … --output-format stream-json`). Experimental: its event fields were taken
+  // from agy's own release notes (init, step_update with tool_info, result with finished_reason) and are read
+  // tolerantly until a live run confirms them.
+  antigravity: { label: "Antigravity", bin: "agy", experimental: true },
 };
 
 export const childPath = () => [...new Set([...(process.env.PATH || "").split(":").filter(Boolean), ...EXTRA_PATH])].join(":");
@@ -40,8 +44,12 @@ export async function detectEngines(config = {}, { fresh = false } = {}) {
   for (const [id, e] of Object.entries(ENGINES)) {
     const bin = findBinary(id, config);
     let version = null;
-    if (bin) version = await new Promise((r) => execFile(bin, ["--version"], { timeout: 10000, env: childEnv() }, (err, out) => r(err ? null : String(out).trim().split("\n")[0].slice(0, 80))));
-    list.push({ id, label: e.label, available: Boolean(bin && version), path: bin, version });
+    let problem = null;
+    if (bin) version = await new Promise((r) => execFile(bin, ["--version"], { timeout: 15000, env: childEnv() }, (err, out) => {
+      if (err && (err.signal === "SIGKILL" || err.code === 137)) problem = "macOS refused to start it (security policy); a restart of the Mac usually clears this";
+      r(err ? null : String(out).trim().split("\n")[0].slice(0, 80) || "installed");
+    }));
+    list.push({ id, label: e.label, available: Boolean(bin && version), path: bin, version, experimental: Boolean(e.experimental), problem: bin ? problem : "not installed" });
   }
   detected = { at: Date.now(), list };
   return list;
@@ -58,6 +66,7 @@ export function childEnv() {
 export function explainEngineError(id, message) {
   const m = String(message || "");
   const label = ENGINES[id]?.label || id;
+  if (/exited with code (137|-9|null)|SIGKILL|killed/i.test(m) || m === "") return `${label} could not start: macOS refused to run its program (security policy). Restarting the Mac usually clears this.`;
   if (/usage limit|upgrade to plus|rate limit|quota/i.test(m)) return `${label} reports a usage limit on your account: ${m.slice(0, 200)}`;
   if (/not supported when using .* (ChatGPT|account)|model.*not (supported|available)/i.test(m)) return `${label} cannot use that model on your account: ${m.slice(0, 200)} Set another model for ${label} in Settings.`;
   if (/not logged in|log ?in|authenticat|unauthori[sz]ed|401|invalid api key|credentials/i.test(m)) return `${label} is not signed in. Open a terminal and run \`${ENGINES[id]?.bin} login\` (or start it once) to sign in. ${m.slice(0, 160)}`;
@@ -77,8 +86,16 @@ export function engineArgs(id, { mode, config, resumeId, prompt, workspace }) {
     const common = ["--json", "--skip-git-repo-check", "-c", `sandbox_mode="${sandbox}"`, ...(config.codexModel ? ["-m", config.codexModel] : [])];
     return { args: resumeId ? ["exec", "resume", resumeId, ...common, prompt] : ["exec", ...common, "-C", workspace, prompt], stdin: null };
   }
+  if (id === "antigravity") {
+    const perm = mode === "agent" && config.engineApproval === "full" ? ["--dangerously-skip-permissions"] : [];
+    const readOnly = mode !== "agent" ? ["--sandbox"] : [];
+    return { args: ["-p", prompt, "--output-format", "stream-json", ...perm, ...readOnly, ...(config.antigravityModel ? ["--model", config.antigravityModel] : []), ...(resumeId ? ["--conversation", resumeId] : [])], stdin: null };
+  }
   throw new Error(`unknown engine: ${id}`);
 }
+
+/** First present field among names (agy's stream fields are read tolerantly). */
+const pick = (o, ...names) => { for (const n of names) if (o && o[n] !== undefined && o[n] !== null && o[n] !== "") return o[n]; return undefined; };
 
 /**
  * Translate one line of an engine's JSON output into WorkMate events. `st` holds per-turn state
@@ -108,6 +125,39 @@ export function translate(id, e, st, emit) {
       if (e.is_error || (e.subtype && e.subtype !== "success")) { st.error = e.result || e.subtype; st.outcome = "error"; }
       else { st.outcome = "completed"; if (e.result && !st.final) st.final = e.result; }
       if (typeof e.total_cost_usd === "number") st.cost = e.total_cost_usd;
+    }
+    return;
+  }
+  if (id === "antigravity") {
+    const conv = pick(e, "conversation_id", "conversationId", "session_id");
+    if (conv) st.sessionId = conv;
+    if (e.type === "init") { st.model = pick(e, "model", "model_display_name"); return; }
+    if (e.type === "step_update") {
+      const key = String(pick(e, "step_index", "idx", "step_id", "id") ?? st.tools.size);
+      const ti = e.tool_info;
+      const status = String(pick(e, "status") || "").toLowerCase();
+      const done = /done|complete|success|finished|error|fail/.test(status);
+      if (ti) {
+        const name = pick(ti, "name", "tool_name", "canonical_name") || String(pick(e, "step_type") || "tool").toLowerCase();
+        if (!st.tools.has(key)) { st.tools.set(key, name); emit({ type: "tool_call", id: key, name, args: pick(ti, "parameters", "params", "arguments") || {} }); }
+        if (done && !st.tools.get(`${key}:done`)) {
+          st.tools.set(`${key}:done`, true);
+          const out = pick(ti, "output", "result", "error");
+          emit({ type: "tool_result", id: key, name, ok: !/error|fail/.test(status), output: (typeof out === "string" ? out : JSON.stringify(out ?? "")).slice(0, 4000), images: 0 });
+        }
+        return;
+      }
+      const t = pick(e, "text", "delta", "text_delta", "content", "response");
+      if (typeof t === "string" && t) { st.partial = (st.partial || "") + t; emit({ type: "text", delta: t }); if (done) { emit({ type: "assistant_done" }); st.final = st.partial; st.partial = ""; } }
+      return;
+    }
+    if (e.type === "result") {
+      if (st.partial) { emit({ type: "assistant_done" }); st.final = st.final || st.partial; st.partial = ""; }
+      const r = pick(e, "result", "text", "response");
+      const reason = String(pick(e, "finished_reason") || "");
+      if (e.is_error || e.error || /error|fail/.test(reason)) { st.error = pick(e, "error", "result") || reason || "Antigravity reported an error"; st.outcome = "error"; }
+      else { st.outcome = "completed"; if (typeof r === "string" && r && !st.final) { emit({ type: "text", delta: r }); emit({ type: "assistant_done" }); st.final = r; } }
+      if (reason && reason !== "completed" && reason !== "stop" && !st.error) emit({ type: "notice", message: `Antigravity ended early: ${reason}` });
     }
     return;
   }
@@ -168,7 +218,7 @@ export async function runEngineTurn({ engine, session, text: prompt, mode = "age
     }
   });
   child.stderr.on("data", (d) => { stderr = (stderr + d).slice(-4000); });
-  const exitCode = await new Promise((resolve) => { child.on("error", (err) => { st.error = err.message; resolve(-1); }); child.on("close", resolve); });
+  const exitCode = await new Promise((resolve) => { child.on("error", (err) => { st.error = err.message; resolve(-1); }); child.on("close", (code, sig) => resolve(code ?? (sig === "SIGKILL" ? 137 : sig))); });
   clearTimeout(limit);
   signal?.removeEventListener("abort", stop);
   if (st.sessionId) session.engineSession = { engine, id: st.sessionId };

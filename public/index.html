@@ -155,6 +155,7 @@ pre.mem { white-space: pre-wrap; background: var(--code); padding: 10px; border-
       <label>Engines (Claude Code, Codex): in Agent mode they may</label><select name="engineApproval"><option value="edits">edit files in the workspace (shell commands and other actions are refused)</option><option value="full">do everything without asking (their own "bypass" mode)</option></select>
       <div class="row"><span style="flex:1"><label>Claude Code model (empty: its default)</label><input name="claudeModel" placeholder="e.g. claude-sonnet-5-5"></span><span style="flex:1"><label>Codex model (empty: its default)</label><input name="codexModel" placeholder="e.g. gpt-6-luna"></span></div>
       <div class="row"><span style="flex:1"><label>claude program (empty: found automatically)</label><input name="claudeBin" placeholder="/opt/homebrew/bin/claude"></span><span style="flex:1"><label>codex program (empty: found automatically)</label><input name="codexBin" placeholder="/opt/homebrew/bin/codex"></span></div>
+      <div class="row"><span style="flex:1"><label>Antigravity model (empty: its default)</label><input name="antigravityModel" placeholder="e.g. gemini-3.8-flash"></span><span style="flex:1"><label>agy program (empty: found automatically)</label><input name="antigravityBin" placeholder="~/.local/bin/agy"></span></div>
       <label>Morning brief at (HH:MM, empty for none): a summary of the last 24 hours of automations and problems</label><input name="briefTime" placeholder="09:30">
       <label>Backup models, tried in order when the main one is retired, rate-limited or failing (comma separated)</label><input name="fallbackModels">
       <label>Local addresses WorkMate may open without asking (your own dev servers, e.g. localhost:3000, localhost:3001)</label><input name="localOrigins">
@@ -298,7 +299,7 @@ async function refresh() {
 function currentEngine() { return state.session?.engine || prefs.engine || "workmate"; }
 function renderEngines(st) {
   const sel = $("#engine"); if (!sel || document.activeElement === sel) return;
-  const opts = [{ id: "workmate", label: `WorkMate · ${(st.models || []).find((m) => !m.resting)?.model || st.model}`, available: true }, ...(st.engines || []).map((e) => ({ ...e, label: `${e.label}${e.version ? ` · ${e.version.replace(/\s*\(.*\)/, "")}` : ""}${e.available ? "" : " (not installed)"}` }))];
+  const opts = [{ id: "workmate", label: `WorkMate · ${(st.models || []).find((m) => !m.resting)?.model || st.model}`, available: true }, ...(st.engines || []).map((e) => ({ ...e, label: `${e.label}${e.experimental ? " (experimental)" : ""}${e.version ? ` · ${e.version.replace(/\s*\(.*\)/, "")}` : ""}${e.available ? "" : ` — ${e.problem || "not installed"}`}` }))];
   sel.innerHTML = opts.map((o) => `<option value="${o.id}" ${o.available ? "" : "disabled"}>${esc(o.label)}</option>`).join("");
   sel.value = currentEngine();
 }
@@ -563,7 +564,7 @@ function setMode(m) { state.mode = m; document.querySelectorAll("#modes button")
 async function openSettings() {
   const s = await getJson("/api/settings");
   const f = $("#settingsForm");
-  for (const k of ["model", "fallbackModels", "briefTime", "engineApproval", "claudeModel", "codexModel", "claudeBin", "codexBin", "imageModel", "apiBase", "localOrigins", "maxTokens", "maxTurns", "subagentParallel", "searchProvider"]) f[k].value = s[k] ?? "";
+  for (const k of ["model", "fallbackModels", "briefTime", "engineApproval", "claudeModel", "codexModel", "claudeBin", "codexBin", "antigravityModel", "antigravityBin", "imageModel", "apiBase", "localOrigins", "maxTokens", "maxTurns", "subagentParallel", "searchProvider"]) f[k].value = s[k] ?? "";
   for (const k of ["apiKey", "tavilyKey", "braveKey", "tgToken", "slApp", "slBot"]) f[k].value = "";
   $("#keyState").textContent = s.apiKey ? "(set)" : "(not set)";
   $("#tavilyState").textContent = s.tavilyKey ? "(set)" : ""; $("#braveState").textContent = s.braveKey ? "(set)" : "";
@@ -583,7 +584,7 @@ $("#settingsForm").addEventListener("submit", async (e) => {
   const f = e.target;
   const body = { features: { browserUse: f.browserUse.checked, computerUse: f.computerUse.checked },
     channels: { telegram: { enabled: f.tgEnabled.checked, token: f.tgToken.value.trim(), allowedChatIds: f.tgChats.value, allowedUserIds: f.tgUsers.value, notify: f.tgNotify.checked }, slack: { enabled: f.slEnabled.checked, appToken: f.slApp.value.trim(), botToken: f.slBot.value.trim(), allowedUserIds: f.slUsers.value } } };
-  for (const k of ["model", "fallbackModels", "briefTime", "engineApproval", "claudeModel", "codexModel", "claudeBin", "codexBin", "imageModel", "apiBase", "localOrigins", "maxTokens", "maxTurns", "subagentParallel", "searchProvider"]) body[k] = f[k].value.trim();
+  for (const k of ["model", "fallbackModels", "briefTime", "engineApproval", "claudeModel", "codexModel", "claudeBin", "codexBin", "antigravityModel", "antigravityBin", "imageModel", "apiBase", "localOrigins", "maxTokens", "maxTurns", "subagentParallel", "searchProvider"]) body[k] = f[k].value.trim();
   for (const k of ["apiKey", "tavilyKey", "braveKey"]) if (f[k].value.trim()) body[k] = f[k].value.trim();
   try { await api("/api/settings", { method: "POST", body: JSON.stringify(body) }); $("#settingsDialog").close(); refresh(); }
   catch (err) { $("#setErr").textContent = err.message; }

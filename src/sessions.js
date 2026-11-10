@@ -79,7 +79,7 @@ export function updateSessionMeta(id, { title, pinned, engine } = {}) {
 /** Validate and apply title/pinned to a session object (also used on a running session's live object). */
 export function applyMeta(s, { title, pinned, engine } = {}) {
   if (engine !== undefined) {
-    if (!["workmate", "claude", "codex"].includes(engine)) throw new Error("engine must be workmate, claude or codex");
+    if (!["workmate", "claude", "codex", "antigravity"].includes(engine)) throw new Error("engine must be workmate, claude, codex or antigravity");
     if (s.engine !== engine) { s.engine = engine; delete s.engineSession; } // another engine starts its own conversation
   }
   if (title !== undefined) {

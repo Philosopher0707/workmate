@@ -184,3 +184,13 @@ problem, so no fallback ran and every task failed. Now a model-restriction 403/4
   plan's model hit a usage limit. Explain these in plain words; they are not WorkMate bugs.
 - Two test fixtures made executable and then renamed were killed by macOS at exec (137) while copies of the same
   bytes ran; recreating them by copy fixed it. Same family as the app bundles killed at launch.
+
+## Antigravity CLI and the macOS exec refusals (2026-11-10)
+
+`agy` documents a headless mode: `-p <prompt> --output-format stream-json` (events init, step_update with
+step_type/tool_info, result with finished_reason), `--conversation <id>`, `--model`, `--sandbox`,
+`--dangerously-skip-permissions` (found in its release notes inside the binary; it prints no help without a TTY).
+It could not be run: exit 137, kernel log "ASP: Security policy would not allow process", although it is Developer
+ID signed and `codesign --verify` passes; `spctl -a` failed with "Too many open files". With the fresh bundles and
+renamed scripts killed the same way, uptime 15 days, a restart is the likely fix. The adapter reads fields tolerantly
+and is marked experimental until a live run confirms them; detection reports the refusal in plain words.
