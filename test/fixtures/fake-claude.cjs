@@ -4,13 +4,21 @@
 const fs = require("node:fs");
 const args = process.argv.slice(2);
 if (args[0] === "--version") { console.log("2.1.292 (Claude Code)"); process.exit(0); }
+// `claude auth status --json`: signed in on This Mac's login; a fresh separate folder is signed out until a
+// file named "signed-in" appears in it (what a real sign-in would leave there).
+if (args[0] === "auth" && args[1] === "status") {
+  const dir = process.env.CLAUDE_CONFIG_DIR;
+  const ok = !dir || fs.existsSync(require("node:path").join(dir, "signed-in"));
+  console.log(JSON.stringify(ok ? { loggedIn: true, authMethod: "claude.ai", email: dir ? "work@example.com" : "me@example.com", subscriptionType: "max" } : { loggedIn: false }));
+  process.exit(0);
+}
 let prompt = "";
 process.stdin.on("data", (d) => (prompt += d));
 process.stdin.on("end", () => {
   const out = (o) => process.stdout.write(JSON.stringify(o) + "\n");
   const resume = args.includes("--resume") ? args[args.indexOf("--resume") + 1] : null;
   const perm = args[args.indexOf("--permission-mode") + 1];
-  fs.writeFileSync("fake-claude-call.json", JSON.stringify({ args, prompt, cwd: process.cwd(), env: { OPENROUTER_API_KEY: process.env.OPENROUTER_API_KEY ?? null } }));
+  fs.writeFileSync("fake-claude-call.json", JSON.stringify({ args, prompt, cwd: process.cwd(), env: { OPENROUTER_API_KEY: process.env.OPENROUTER_API_KEY ?? null, CLAUDE_CONFIG_DIR: process.env.CLAUDE_CONFIG_DIR ?? null } }));
   if (/LOGIN/.test(prompt)) { out({ type: "result", subtype: "error_during_execution", is_error: true, result: "Invalid API key · Please run /login" }); process.exit(1); }
   if (/HANG/.test(prompt)) { setInterval(() => {}, 1000); return; }
   const sid = resume || "sess-123";

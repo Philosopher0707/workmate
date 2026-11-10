@@ -31,7 +31,7 @@ test("Claude Code engine: its tools, text and task list reach the UI; the next m
   assert.equal(events.find((e) => e.type === "tool_result").output, "1\thello");
   assert.deepEqual(events.find((e) => e.type === "todos").todos.map((t) => t.status), ["completed", "in_progress"]);
   assert.match(events.filter((e) => e.type === "text").map((e) => e.delta).join(""), /hello \(acceptEdits\)/);
-  assert.deepEqual(getSession(s.id).engineSession, { engine: "claude", id: "sess-123" });
+  assert.deepEqual(getSession(s.id).engineSession, { engine: "claude", account: "claude:system", id: "sess-123" });
   const c1 = call("fake-claude-call.json");
   assert.equal(c1.prompt, "read the note", "the prompt goes on stdin");
   assert.ok(c1.args.includes("stream-json") && c1.args.includes("acceptEdits"));
@@ -113,7 +113,7 @@ test("Antigravity engine (experimental): tool steps, streamed text and resume th
   assert.equal(events.find((e) => e.type === "tool_result").output, "hello");
   assert.equal(events.filter((e) => e.type === "text").map((e) => e.delta).join(""), "The note says hello.");
   assert.equal(getSession(s.id).messages.at(-1).content, "The note says hello.");
-  assert.deepEqual(getSession(s.id).engineSession, { engine: "antigravity", id: "conv-777" });
+  assert.deepEqual(getSession(s.id).engineSession, { engine: "antigravity", account: "antigravity:system", id: "conv-777" });
   const args1 = call("fake-agy-call.json").args;
   assert.deepEqual(args1.slice(0, 2), ["-p", "read the note"]);
   assert.ok(args1.includes("stream-json") && !args1.includes("--sandbox"));

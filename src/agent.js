@@ -10,6 +10,7 @@ import { chatWithFallback } from "./models.js";
 import { createRecorder } from "./checkpoints.js";
 import { resolveInWorkspace } from "./tools.js";
 import { runEngineTurn } from "./engines.js";
+import { accountFor, envFor, configFor } from "./accounts.js";
 
 export const MODES = ["agent", "plan", "ask"];
 const KEEP_IMAGES = 2; // only the newest screenshots are sent back to the model
@@ -161,12 +162,17 @@ export function fitContext(messages, budget = CONTEXT_CHARS) {
  * @param {AbortSignal} [o.signal]
  */
 export async function runTurn(o) {
-  const { session, text, mode = "agent", config, emit = () => {}, approve, ask, extraTools = [], signal, chat = streamChat, depth = 0 } = o;
+  const { session, text, mode = "agent", config: baseConfig, emit = () => {}, approve, ask, extraTools = [], signal, chat = streamChat, depth = 0 } = o;
   if (!MODES.includes(mode)) throw new Error(`unknown mode: ${mode}`);
   // A task set to an installed coding agent (Claude Code, Codex) runs there; same events, same session.
   if (depth === 0 && session.engine && session.engine !== "workmate") {
-    return runEngineTurn({ engine: session.engine, session, text, mode, config, emit, signal, persist: () => { if (!session.ephemeral) saveSession(session); } });
+    const account = accountFor(session.engine, session.account);
+    return runEngineTurn({ engine: session.engine, session, text, mode, config: baseConfig, emit, signal, account, accountEnv: envFor(account), persist: () => { if (!session.ephemeral) saveSession(session); } });
   }
+  // WorkMate's own loop: the task's key account (or the default one) supplies the key and base; sub-agents
+  // inherit it through o.config.
+  const config = depth === 0 ? configFor(accountFor("workmate", session.account), baseConfig) : baseConfig;
+  o = { ...o, config };
   const workspace = session.workspace;
   const all = [...BUILTIN_TOOLS, ...extraTools, ...(depth === 0 ? [taskTool(o)] : [])];
   const tools = toolsForMode(mode, all);

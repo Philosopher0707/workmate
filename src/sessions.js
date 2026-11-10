@@ -49,7 +49,7 @@ export function listSessions() {
       summary = {
         id: s.id, title: s.title, workspace: s.workspace, createdAt: s.createdAt,
         updatedAt: new Date(st.mtimeMs).toISOString(), pinned: Boolean(s.pinned),
-        automation: String(s.title || "").startsWith("⏰"), messages: (s.messages || []).length, engine: s.engine || "workmate",
+        automation: String(s.title || "").startsWith("⏰"), messages: (s.messages || []).length, engine: s.engine || "workmate", account: s.account || null,
       };
     } catch { /* unreadable: listed as nothing, retried when it changes */ }
     summaries.set(file, { mtimeMs: st.mtimeMs, size: st.size, summary });
@@ -64,10 +64,10 @@ const trashDir = () => path.join(userDir(), "trash", "sessions");
 export const TRASH_DAYS = 30;
 
 /** Rename or pin a saved session. Returns the updated session, or null when there is none. */
-export function updateSessionMeta(id, { title, pinned, engine } = {}) {
+export function updateSessionMeta(id, { title, pinned, engine, account } = {}) {
   const s = getSession(id);
   if (!s) return null;
-  applyMeta(s, { title, pinned, engine });
+  applyMeta(s, { title, pinned, engine, account });
   // The list is ordered by activity (file time); renaming or pinning is not activity, so keep the old time.
   const f = path.join(dir(), `${id}.json`);
   const before = fs.statSync(f).mtime;
@@ -77,7 +77,11 @@ export function updateSessionMeta(id, { title, pinned, engine } = {}) {
 }
 
 /** Validate and apply title/pinned to a session object (also used on a running session's live object). */
-export function applyMeta(s, { title, pinned, engine } = {}) {
+export function applyMeta(s, { title, pinned, engine, account } = {}) {
+  if (account !== undefined) {
+    if (account !== null && !/^[a-z]+(:system|:settings|-[0-9a-f]{6})$/.test(String(account))) throw new Error("unknown account");
+    s.account = account || undefined; // the agent session continues only within one account (engines.js)
+  }
   if (engine !== undefined) {
     if (!["workmate", "claude", "codex", "antigravity", "workbuddy"].includes(engine)) throw new Error("engine must be workmate, claude, codex, antigravity or workbuddy");
     if (s.engine !== engine) { s.engine = engine; delete s.engineSession; } // another engine starts its own conversation

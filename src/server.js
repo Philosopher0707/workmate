@@ -19,6 +19,7 @@ import { writeAudit, auditFile } from "./audit.js";
 import { checkModel } from "./llm.js";
 import { modelHealth } from "./models.js";
 import { detectEngines } from "./engines.js";
+import { listAccounts, createAccount, updateAccount, removeAccount, checkAccount, openSignIn } from "./accounts.js";
 import { automationMessage, briefDue, markBriefSent, morningBrief, failLines } from "./notify.js";
 import { spawn } from "node:child_process";
 
@@ -257,7 +258,21 @@ export async function startServer({ workspace, config, port = 4317, host = "127.
       const fileRead = req.method === "GET" && area === "file" && url.searchParams.get("key") === fileKey;
       if (req.headers["x-workmate-token"] !== token && !fileRead) return json(res, 401, { error: "bad token" });
 
-      if (req.method === "GET" && area === "state") return json(res, 200, { ...state(), engines: await detectEngines(app.config) });
+      if (req.method === "GET" && area === "state") return json(res, 200, { ...state(), engines: await detectEngines(app.config), accounts: listAccounts() });
+
+      // Accounts (accounts.js): which sign-in or key each engine runs with. Secrets never leave the daemon.
+      if (area === "accounts") {
+        if (req.method === "GET" && !id) return json(res, 200, { accounts: listAccounts(), engines: await detectEngines(app.config) });
+        if (req.method === "POST" && !id) return json(res, 200, createAccount(await readBody(req)));
+        if (req.method === "PATCH" && id && !action) return json(res, 200, updateAccount(id, await readBody(req)));
+        if (req.method === "DELETE" && id && !action) { removeAccount(id); return json(res, 200, { ok: true }); }
+        if (req.method === "POST" && action === "check") return json(res, 200, await checkAccount(id, app.config));
+        if (req.method === "POST" && action === "signin") {
+          const r = await openSignIn(id, app.config);
+          logEvent("info", "account_signin_opened", { account: id, opened: r.opened });
+          return json(res, 200, r);
+        }
+      }
 
       if (area === "settings") {
         if (req.method === "GET") return json(res, 200, app.settings());
@@ -284,7 +299,7 @@ export async function startServer({ workspace, config, port = 4317, host = "127.
         if (req.method === "PATCH" && !action) {
           if (app.busy.has(id) && !runs.has(id)) return json(res, 409, { error: "this task is running in a channel; try again when it finishes" });
           const body = await readBody(req);
-          const meta = { title: body.title, pinned: body.pinned, engine: body.engine };
+          const meta = { title: body.title, pinned: body.pinned, engine: body.engine, account: body.account };
           const live = runs.get(id)?.session;
           if (live) applyMeta(live, meta);
           return json(res, 200, updateSessionMeta(id, meta));

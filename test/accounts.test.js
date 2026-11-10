@@ -1,0 +1,137 @@
+// Accounts: separate sign-ins per engine (folder variables), WorkMate key accounts, defaults, checks, sign-in.
+import { test, after } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { tempDirs, stubModel, testConfig } from "./helpers.js";
+import { runTurn } from "../src/agent.js";
+import { createSession, getSession } from "../src/sessions.js";
+import { startServer } from "../src/server.js";
+import { listAccounts, createAccount, updateAccount, removeAccount, accountFor, envFor, checkAccount, signInCommand, openSignIn } from "../src/accounts.js";
+
+const dirs = tempDirs();
+after(() => dirs.cleanup());
+const FIX = path.join(path.dirname(fileURLToPath(import.meta.url)), "fixtures");
+const config = { ...testConfig("http://127.0.0.1:9/v1"), claudeBin: path.join(FIX, "fake-claude.cjs"), codexBin: path.join(FIX, "fake-codex.cjs") };
+const lastCall = (f) => JSON.parse(fs.readFileSync(path.join(dirs.workspace, f), "utf8"));
+
+test("every engine has a built-in account; separate sign-ins get a private folder and the engine's variable", () => {
+  const ids = listAccounts().map((a) => a.id);
+  assert.deepEqual(ids, ["workmate:settings", "claude:system", "codex:system", "workbuddy:system", "antigravity:system"]);
+  assert.ok(listAccounts().every((a) => a.default), "built-ins are the defaults to begin with");
+  const work = createAccount({ engine: "claude", label: "  Work  " });
+  assert.equal(work.label, "Work");
+  const env = envFor(work);
+  assert.deepEqual(Object.keys(env), ["CLAUDE_CONFIG_DIR"]);
+  assert.equal(fs.statSync(env.CLAUDE_CONFIG_DIR).mode & 0o777, 0o700);
+  assert.deepEqual(envFor(accountFor("claude")), {}, "This Mac's login changes nothing");
+  assert.deepEqual(Object.keys(envFor(createAccount({ engine: "codex", label: "Alt" }))), ["CODEX_HOME"]);
+  assert.deepEqual(Object.keys(envFor(createAccount({ engine: "workbuddy", label: "WB" }))), ["CODEBUDDY_CONFIG_DIR"]);
+  assert.deepEqual(Object.keys(envFor(createAccount({ engine: "antigravity", label: "G" }))), ["GEMINI_HOME"]);
+  assert.throws(() => createAccount({ engine: "claude", label: "" }), /label/);
+  assert.throws(() => removeAccount("claude:system"), /built-in/);
+  assert.throws(() => updateAccount("claude:system", { label: "x" }), /built-in/);
+});
+
+test("a task runs under its account; the agent session does not continue across accounts; defaults apply", async () => {
+  const work = createAccount({ engine: "claude", label: "Work 2" });
+  const s = Object.assign(createSession(dirs.workspace), { engine: "claude", account: work.id });
+  await runTurn({ session: s, text: "first", mode: "agent", config, emit: () => {} });
+  assert.equal(lastCall("fake-claude-call.json").env.CLAUDE_CONFIG_DIR, envFor(work).CLAUDE_CONFIG_DIR);
+  assert.deepEqual(getSession(s.id).engineSession, { engine: "claude", account: work.id, id: "sess-123" });
+  const again = getSession(s.id);
+  again.account = undefined; // switch to This Mac's login
+  await runTurn({ session: again, text: "second", mode: "agent", config, emit: () => {} });
+  const c = lastCall("fake-claude-call.json");
+  assert.equal(c.env.CLAUDE_CONFIG_DIR, null);
+  assert.ok(!c.args.includes("--resume"), "another account starts a new conversation");
+  updateAccount(work.id, { makeDefault: true });
+  assert.equal(accountFor("claude").id, work.id);
+  await runTurn({ session: Object.assign(createSession(dirs.workspace), { engine: "claude" }), text: "x", mode: "agent", config, emit: () => {} });
+  assert.equal(lastCall("fake-claude-call.json").env.CLAUDE_CONFIG_DIR, envFor(work).CLAUDE_CONFIG_DIR, "a task without an account uses the default");
+  removeAccount(work.id);
+  assert.equal(accountFor("claude").id, "claude:system", "removing the default falls back to the built-in");
+  assert.equal(fs.existsSync(envFor({ ...work }).CLAUDE_CONFIG_DIR), false, "its folder (its sign-in) is gone");
+});
+
+test("WorkMate key accounts: the task's key is the one sent; the key never comes back out", async () => {
+  const stub = await stubModel([{ content: "ok" }]);
+  try {
+    const k = createAccount({ engine: "workmate", label: "Team key", apiKey: "sk-or-v1-TEAMKEY1234567" });
+    assert.equal(k.keyHint, "sk-or-v1…567");
+    assert.ok(!JSON.stringify(listAccounts()).includes("TEAMKEY"), "no account listing carries the key");
+    const s = Object.assign(createSession(dirs.workspace), { account: k.id });
+    await runTurn({ session: s, text: "hi", mode: "ask", config: testConfig(stub.apiBase), emit: () => {} });
+    assert.equal(stub.requests[0].headers.authorization, "Bearer sk-or-v1-TEAMKEY1234567");
+    const s2 = createSession(dirs.workspace);
+    await runTurn({ session: s2, text: "hi", mode: "ask", config: testConfig(stub.apiBase), emit: () => {} });
+    assert.equal(stub.requests[1].headers.authorization, "Bearer test-key", "without an account: the Settings key");
+    assert.throws(() => createAccount({ engine: "workmate", label: "x" }), /API key is required/);
+  } finally { await stub.close(); }
+});
+
+test("checks ask each tool for its status (free) and the provider for key usage", async () => {
+  const sys = await checkAccount("claude:system", config);
+  assert.deepEqual([sys.state, sys.identity], ["ok", "me@example.com"]);
+  assert.match(sys.detail, /Claude subscription · max/);
+  const alt = createAccount({ engine: "claude", label: "Alt claude" });
+  assert.equal((await checkAccount(alt.id, config)).state, "signed_out");
+  fs.writeFileSync(path.join(envFor(alt).CLAUDE_CONFIG_DIR, "signed-in"), "1"); // what a real sign-in leaves
+  const now = await checkAccount(alt.id, config);
+  assert.deepEqual([now.state, now.identity], ["ok", "work@example.com"]);
+  assert.equal(listAccounts().find((a) => a.id === alt.id).check.state, "ok", "the result is kept for the cards");
+  assert.equal((await checkAccount("codex:system", config)).state, "ok");
+  const codexAlt = createAccount({ engine: "codex", label: "Codex alt" });
+  assert.equal((await checkAccount(codexAlt.id, config)).state, "signed_out");
+  const key = createAccount({ engine: "workmate", label: "Metered", apiKey: "sk-or-v1-METERED99999" });
+  const fetchImpl = async (url, init) => {
+    assert.match(url, /\/key$/);
+    assert.equal(init.headers.authorization, "Bearer sk-or-v1-METERED99999");
+    return new Response(JSON.stringify({ data: { label: "sk-or-v1-met…999", usage: 4.2, limit: 5 } }), { status: 200 });
+  };
+  const k = await checkAccount(key.id, config, { fetchImpl });
+  assert.deepEqual([k.state, k.detail], ["ok", "$4.20 of $5.00 used"]);
+  assert.deepEqual(k.usage, { used: 4.2, limit: 5 });
+  const full = await checkAccount(key.id, config, { fetchImpl: async () => new Response(JSON.stringify({ data: { usage: 5, limit: 5 } })) });
+  assert.equal(full.state, "limit");
+  assert.equal((await checkAccount(key.id, config, { fetchImpl: async () => new Response("{}", { status: 401 }) })).state, "signed_out");
+});
+
+test("sign-in opens Terminal with the account's folder set, through AppleScript (no new executable)", async () => {
+  const a = createAccount({ engine: "claude", label: "Sign me" });
+  const cmd = signInCommand(a.id, config);
+  assert.match(cmd, new RegExp(`export CLAUDE_CONFIG_DIR='${envFor(a).CLAUDE_CONFIG_DIR.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&")}';`));
+  assert.match(cmd, /fake-claude\.cjs' auth login$/);
+  assert.match(signInCommand("codex:system", config), /fake-codex\.cjs' login$/);
+  assert.equal(signInCommand("workmate:settings", config), null);
+  const calls = [];
+  const r = await openSignIn(a.id, config, { runner: async (cmdName, args) => { calls.push([cmdName, args]); return { code: 0 }; } });
+  if (process.platform === "darwin") {
+    assert.equal(r.opened, true);
+    assert.equal(calls[0][0], "osascript");
+    assert.match(calls[0][1].at(-1), /^tell application "Terminal" to do script ".*auth login"$/);
+  }
+  await assert.rejects(openSignIn("workmate:settings", config), /API key/);
+});
+
+test("the accounts API lists, creates, renames, makes default, checks and removes; secrets stay inside", async () => {
+  const stub = await stubModel([{ content: "x" }]);
+  const srv = await startServer({ workspace: dirs.workspace, config: { ...testConfig(stub.apiBase), claudeBin: config.claudeBin, codexBin: config.codexBin }, port: 0, scheduler: false, mcp: false, channels: false });
+  const api = async (p, init = {}) => { const r = await fetch(new URL(p, srv.url), { ...init, headers: { "content-type": "application/json", "x-workmate-token": srv.token } }); return { status: r.status, body: await r.json() }; };
+  try {
+    const created = await api("/api/accounts", { method: "POST", body: JSON.stringify({ engine: "workmate", label: "API test", apiKey: "sk-or-v1-SECRETSECRET123" }) });
+    assert.equal(created.status, 200);
+    assert.ok(!JSON.stringify(created.body).includes("SECRETSECRET"));
+    assert.equal((await api(`/api/accounts/${created.body.id}`, { method: "PATCH", body: JSON.stringify({ label: "Renamed", makeDefault: true }) })).body.default, true);
+    const st = await api("/api/state");
+    assert.ok(st.body.accounts.some((a) => a.id === created.body.id && a.label === "Renamed"));
+    assert.ok(!JSON.stringify(st.body).includes("SECRETSECRET"));
+    assert.equal((await api("/api/accounts/claude:system/check", { method: "POST" })).body.state, "ok");
+    const s = (await api("/api/sessions", { method: "POST" })).body;
+    assert.equal((await api(`/api/sessions/${s.id}`, { method: "PATCH", body: JSON.stringify({ engine: "claude", account: "claude:system" }) })).body.account, "claude:system");
+    assert.equal((await api(`/api/sessions/${s.id}`, { method: "PATCH", body: JSON.stringify({ account: "../../etc" }) })).status, 400);
+    assert.equal((await api(`/api/accounts/${created.body.id}`, { method: "DELETE" })).body.ok, true);
+    assert.equal((await api("/api/accounts/claude:system", { method: "DELETE" })).status, 400);
+  } finally { await srv.close(); await stub.close(); }
+});

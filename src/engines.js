@@ -221,19 +221,22 @@ export function translate(id, e, st, emit) {
  * Run one user turn on an engine. Same contract as the built-in loop: appends to session.messages,
  * emits UI events, returns "completed" | "error" | "aborted".
  */
-export async function runEngineTurn({ engine, session, text: prompt, mode = "agent", config = {}, emit = () => {}, signal, persist = () => {} }) {
+export async function runEngineTurn({ engine, session, text: prompt, mode = "agent", config = {}, emit = () => {}, signal, persist = () => {}, account = null, accountEnv = {} }) {
   const run = resolveCommand(engine, config);
   if (!run) {
     const msg = `${ENGINES[engine]?.label || engine} is not installed (or not found). Install it, or set its path in Settings → Engines.`;
+    void account;
     emit({ type: "error", message: msg }); emit({ type: "done", reason: "error" }); return "error";
   }
   if (session.messages.length === 0 && session.title === "New task") session.title = prompt.slice(0, 60);
   session.messages.push({ role: "user", content: prompt });
   persist();
-  const resumeId = session.engineSession?.engine === engine ? session.engineSession.id : null;
+  // A conversation continues only on the same engine and the same account (another account cannot see it).
+  const same = session.engineSession?.engine === engine && (session.engineSession.account || null) === (account?.id || null);
+  const resumeId = same ? session.engineSession.id : null;
   const { args, stdin } = engineArgs(engine, { mode, config, resumeId, prompt, workspace: session.workspace });
   const st = { tools: new Map(), sessionId: null, final: "", outcome: null, error: null };
-  const child = spawn(run.cmd, [...run.prefix, ...args], { cwd: session.workspace, env: { ...childEnv(), ...run.env }, stdio: [stdin == null ? "ignore" : "pipe", "pipe", "pipe"], detached: true });
+  const child = spawn(run.cmd, [...run.prefix, ...args], { cwd: session.workspace, env: { ...childEnv(), ...run.env, ...accountEnv }, stdio: [stdin == null ? "ignore" : "pipe", "pipe", "pipe"], detached: true });
   if (stdin != null) { child.stdin.on("error", () => {}); child.stdin.end(stdin); }
   const killGroup = (sig) => { try { process.kill(-child.pid, sig); } catch { /* gone */ } };
   let stopped = false;
@@ -254,7 +257,7 @@ export async function runEngineTurn({ engine, session, text: prompt, mode = "age
   const exitCode = await new Promise((resolve) => { child.on("error", (err) => { st.error = err.message; resolve(-1); }); child.on("close", (code, sig) => resolve(code ?? (sig === "SIGKILL" ? 137 : sig))); });
   clearTimeout(limit);
   signal?.removeEventListener("abort", stop);
-  if (st.sessionId) session.engineSession = { engine, id: st.sessionId };
+  if (st.sessionId) session.engineSession = { engine, account: account?.id || null, id: st.sessionId };
   if (st.final) session.messages.push({ role: "assistant", content: st.final });
   if (signal?.aborted) { persist(); emit({ type: "done", reason: "aborted" }); return "aborted"; }
   const failed = st.outcome !== "completed" || st.error;

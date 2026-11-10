@@ -554,6 +554,69 @@
         "2026-11-10 start",
         "2026-11-10 done"
       ]
+    },
+    {
+      "id": "accounts-core",
+      "title": "Accounts store, environments, checks, sign-in",
+      "deps": [
+        "merge"
+      ],
+      "gate": "commit",
+      "steps": [
+        "src/accounts.js",
+        "tests with fake CLIs"
+      ],
+      "done_when": "tests",
+      "status": "in_progress",
+      "log": [
+        "2026-11-10 start"
+      ]
+    },
+    {
+      "id": "accounts-wire",
+      "title": "Engines and WorkMate loop run under the chosen account; API",
+      "deps": [
+        "accounts-core"
+      ],
+      "gate": "commit",
+      "steps": [
+        "engines env + resume per account",
+        "agent WorkMate key accounts",
+        "server routes, session account"
+      ],
+      "done_when": "tests",
+      "status": "todo",
+      "log": []
+    },
+    {
+      "id": "accounts-ui",
+      "title": "Accounts sheet and Run-on picker",
+      "deps": [
+        "accounts-wire"
+      ],
+      "gate": "commit",
+      "steps": [
+        "cards per engine, account rows, status, actions",
+        "composer picker popover"
+      ],
+      "done_when": "real-browser checks with real clicks",
+      "status": "todo",
+      "log": []
+    },
+    {
+      "id": "accounts-live",
+      "title": "Live checks and deploy",
+      "deps": [
+        "accounts-ui"
+      ],
+      "gate": "commit",
+      "steps": [
+        "claude auth status, codex login status, OpenRouter key info",
+        "merge, deploy"
+      ],
+      "done_when": "live app shows real account status",
+      "status": "todo",
+      "log": []
     }
   ]
 }
