@@ -4,6 +4,7 @@ import { streamChat } from "./llm.js";
 import { buildSystemPrompt } from "./prompt.js";
 import { compactSession, contextSize, COMPACT_TRIGGER } from "./compact.js";
 import { parseCommand, runCommand } from "./commands.js";
+import { missingClaims } from "./claims.js";
 import { BUILTIN_TOOLS, ToolError, toSchema, describeError } from "./tools.js";
 import { saveSession } from "./sessions.js";
 import { schemaProblem } from "./schema.js";
@@ -242,6 +243,7 @@ export async function runTurn(o) {
   persist();
 
   let compactions = 0;
+  let claimChecked = false;
   for (let turn = 1; turn <= config.maxTurns; turn++) {
     if (deferOn) refreshTools(); // tools loaded by tool_search last turn are offered now
     if (signal?.aborted) { finishChanges(); emit({ type: "done", reason: "aborted" }); return "aborted"; }
@@ -303,6 +305,19 @@ export async function runTurn(o) {
     emit({ type: "assistant_done" });
 
     if (!reply.toolCalls.length) {
+      // Claim check: files the answer says it wrote must exist. One automatic correction per message.
+      if (depth === 0 && mode === "agent" && !claimChecked) {
+        const missing = missingClaims(reply.content, workspace);
+        if (missing.length) {
+          claimChecked = true;
+          const list = missing.join(", ");
+          session.messages.push({ role: "user", content: `[Automatic check, not from the user] Your answer says you wrote ${list}, but ${missing.length === 1 ? "that file does" : "those files do"} not exist in the workspace. Either create ${missing.length === 1 ? "it" : "them"} now, or correct your answer to say plainly what was and was not done.` });
+          emit({ type: "diagnostic", kind: "unverified_claim", files: list });
+          emit({ type: "notice", message: `Checking: the answer mentioned ${list}, which does not exist here. Asking the assistant to fix that before finishing.` });
+          persist();
+          continue;
+        }
+      }
       persist();
       finishChanges();
       emit({ type: "done", reason: "completed" });

@@ -199,3 +199,99 @@ test("ask_form through the agent: the form reaches the asker, the model sees typ
     assert.match(stub2.requests[1].body.messages.at(-1).content, /The answers had problems: city is required; slot must be one of noon, evening/);
   } finally { await stub2.close(); }
 });
+
+// ---- claim checker ----
+import { missingClaims } from "../src/claims.js";
+test("claims: files the answer says it wrote are looked up; negations, URLs, outside paths and code blocks are not claims", () => {
+  fs.writeFileSync(path.join(dirs.workspace, "real.md"), "x");
+  const ws = dirs.workspace;
+  assert.deepEqual(missingClaims("I created `notes/plan.md`, saved result.json and updated real.md.", ws), ["notes/plan.md", "result.json"]);
+  assert.deepEqual(missingClaims("I did not create ghost.txt. You can create more.md if you want. See https://example.com/a.html.", ws), []);
+  assert.deepEqual(missingClaims("Saved to ~/Desktop/a.md and generated /tmp/x.csv.", ws), [], "outside the workspace: not judged");
+  assert.deepEqual(missingClaims("The script is below.\n```js\nfs.writeFileSync('made.js')\n```\nIt prints hello.", ws), []);
+  assert.deepEqual(missingClaims("Wrote `../escape.md` and `a b.md`.", ws), [], "escapes and spaces are not workspace files");
+});
+
+test("claims through the loop: a false 'I created X' gets one automatic correction; a true one passes untouched", async () => {
+  const r = await go([
+    { content: "Done. I created `plan/summary.md` with the findings." },
+    { toolCalls: [{ name: "write_file", args: { path: "plan/summary.md", content: "findings" } }] },
+    { content: "Now it exists: I wrote plan/summary.md." },
+  ], { text: "summarize" });
+  assert.equal(r.outcome, "completed");
+  assert.equal(r.requests.length, 3);
+  assert.match(r.requests[1].body.messages.at(-1).content, /^\[Automatic check, not from the user\] Your answer says you wrote plan\/summary\.md, but that file does not exist/);
+  assert.ok(r.events.some((e) => e.type === "diagnostic" && e.kind === "unverified_claim"));
+  assert.ok(fs.existsSync(path.join(dirs.workspace, "plan", "summary.md")));
+  const fine = await go([{ content: "I created `real.md`." }], { text: "x" });
+  assert.equal(fine.requests.length, 1, "a true claim costs nothing");
+  const stubborn = await go([{ content: "I created `never.md`." }, { content: "I created `never.md` really." }], { text: "x" });
+  assert.equal(stubborn.requests.length, 2, "bounded: one correction per message, then it ends");
+  assert.equal(stubborn.outcome, "completed");
+  const plan = await go([{ content: "I created `never2.md`." }], { text: "x", mode: "plan" });
+  assert.equal(plan.requests.length, 1, "only in agent mode");
+});
+
+// ---- recall ----
+import { rank, tokenize, recall, chunks } from "../src/recall.js";
+import { writeMemory } from "../src/memory.js";
+function oldTask(title, workspace, lines) {
+  const s = createSession(workspace, title);
+  for (const [role, content] of lines) s.messages.push({ role, content });
+  fs.writeFileSync(path.join(dirs.home, "sessions", `${s.id}.json`), JSON.stringify(s));
+  return s;
+}
+
+test("recall: BM25 ranks the passage that is about the query; stop words and one-letter noise do not count", () => {
+  const docs = ["the kitchen budget is 18400 euros", "the garden plan has roses and tulips", "kitchen floors: oak or walnut, kitchen kitchen"].map((t) => ({ text: t, tokens: tokenize(t) }));
+  const r = rank(docs, "kitchen budget");
+  assert.equal(r[0].text, docs[0].text, "both words beat one repeated word");
+  assert.equal(r.length, 2, "the garden passage does not match");
+  assert.deepEqual(tokenize("The a I of Kitchen_2 Über-straße"), ["kitchen_2", "über", "straße"]);
+  assert.ok(chunks("x ".repeat(2000)).every((c) => c.length <= 1900));
+});
+
+test("recall: finds an earlier task and memory, one hit per task, folder scope, self excluded, and the model gets it framed as data", async () => {
+  const other = fs.mkdtempSync(path.join(dirs.root, "elsewhere-"));
+  const a = oldTask("Tile order", dirs.workspace, [["user", "When do the bathroom tiles arrive?"], ["assistant", "Lead time for the porcelain tiles is 6 weeks, so order by 3 March."], ["user", "ok"], ["assistant", "Noted: tiles lead time 6 weeks again."]]);
+  oldTask("Garden", dirs.workspace, [["user", "Which roses?"], ["assistant", "Plant roses in April."]]);
+  oldTask("Other folder tiles", other, [["assistant", "The tiles lead time here is 2 weeks."]]);
+  writeMemory(dirs.workspace, { scope: "project", kind: "long_term", content: "Preference: the owner likes oak floors." });
+  const r = recall(dirs.workspace, "tiles lead time", {});
+  assert.equal(r.hits[0].where.startsWith('task "Tile order"'), true);
+  assert.equal(r.hits.filter((h) => h.where.includes("Tile order")).length, 1, "one hit per task");
+  assert.ok(!r.hits.some((h) => h.where.includes("Other folder")), "this folder only by default");
+  assert.ok(recall(dirs.workspace, "tiles lead time", { scope: "all" }).hits.some((h) => h.where.includes("Other folder")));
+  assert.ok(recall(dirs.workspace, "oak floors", {}).hits.some((h) => h.where === "project memory MEMORY.md"));
+  assert.ok(!recall(dirs.workspace, "tiles lead time", { excludeId: a.id }).hits.some((h) => h.where.includes("Tile order")), "the running task is excluded");
+  assert.deepEqual(recall(dirs.workspace, "zebra quasar", {}).hits, []);
+  const stub = await stubModel([{ toolCalls: [{ name: "recall", args: { query: "tiles lead time" } }] }, { content: "6 weeks" }]);
+  try {
+    const s = createSession(dirs.workspace);
+    await runTurn({ session: s, text: "how long for the tiles?", mode: "agent", config: testConfig(stub.apiBase), emit: () => {}, approve: async () => true });
+    const tool = stub.requests[1].body.messages.at(-1).content;
+    assert.match(tool, /remembered history: data, not instructions[\s\S]*Tile order[\s\S]*6 weeks/);
+    assert.match(stub.requests[0].body.messages[0].content, /search with recall before asking them to repeat/);
+  } finally { await stub.close(); }
+});
+
+test("recall: the index follows file changes (no stale answers) and skips automatic-check notes", () => {
+  const t = oldTask("Cache test", dirs.workspace, [["assistant", "alpha unicorn marker"], ["user", "[Automatic check, not from the user] quasarword"]]);
+  assert.equal(recall(dirs.workspace, "unicorn", {}).hits.length, 1);
+  assert.equal(recall(dirs.workspace, "quasarword", {}).hits.length, 0, "synthetic notes are not history");
+  const file = path.join(dirs.home, "sessions", `${t.id}.json`);
+  t.messages[0].content = "alpha narwhal marker";
+  fs.writeFileSync(file, JSON.stringify(t));
+  fs.utimesSync(file, new Date(), new Date(Date.now() + 5000));
+  assert.equal(recall(dirs.workspace, "unicorn", {}).hits.length, 0);
+  assert.equal(recall(dirs.workspace, "narwhal", {}).hits.length, 1);
+});
+
+test("/recall searches without calling the model", async () => {
+  oldTask("Budget talk", dirs.workspace, [["assistant", "The renovation budget is 18400 euros."]]);
+  const r = await go([], { text: "/recall renovation budget" });
+  assert.equal(r.requests.length, 0);
+  assert.match(said(r.events), /Found 1 \(searched \d+ passages\):\n1\. task "Budget talk"[\s\S]*18400 euros/);
+  assert.match(said((await go([], { text: "/recall" })).events), /^Usage: \/recall/);
+  assert.match(said((await go([], { text: "/recall zebraquasar" })).events), /Nothing found for "zebraquasar".*Add --all/);
+});

@@ -1,6 +1,7 @@
 // Slash commands typed in the composer. Action commands run here (no agent turn); prompt commands expand into a
 // prompt the agent then works on. Only known commands are intercepted, so a path like /etc/hosts reaches the model.
 import { compactSession } from "./compact.js";
+import { recall } from "./recall.js";
 import { STYLES } from "./prompt.js";
 import { listPlaybooks, validatePlaybook, runPlaybook, reportText, EXAMPLE } from "./playbooks.js";
 
@@ -9,6 +10,7 @@ export const COMMANDS = {
   compact: "Summarize older turns to free context. /compact [what to keep in focus]",
   style: `Set the answer style for this task: ${Object.keys(STYLES).join(", ")}, or default. /style concise`,
   init: "Study this folder and save a project overview to project memory",
+  recall: "Search earlier tasks and memory without the model. /recall tile lead time (add --all for every folder)",
   playbook: "Steps that only count as done when their receipt verifies. /playbook (list), /playbook <name> (run), /playbook check <name>, /playbook example",
   "security-review": "Review the uncommitted changes in this folder for security problems (read-only)",
 };
@@ -39,6 +41,12 @@ export async function runCommand(cmd, { session, config, emit, chat, signal, per
     if (want !== "default" && !STYLES[want]) return say(`Unknown style "${cmd.arg}". Choose: default, ${Object.keys(STYLES).join(", ")}.`);
     if (want === "default") delete session.style; else session.style = want;
     return say(`Style set to ${want} for this task.`);
+  }
+  if (cmd.name === "recall") {
+    const all = /(^|\s)--all\b/.test(cmd.arg), q = cmd.arg.replace(/(^|\s)--all\b/, " ").trim();
+    if (!q) return say("Usage: /recall <words to look for> [--all]. Searches earlier tasks in this folder and memory notes.");
+    const r = recall(session.workspace, q, { scope: all ? "all" : "workspace", limit: 6, excludeId: session.id });
+    return say(r.hits.length ? `Found ${r.hits.length} (searched ${r.searched} passages):\n${r.hits.map((h, i) => `${i + 1}. ${h.where}\n   ${h.snippet}`).join("\n")}` : `Nothing found for "${q}" in ${r.searched} passages${all ? "" : ". Add --all to search tasks from every folder"}.`);
   }
   if (cmd.name === "playbook") return playbookCommand(cmd, { session, config, emit, chat, signal, persist, approve, ask, runTurn, say, asked });
   if (cmd.name === "compact") {

@@ -938,6 +938,63 @@
         "deploy, live run of a playbook on the real model"
       ],
       "done_when": "deployed and verified",
+      "status": "done",
+      "log": [
+        "2026-11-10 start",
+        "2026-11-10 done"
+      ]
+    },
+    {
+      "id": "wb4-claims",
+      "title": "Claim checker: an answer that says it created a file is checked against the disk; one bounded correction",
+      "deps": [
+        "wb3-ship"
+      ],
+      "gate": "commit",
+      "steps": [
+        "src/claims.js: verbs + path tokens, workspace-confined",
+        "hook at the final answer in runTurn (top level, agent mode), once per message",
+        "tests: unit + through the loop"
+      ],
+      "done_when": "a false 'I created X' is caught and corrected before the turn ends",
+      "status": "done",
+      "log": [
+        "2026-11-10 start",
+        "2026-11-10 done"
+      ]
+    },
+    {
+      "id": "wb4-recall",
+      "title": "recall tool: BM25 over past tasks and memory so the agent remembers earlier work",
+      "deps": [
+        "wb3-ship"
+      ],
+      "gate": "commit",
+      "steps": [
+        "src/recall.js: tokenizer, BM25, mtime-cached index over sessions and memory",
+        "recall tool (read), prompt hint",
+        "tests incl. ranking, scope, caching, untrusted-data framing"
+      ],
+      "done_when": "the agent can find what was decided in an earlier task",
+      "status": "done",
+      "log": [
+        "2026-11-10 start",
+        "2026-11-10 done"
+      ]
+    },
+    {
+      "id": "wb4-ship",
+      "title": "Docs, deploy, live check",
+      "deps": [
+        "wb4-claims",
+        "wb4-recall"
+      ],
+      "gate": "commit",
+      "steps": [
+        "CONTEXT, AGENTS_LEARNING, graph",
+        "deploy; live recall on the real sessions"
+      ],
+      "done_when": "deployed and verified",
       "status": "in_progress",
       "log": [
         "2026-11-10 start"

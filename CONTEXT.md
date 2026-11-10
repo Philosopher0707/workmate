@@ -65,6 +65,15 @@ Study (REA + shipped files): `knowledge/workbuddy-5.9.4-gap.md`. Built and live-
   a MEMORY.md over 8000 characters is flagged (its end never reaches a prompt).
 - Checks: `npm test` 161 tests; real-browser `scripts/ui-check-{forms,memory,commands,folder-tag,task-menu,accounts}.mjs`.
 
+## Round 5 (2026-11-10): claims and recall (graph nodes `wb4-*`)
+
+- **Claim checker (`src/claims.js`):** before a turn ends (agent mode, top level) the files the answer says it created/wrote/saved are looked
+  up in the workspace; if any is missing the agent gets ONE automatic correction (`[Automatic check, not from the user] …`), else the
+  answer stands. Negations, URLs, outside-workspace paths, code blocks and file names inside prose are not claims. Bounded: once per message.
+- **recall (`src/recall.js`):** BM25 over past tasks (user/assistant text, summaries) and memory notes, mtime-cached; tool `recall` and
+  `/recall words [--all]` (no model call). Results are framed as history/data. Live: 659 passages searched in 34 ms cold, 2 ms warm.
+- Checks: `npm test` 167 tests.
+
 ## What is running for the owner
 
 - **App:** `desktop/dist/WorkMate.app`, updated in place by `scripts/deploy-local.sh` (backup in

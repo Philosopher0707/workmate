@@ -264,3 +264,9 @@ receipt failed (file had no trailing newline): exactly the claim-vs-evidence gap
 was broken: an element id built from a pending id containing ":" is an invalid `#id` selector; use data attributes and run the real browser
 check for every new UI card. (3) Nested agent turns inside a command must not emit their own `done` (the stream would end early): hold it back
 and emit one at the end. (4) Deleting user data in a UI = move to a trash folder, not unlink.
+
+## Claims and recall (2026-11-10)
+(1) A word test on a sentence must not see the file names in it: `never.md` matched the negation word `never`, so a real claim was skipped;
+strip backticked and path-like tokens before testing prose. (2) Verify what the answer says against the disk, but correct once, not in a
+loop. (3) BM25 over history is enough here (659 passages, 34 ms): no embeddings; cache per file by mtime+size so a changed task is never
+served stale; one hit per task so one long task cannot fill the list.

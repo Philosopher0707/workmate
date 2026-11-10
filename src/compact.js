@@ -16,7 +16,7 @@ const TOOL_SNIPPET = 500;
 
 export const messageSize = (m) => (typeof m.content === "string" ? m.content.length : JSON.stringify(m.content ?? "").length) + (m.tool_calls ? JSON.stringify(m.tool_calls).length : 0);
 export const contextSize = (messages) => messages.reduce((n, m) => n + messageSize(m), 0);
-const isUserTurn = (m) => m.role === "user" && !(typeof m.content !== "string") && !m.content.startsWith("[Observation") && !m.compacted;
+const isUserTurn = (m) => m.role === "user" && !(typeof m.content !== "string") && !/^\[(Observation|Automatic check)/.test(m.content) && !m.compacted;
 
 /** Where to cut: the index of the user turn that starts the kept tail, or -1 when there is nothing worth compacting. */
 export function cutIndex(messages, keep = KEEP_USER_TURNS) {
