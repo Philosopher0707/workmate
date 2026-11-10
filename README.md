@@ -24,7 +24,7 @@ How WorkBuddy itself is built, as found with REA, and how WorkMate maps to it:
 | Skills | built-in `deep-research`, `data-analysis`, `html-slides`, `skill-creator`; install more with a security audit |
 | Connectors | MCP servers over stdio or Streamable HTTP; a new or changed server runs only after you click **Trust** |
 | Automations | one-time or recurring (HOURLY/DAILY/WEEKLY RRULE) tasks run side by side by the daemon's scheduler, each with its own tool permissions (Automations → permissions) and time limit (default 120 min); a run's failed or refused steps are shown; after the Mac sleeps, runs wait until it has been awake a minute, and a run that fails before doing anything is retried once |
-| Models | a chain: your model, then **backup models** (Settings); a retired, rate-limited or failing model hands the turn to the next one and rests (retired 24 h, rate-limited 15 min, failing 5 min); every switch is shown in the task and logged, and the top bar shows the model in use |
+| Models | a chain: your model, then **backup models** (Settings); a retired, rate-limited or failing model hands the turn to the next one and rests (retired or restricted 24 h, rate-limited or out of credit 15 min, failing 5 min); every switch is shown in the task and logged, and the top bar shows the model in use |
 | Notifications | automation alerts that quote the run's own FAIL lines (desktop and, optionally, Telegram); per automation: alerts on failures, always or never; a **morning brief** at a set time summarising the last 24 hours (built from the log, no model) |
 | Changes | after a task that changed files, a **Changes** card: files with lines added and removed, a diff per file, **undo** per file or all; undo never overwrites a file changed since; shell commands are listed as not undoable |
 | Health | a **Problems** panel (model errors, retries, automation results, daily session audit), a banner when the configured model is no longer offered, and the last error shown on a session |
@@ -126,7 +126,7 @@ Computer use needs **Screen Recording** and **Accessibility** permission for the
 ## Test
 
 ```bash
-npm test                      # 131 tests: units, agent loop, daemon API, runs, logs, MCP, channels, real browser, regressions
+npm test                      # 132 tests: units, agent loop, daemon API, runs, logs, MCP, channels, real browser, regressions
 npm run package:mac           # build desktop/dist/WorkMate.app and verify the packaged artifact
 # WORKMATE_APP_OUT=<path> builds elsewhere; WORKMATE_ELECTRON_APP=<an existing WorkMate.app> reuses its Electron runtime
 ```

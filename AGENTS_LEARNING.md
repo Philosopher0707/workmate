@@ -214,3 +214,10 @@ headless runs. Claude Code 2.1.292 asks its host before tools when run with `--i
 `control_response {behavior: allow|deny}` on stdin (probed live). CodeBuddy rejects `--permission-prompt-tool`, and
 `codex exec` cannot ask mid-run: those ask once per run. Hand over the conversation as text on a fresh engine session
 and only the part after `engineSession.upto` on resume.
+
+## A one-character model id typo routed requests to a paid model (2026-11-10)
+
+The owner's model setting became `nvidia/nemotron-3.5-super-vl:free.`; the model check said "not offered", yet chat
+requests were accepted and priced as the paid variant: every turn got HTTP 402 "requires more credits, or fewer
+max_tokens" (16384 reserved). Nothing was charged (usage unchanged). 402 counted as an account error, so free backups
+were never tried. Settings now refuse ids ending in punctuation, and 402 moves to the next (free) model.
