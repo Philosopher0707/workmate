@@ -18,6 +18,7 @@ import { loadMemory, memoryDir, listMemoryFiles, saveMemoryFile, trashMemoryFile
 import { resolveInWorkspace } from "./tools.js";
 import { logEvent, pruneLogs, readProblems, logDir } from "./log.js";
 import { writeAudit, auditFile } from "./audit.js";
+import { refreshVersions } from "./versions.js";
 import { checkModel } from "./llm.js";
 import { modelHealth } from "./models.js";
 import { detectEngines } from "./engines.js";
@@ -109,8 +110,8 @@ export async function startServer({ workspace, config, port = 4317, host = "127.
       run.ac.signal.addEventListener("abort", () => done(null), { once: true });
       push({ ...event, pendingId: pid });
     });
-    const approve = async ({ id: callId, name, args }) => {
-      const v = await wait(callId, { type: "approval", name, args });
+    const approve = async ({ id: callId, name, args, note }) => {
+      const v = await wait(callId, { type: "approval", name, args, ...(note ? { note } : {}) });
       return v === "always" ? "always" : v === true;
     };
     const ask = async ({ question, options, form }) => (await wait(crypto.randomBytes(4).toString("hex"), { type: "question", question, options, ...(form ? { form } : {}) })) || "";
@@ -147,6 +148,7 @@ export async function startServer({ workspace, config, port = 4317, host = "127.
   function runAutomation(a) {
     activeAutomations.add(a.id);
     const session = createSession(a.workspace || app.workspace, `⏰ ${a.title}`);
+    if (a.networkAfterWeb) session.networkAfterWeb = true; // this automation may use the network in bash after reading web content
     const allowed = new Set(a.allowedTools || []);
     // Nobody is present: the automation's own permission list (granted by the user) is the approver.
     const approver = async ({ name }) => allowed.has(name) || `Refused: this automation is not allowed to use ${name} with nobody present. Report the step as not done. The user can allow it under Automations → permissions.`;
@@ -221,6 +223,7 @@ export async function startServer({ workspace, config, port = 4317, host = "127.
   let closed = false;
   // Once a day the sessions are audited (no model involved); problems go to the log and the Problems panel.
   const audit = () => {
+    refreshVersions().catch(() => {}); // asks the registries at most once a day; the report uses the cached answer
     try {
       const r = writeAudit({ contextChars: app.config.contextChars });
       const problems = r.findings.filter((f) => f.level !== "info");

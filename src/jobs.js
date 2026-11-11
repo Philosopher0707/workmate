@@ -5,6 +5,7 @@ import { safeRegExp, MAX_SUBJECT } from "./safere.js";
 import { spawn } from "node:child_process";
 import crypto from "node:crypto";
 import { ToolError, shellEnv } from "./tools.js";
+import { sandboxedBash } from "./sandbox.js";
 
 const MAX_RUNNING = 10;
 const TAIL_BYTES = 200_000; // output kept per job
@@ -15,15 +16,16 @@ const jobs = new Map(); // id -> job
 
 const groupAlive = (pgid) => { try { process.kill(-pgid, 0); return true; } catch { return false; } };
 
-export function startJob(command, cwd) {
+export function startJob(command, cwd, { config = {}, network = true, unsandboxed = false } = {}) {
   const running = [...jobs.values()].filter((j) => j.exit === null);
   if (running.length >= MAX_RUNNING) throw new ToolError(`${MAX_RUNNING} background jobs are already running; stop one with job_stop first`);
   const id = `job-${crypto.randomBytes(3).toString("hex")}`;
   // Programs block-buffer output into a pipe, so a job's log stays empty until it fills (python -m
   // http.server printed nothing in a live run). Ask the common runtimes to write output as it happens.
   const env = shellEnv({ PYTHONUNBUFFERED: "1", NODE_NO_READLINE: "1", FORCE_COLOR: "0" });
-  const child = spawn("/bin/bash", ["-c", command], { cwd, env, stdio: ["ignore", "pipe", "pipe"], detached: true });
-  const job = { id, command, pid: child.pid, cwd, startedAt: new Date(), exit: null, out: "", dropped: 0, waiters: new Set() };
+  const box = unsandboxed ? { cmd: "/bin/bash", args: ["-c", command], sandboxed: false } : sandboxedBash(command, { workspace: cwd, network, config });
+  const child = spawn(box.cmd, box.args, { cwd, env, stdio: ["ignore", "pipe", "pipe"], detached: true });
+  const job = { id, command, sandboxed: box.sandboxed, pid: child.pid, cwd, startedAt: new Date(), exit: null, out: "", dropped: 0, waiters: new Set() };
   const add = (d) => {
     job.out += d;
     if (job.out.length > TAIL_BYTES) { job.dropped += job.out.length - TAIL_BYTES; job.out = job.out.slice(-TAIL_BYTES); }

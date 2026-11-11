@@ -91,6 +91,14 @@ untrusted project skills; browser request guard against redirects/scripts to int
 command environments; git-host check for skill installs; approval card shows hidden characters and edit text), 100+ probes that held,
 and residual risks. Re-run with `npm run audit:security` (needs Chrome for the two UI audits).
 
+## Security round 2 (2026-11-11): residual risks decided and built (`sec2-*` nodes)
+
+Bash and background jobs run in a macOS sandbox by default (`src/sandbox.js`; `bash_unsandboxed` = separate approval, every time, listed explicitly
+for automations); taint gate (no network for unattended bash after web content, `networkAfterWeb` per automation: the daily maintenance has it);
+injection signals (`src/injection.js`); browser through a pinning proxy (`src/pinproxy.js`); runtime patch check (`npm run check:versions`).
+Setting `bashSandbox` on/off. Table with proof: `knowledge/security-audit-2026-11-11.md` (Round 2). **Owner decision owed:** Electron 44.7.0 is 4 patch
+releases behind (44.11.1); updating means downloading Electron (~110 MB, graph gate "download") and a fresh bundle (macOS AMFI risk, checklist step 4).
+
 ## What is running for the owner
 
 - **App:** `desktop/dist/WorkMate.app`, updated in place by `scripts/deploy-local.sh` (backup in

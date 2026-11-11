@@ -52,10 +52,12 @@ export function auditSession(s, { contextChars = 400000 } = {}) {
 }
 
 /** Audit sessions changed in the last `days` days. Returns { generatedAt, sessions, findings, topErrors }. */
+import { versionFindings } from "./versions.js";
+
 export function runAudit({ days = 7, now = new Date(), contextChars } = {}) {
   const dir = path.join(userDir(), "sessions");
   const since = now.getTime() - days * 86400000;
-  const findings = [];
+  const findings = [...versionFindings()]; // Electron/Chrome patch level, from the daily cache
   const errors = new Map();
   let sessions = 0;
   for (const f of fs.existsSync(dir) ? fs.readdirSync(dir) : []) {

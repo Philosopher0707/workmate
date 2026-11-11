@@ -2,6 +2,7 @@
 // with a dedicated profile (~/.workmate/browser-profile), never the user's everyday one.
 import { spawn } from "node:child_process";
 import fs from "node:fs";
+import { startPinProxy } from "./pinproxy.js";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -106,6 +107,7 @@ export class BrowserSession {
     this.proc = null;
     this.cdp = null;
     this.sessionId = null;
+    this.proxy = null;
     this.guard = null; // (url) => Promise<boolean>: when set, every request the page makes is checked before it is sent
   }
 
@@ -115,7 +117,10 @@ export class BrowserSession {
     const found = findBrowser();
     if (!found) throw new ToolError("No Chromium-based browser found. Install Google Chrome, or set WORKMATE_CHROME to a Chrome/Chromium executable.");
     fs.mkdirSync(this.profileDir, { recursive: true });
-    const args = [...found.args, "--remote-debugging-port=0", `--user-data-dir=${this.profileDir}`, "--no-first-run", "--no-default-browser-check", "--window-size=1280,900", ...(this.headless ? ["--headless=new"] : []), "about:blank"];
+    // The agent's browser (guard set) goes through the pinning proxy; loopback is not bypassed, so the same rule applies to it.
+    if (this.guard && !this.proxy) this.proxy = await startPinProxy({ getConfig: () => this.config || {} });
+    const proxyArgs = this.proxy ? [`--proxy-server=http://127.0.0.1:${this.proxy.port}`, "--proxy-bypass-list=<-loopback>"] : [];
+    const args = [...found.args, ...proxyArgs, "--remote-debugging-port=0", `--user-data-dir=${this.profileDir}`, "--no-first-run", "--no-default-browser-check", "--window-size=1280,900", ...(this.headless ? ["--headless=new"] : []), "about:blank"];
     this.proc = spawn(found.exe, args, { stdio: ["ignore", "ignore", "pipe"] });
     const wsUrl = await new Promise((resolve, reject) => {
       let err = "";
@@ -240,6 +245,7 @@ export class BrowserSession {
       await new Promise((resolve) => { const t = setTimeout(() => { p.kill("SIGKILL"); resolve(); }, 3000); p.once("exit", () => { clearTimeout(t); resolve(); }); p.kill("SIGTERM"); });
     }
     this.proc = null;
+    if (this.proxy) { await this.proxy.close().catch(() => {}); this.proxy = null; }
   }
 }
 

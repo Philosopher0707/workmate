@@ -5,6 +5,7 @@
 import { spawn } from "node:child_process";
 import fs from "node:fs";
 import { safeRegExp } from "./safere.js";
+import { sandboxedBash, wallHint } from "./sandbox.js";
 import path from "node:path";
 import { writeMemory } from "./memory.js";
 import { listSkills, listAllSkills, loadSkill, installSkill, setSkillEnabled, removeSkill } from "./skills.js";
@@ -105,12 +106,13 @@ export async function killShellGroups(graceMs = KILL_GRACE_MS) {
   return live.length;
 }
 
-export function runShell(command, cwd, signal, timeoutMs = BASH_TIMEOUT_MS) {
+export function runShell(command, cwd, signal, timeoutMs = BASH_TIMEOUT_MS, { config = {}, network = true, unsandboxed = false } = {}) {
   return new Promise((resolve) => {
     // Non-login shell: a login profile prints into every command's output (nvm warnings seen under npm)
     // and costs time; PATH is inherited from the process that started WorkMate.
     // Own process group, so a timeout or Stop reaches everything the command started, not only bash.
-    const child = spawn("/bin/bash", ["-c", command], { cwd, env: shellEnv({ PYTHONUNBUFFERED: "1" }), stdio: ["ignore", "pipe", "pipe"], detached: true });
+    const box = unsandboxed ? { cmd: "/bin/bash", args: ["-c", command], sandboxed: false } : sandboxedBash(command, { workspace: cwd, network, config });
+    const child = spawn(box.cmd, box.args, { cwd, env: shellEnv({ PYTHONUNBUFFERED: "1" }), stdio: ["ignore", "pipe", "pipe"], detached: true });
     shellGroups.add(child.pid);
     let out = "";
     let note = "";
@@ -141,7 +143,7 @@ export function runShell(command, cwd, signal, timeoutMs = BASH_TIMEOUT_MS) {
       child.stdout.destroy();
       child.stderr.destroy();
       if (!groupAlive(child.pid)) shellGroups.delete(child.pid); // nothing left running
-      resolve(`exit: ${exit}\n${cap(out)}${note}`);
+      resolve(`exit: ${exit}\n${cap(out)}${note}${exit !== 0 ? wallHint(out, box.sandboxed, network) : ""}`);
     };
     // "close" waits for every process holding the pipes, so a background job (`server &`) would
     // block the tool forever. Return on bash's exit, after a short drain of the remaining output.
@@ -268,13 +270,18 @@ export const BUILTIN_TOOLS = [
   },
   {
     name: "bash", access: "write",
-    description: "Run a shell command in the workspace directory. Returns exit status and combined output (2-minute limit). For anything that keeps running (a dev server, a watcher, a long build) pass background=true: it returns a job id at once; read it with job_output (wait/until to wait for 'ready'), end it with job_stop.",
-    parameters: obj({ command: str("The command to run"), background: { type: "boolean", description: "Start as a background job and return its id instead of waiting" } }, ["command"]),
-    run: async ({ command, background = false }, ctx) => {
-      if (!background) return runShell(command, ctx.workspace, ctx.signal);
+    description: "Run a shell command in the workspace directory. Returns exit status and combined output (2-minute limit). It runs in a sandbox: it can write only in the workspace, temp folders and tool caches, and cannot read keys or WorkMate's own files. If a command truly needs to write elsewhere (a global install, a file in another folder), say so and pass unsandboxed=true: the user is asked separately and every time. For anything that keeps running (a dev server, a watcher, a long build) pass background=true: it returns a job id at once; read its output with job_output and stop it with job_stop.",
+    parameters: obj({ command: str("The command to run"), background: { type: "boolean", description: "Start as a background job and return its id instead of waiting" }, unsandboxed: { type: "boolean", description: "Run outside the sandbox. Needs a separate approval each time; use only when the user asked for something that must write outside the workspace" } }, ["command"]),
+    // Outside the sandbox it is a different, stronger permission: its own approval name, asked every time, never covered by "always".
+    approvalName: (args) => (args.unsandboxed ? "bash_unsandboxed" : "bash"),
+    alwaysAsk: (args) => args.unsandboxed === true,
+    run: async ({ command, background = false, unsandboxed = false }, ctx) => {
+      // After untrusted web content was read in an unattended run, commands get no network (an injected instruction cannot send anything out) unless the automation opted in.
+      const network = !(ctx.tainted && !ctx.ask && !ctx.session?.networkAfterWeb);
+      if (!background) return runShell(command, ctx.workspace, ctx.signal, undefined, { config: ctx.config, network, unsandboxed });
       const { startJob } = await import("./jobs.js");
-      const j = startJob(command, ctx.workspace);
-      return `started background job ${j.id} (pid ${j.pid}). Read its output with job_output {"id":"${j.id}"}; wait for readiness with wait/until; stop it with job_stop.`;
+      const j = startJob(command, ctx.workspace, { config: ctx.config, network, unsandboxed });
+      return `started background job ${j.id} (pid ${j.pid}${j.sandboxed ? ", sandboxed" : ""}). Read its output with job_output {"id":"${j.id}"}; wait for readiness with wait/until; stop it with job_stop.`;
     },
   },
   {

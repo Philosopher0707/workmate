@@ -114,6 +114,7 @@ export function automationUpdate(input, workspace) {
   }
   // Tools this automation may use with nobody present. Granted by the user (in the UI, or by approving
   // an automation_update that lists them); runs refuse every other gated tool.
+  if (input.networkAfterWeb !== undefined) a.networkAfterWeb = input.networkAfterWeb === true; // default false: no network for bash once a web page was read
   if (input.notify !== undefined) {
     if (!["failures", "always", "never"].includes(input.notify)) throw new Error("notify must be failures, always or never");
     a.notify = input.notify;

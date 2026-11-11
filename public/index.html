@@ -206,6 +206,7 @@ pre.mem { white-space: pre-wrap; background: var(--code); padding: 10px; border-
       <label>Backup models, tried in order when the main one is retired, rate-limited or failing (comma separated)</label><input name="fallbackModels">
       <label>Local addresses WorkMate may open without asking (your own dev servers, e.g. localhost:3000, localhost:3001)</label><input name="localOrigins">
       <div class="row"><span style="flex:1"><label>Max tokens per reply</label><input name="maxTokens"></span><span style="flex:1"><label>Max model turns per message</label><input name="maxTurns"></span><span style="flex:1"><label>Sub-agents at once (1-8)</label><input name="subagentParallel"></span></div>
+      <div class="row"><span style="flex:1"><label>Shell sandbox (bash and background jobs; macOS)</label><select name="bashSandbox"><option value="on">On: writes only in the folder, no access to keys</option><option value="off">Off: plain bash (not recommended)</option></select></span></div>
       <div class="row"><span style="flex:1"><label>Answer style (a task can override with /style)</label><select name="outputStyle"><option value="default">Default</option><option value="concise">Concise: result first, short</option><option value="proactive">Proactive: act on reasonable assumptions</option><option value="explanatory">Explanatory: say why</option><option value="learning">Learning: teach as it goes</option></select></span></div>
     </fieldset>
     <fieldset><legend>Web search</legend>
@@ -728,7 +729,7 @@ function showApproval(e) {
     : a.command ? String(a.command)
     : (a.path || a.file_path) ? `${a.path || a.file_path}${a.old_string !== undefined ? `\n\nreplace:\n${String(a.old_string).slice(0, 700)}\n\nwith:\n${String(a.new_string ?? "").slice(0, 700)}` : (a.content ?? a.new_string) !== undefined ? `\n\n${String(a.content ?? a.new_string).slice(0, 1500)}` : ""}`
     : JSON.stringify(a, null, 1);
-  const el = add(`<div><strong>Allow ${esc(e.name)}?</strong></div><pre>${esc(visible(detail))}</pre><div class="actions"><button class="primary" data-v="1">Allow</button><button data-v="always">Always allow ${esc(e.name)} in this task</button><button data-v="0">Deny</button></div>`, "card approval");
+  const el = add(`<div><strong>Allow ${esc(e.name)}?</strong></div>${e.name === "bash_unsandboxed" ? `<div class="error">⚠ Runs OUTSIDE the sandbox: it can change files anywhere you can and read your keys. Asked every time.</div>` : ""}${e.note ? `<div class="error">⚠ ${esc(e.note)}</div>` : ""}<pre>${esc(visible(detail))}</pre><div class="actions"><button class="primary" data-v="1">Allow</button>${e.name === "bash_unsandboxed" ? "" : `<button data-v="always">Always allow ${esc(e.name)} in this task</button>`}<button data-v="0">Deny</button></div>`, "card approval");
   if (desktop && document.hidden) desktop.notify("WorkMate needs approval", `Allow ${e.name}?`);
   el.querySelectorAll("button").forEach((b) => b.onclick = async () => {
     const v = b.dataset.v === "always" ? "always" : b.dataset.v === "1";
@@ -780,7 +781,7 @@ function setMode(m) { state.mode = m; document.querySelectorAll("#modes button")
 async function openSettings() {
   const s = await getJson("/api/settings");
   const f = $("#settingsForm");
-  for (const k of ["model", "fallbackModels", "briefTime", "engineApproval", "claudeModel", "codexModel", "claudeBin", "codexBin", "antigravityModel", "antigravityBin", "workbuddyModel", "workbuddyCli", "imageModel", "apiBase", "localOrigins", "maxTokens", "maxTurns", "subagentParallel", "searchProvider", "outputStyle"]) f[k].value = s[k] ?? "";
+  for (const k of ["model", "fallbackModels", "briefTime", "engineApproval", "claudeModel", "codexModel", "claudeBin", "codexBin", "antigravityModel", "antigravityBin", "workbuddyModel", "workbuddyCli", "imageModel", "apiBase", "localOrigins", "maxTokens", "maxTurns", "subagentParallel", "searchProvider", "outputStyle", "bashSandbox"]) f[k].value = s[k] ?? "";
   for (const k of ["apiKey", "tavilyKey", "braveKey", "tgToken", "slApp", "slBot"]) f[k].value = "";
   $("#keyState").textContent = s.apiKey ? "(set)" : "(not set)";
   $("#tavilyState").textContent = s.tavilyKey ? "(set)" : ""; $("#braveState").textContent = s.braveKey ? "(set)" : "";
@@ -800,7 +801,7 @@ $("#settingsForm").addEventListener("submit", async (e) => {
   const f = e.target;
   const body = { features: { browserUse: f.browserUse.checked, computerUse: f.computerUse.checked },
     channels: { telegram: { enabled: f.tgEnabled.checked, token: f.tgToken.value.trim(), allowedChatIds: f.tgChats.value, allowedUserIds: f.tgUsers.value, notify: f.tgNotify.checked }, slack: { enabled: f.slEnabled.checked, appToken: f.slApp.value.trim(), botToken: f.slBot.value.trim(), allowedUserIds: f.slUsers.value } } };
-  for (const k of ["model", "fallbackModels", "briefTime", "engineApproval", "claudeModel", "codexModel", "claudeBin", "codexBin", "antigravityModel", "antigravityBin", "workbuddyModel", "workbuddyCli", "imageModel", "apiBase", "localOrigins", "maxTokens", "maxTurns", "subagentParallel", "searchProvider", "outputStyle"]) body[k] = f[k].value.trim();
+  for (const k of ["model", "fallbackModels", "briefTime", "engineApproval", "claudeModel", "codexModel", "claudeBin", "codexBin", "antigravityModel", "antigravityBin", "workbuddyModel", "workbuddyCli", "imageModel", "apiBase", "localOrigins", "maxTokens", "maxTurns", "subagentParallel", "searchProvider", "outputStyle", "bashSandbox"]) body[k] = f[k].value.trim();
   for (const k of ["apiKey", "tavilyKey", "braveKey"]) if (f[k].value.trim()) body[k] = f[k].value.trim();
   try { await api("/api/settings", { method: "POST", body: JSON.stringify(body) }); $("#settingsDialog").close(); refresh(); }
   catch (err) { $("#setErr").textContent = err.message; }

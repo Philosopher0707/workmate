@@ -5,6 +5,7 @@ import { buildSystemPrompt } from "./prompt.js";
 import { compactSession, contextSize, COMPACT_TRIGGER } from "./compact.js";
 import { parseCommand, runCommand } from "./commands.js";
 import { missingClaims } from "./claims.js";
+import { screenUntrusted, injectionNote } from "./injection.js";
 import { BUILTIN_TOOLS, ToolError, toSchema, describeError } from "./tools.js";
 import { saveSession } from "./sessions.js";
 import { schemaProblem } from "./schema.js";
@@ -137,6 +138,9 @@ const sizeOf = (m) => (typeof m.content === "string" ? m.content.length : (m.con
  * Keep the request inside a character budget: replace the output of the oldest tool calls with a
  * short note until the rest fits. Messages are never dropped, so every tool call keeps its result.
  */
+// Tools whose output comes from outside (web pages, search results, connectors): once one has run, the run is tainted.
+const isUntrustedSource = (name) => /^(web_fetch|web_search|browser_|mcp__)/.test(name);
+
 const TOOL_SEARCH_CHARS = 8000; // MCP tool schemas beyond this many characters are loaded on demand
 
 /** The tool that loads deferred tools: matches the query against their names and descriptions. */
@@ -243,6 +247,7 @@ export async function runTurn(o) {
   persist();
 
   let compactions = 0;
+  const taint = { on: false }; // set once untrusted web or connector content has entered this run
   let claimChecked = false;
   for (let turn = 1; turn <= config.maxTurns; turn++) {
     if (deferOn) refreshTools(); // tools loaded by tool_search last turn are offered now
@@ -326,7 +331,7 @@ export async function runTurn(o) {
 
     const images = [];
     for (const call of reply.toolCalls) {
-      const out = await executeCall(call, { byName, offered, deferred, mode, workspace, session, emit, approve, ask, signal, config, truncated: reply.finishReason === "length", recorder });
+      const out = await executeCall(call, { byName, offered, deferred, taint, mode, workspace, session, emit, approve, ask, signal, config, truncated: reply.finishReason === "length", recorder });
       session.messages.push({ role: "tool", tool_call_id: call.id, content: out.text });
       noteUrls(session, out.text);
       for (const url of out.images) images.push({ tool: call.function.name, url });
@@ -346,7 +351,7 @@ export async function runTurn(o) {
   return "turn_limit";
 }
 
-async function executeCall(call, { byName, offered, deferred, mode, workspace, session, emit, approve, ask, signal, config, truncated, recorder }) {
+async function executeCall(call, { byName, offered, deferred, taint, mode, workspace, session, emit, approve, ask, signal, config, truncated, recorder }) {
   const name = call.function.name;
   let args;
   try {
@@ -383,7 +388,7 @@ async function executeCall(call, { byName, offered, deferred, mode, workspace, s
   if (gated && !(sticky && (session.allowedTools || []).includes(name))) {
     // No approver is not an approval: unattended runs cannot use gated tools. An approver may answer
     // with a string, which is the reason it refused (an automation's permission list, for example).
-    const answer = approve ? await approve({ id: call.id, name, args }) : false;
+    const answer = approve ? await approve({ id: call.id, name: tool.approvalName?.(args) || name, args, ...(taint?.on && name === "bash" ? { note: "Web content was read earlier in this run. Check this command is what you asked for, not something a page suggested." } : {}) }) : false;
     if (answer === "always" && sticky) {
       session.allowedTools = [...new Set([...(session.allowedTools || []), name])];
     } else if (answer !== true && answer !== "always") {
@@ -395,11 +400,22 @@ async function executeCall(call, { byName, offered, deferred, mode, workspace, s
   const touched = [];
   if (recorder && tool.touches) for (const p of tool.touches(args) || []) { try { const abs = resolveInWorkspace(workspace, p); recorder.before(abs); touched.push(abs); } catch { /* the tool reports it */ } }
   try {
-    const out = await tool.run(args, { workspace, session, emit, signal, ask, config });
+    const out = await tool.run(args, { workspace, session, emit, signal, ask, config, tainted: Boolean(taint?.on) });
+    if (isUntrustedSource(name)) { if (taint) taint.on = true; }
     for (const abs of touched) recorder.after(abs, name);
     if (recorder && name === "bash") recorder.command(args.command);
-    if (out && typeof out === "object" && !Array.isArray(out)) return result(emit, call, name, true, String(out.text ?? ""), out.images || []);
-    return result(emit, call, name, true, String(out));
+    let text = out && typeof out === "object" && !Array.isArray(out) ? String(out.text ?? "") : String(out);
+    if (isUntrustedSource(name)) {
+      const screened = screenUntrusted(text);
+      text = screened.text;
+      if (screened.signals.length) {
+        text = injectionNote(screened.signals) + text;
+        emit({ type: "diagnostic", kind: "injection_signal", tool: name, signals: screened.signals.join("; ") });
+        emit({ type: "notice", message: `Heads up: content from ${name} ${screened.signals.join("; ")}. WorkMate treated it as data and told the assistant not to follow it.` });
+      }
+    }
+    if (out && typeof out === "object" && !Array.isArray(out)) return result(emit, call, name, true, text, out.images || []);
+    return result(emit, call, name, true, text);
   } catch (err) {
     const msg = err instanceof ToolError ? err.message : describeError(err);
     return result(emit, call, name, false, `Error: ${msg}`);

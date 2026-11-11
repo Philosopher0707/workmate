@@ -41,3 +41,19 @@ sandbox, no node integration, navigation and window-open limited to the daemon's
 - **Same-user local processes** can read the daemon's port, the CDP port and the files: the same trust boundary as the user.
 - Electron and Chrome patch levels are not audited here (`desktop/package.json` pins Electron; update on advisories).
 - Prompt injection itself is not solved, only bounded: data labels, URL provenance, approvals, claim checks, receipts.
+
+## Round 2 (2026-11-11): decisions on the residual risks
+
+Owner asked for decisions that make the residuals robust and safe. Each was decided, built, tested and (where possible) proven live.
+
+| Residual | Decision | What was built | Proof |
+|---|---|---|---|
+| Bash runs with the user's permissions | **Sandbox by default; leaving it is a separate, stronger permission.** macOS `sandbox-exec`: writes only in the workspace, temp and tool caches; reads of keys, `~/.workmate`, shell rc files, keychain folder denied; hint to the model on hitting the wall. `bash_unsandboxed` has its own approval name, is asked every time, is never covered by "always", and an automation must list it explicitly. | `src/sandbox.js`, bash tool + background jobs, setting `bashSandbox`, approval card warning | The real ai-digest harness (typecheck, lint, tests, build) and `pnpm ingest` (network + DB writes) pass under it; 8 tests incl. a hostile workspace name and a symlinked home (which the first profile got wrong) |
+| "Always allow bash" removes the control | The sandbox is what makes "always" acceptable; the unsandboxed escape can never be "always". | as above | test: 'always' covered plain bash, not the unsandboxed calls |
+| Automations with bash follow a malicious page | **Taint gate.** Once untrusted content (web_fetch, web_search, browser_*, connector output) entered a run, an unattended run's bash has NO network unless the automation opted in (`networkAfterWeb`); attended approval cards say "Web content was read earlier in this run". The daily maintenance automation opted in (it legitimately mixes web checks and `pnpm ingest`); the read-only watchdog has no bash. | `taint` in `src/agent.js`, `networkAfterWeb`, profile without network | test: connection attempt denied by the sandbox for tainted unattended runs; allowed when opted in or attended |
+| Browser DNS rebinding | **Pinning proxy.** Chrome goes through a local proxy that resolves once, checks with the web_fetch rule and connects to exactly that address (CONNECT tunnelled, loopback not bypassed). | `src/pinproxy.js` | test: a name that answers public then private is resolved once and then refused; live: HTTPS site loads, internal addresses refused |
+| Electron/Chrome patch levels | **Measured, cached, reported.** Daily check against the npm registry and Chrome for Testing; findings in the session audit and the log. | `src/versions.js`, `npm run check:versions` | live result: **Electron 44.7.0, 44.11.1 is out (patch releases behind)**; Chrome 158 is current. The update needs a download (gate) |
+| Prompt injection | **Bounded further, still not solved.** Hidden tag/bidi characters are removed from untrusted content; instruction-like text ("ignore previous instructions", role markers, "do not tell the user", "send X to URL", data-carrying image links) is flagged to the model and the user, never blocked (a page about injection stays readable). | `src/injection.js`, screening in `executeCall` | 8 attack strings flagged, 7 benign pages (incl. "assistant professor", release notes) untouched |
+
+Still residual: prompt injection can still steer a sandboxed, approval-gated agent inside the workspace (it can read and change the workspace);
+the sandbox does not exist off macOS (the setting falls back to plain bash and says so); the version check needs network.

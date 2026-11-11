@@ -283,3 +283,11 @@ test fails without the guard). (2) A synchronous regex cannot be timed out from 
 a child process with a kill timer, or the audit itself freezes. (3) "Untrusted folder" is a different attacker from "untrusted text": a cloned repo
 can carry symlinks and same-named skills; read only regular files inside their folder and never let a folder shadow a built-in. (4) Changing a test
 that encoded an old design (project skills shadow user ones) is right only when the finding says so; record it in the test name and the audit note.
+
+## Sandbox, taint, pinning (2026-11-11)
+(1) A sandbox profile must match REAL paths: `/var/folders` is a symlink to `/private/var/folders`, so deny rules written with the symlinked home
+silently did nothing (found by a test with a temp home, not by reading). (2) `(allow network* (local ip "localhost:*"))` also matched outbound
+sockets; allow `network-outbound` by remote address only; prove "denied" by the error text ("Operation not permitted"), not by a failed connection,
+which looks the same offline. (3) The escape hatch must be a different permission with its own name, not a flag on the same one: "always" and an
+automation's allow-list key on the name. (4) Prove a sandbox against the real workload (harness, ingest) before making it the default: both pass.
+(5) Warn-only injection signals need a benign corpus ("assistant professor") from day one: the first draft flagged it.
