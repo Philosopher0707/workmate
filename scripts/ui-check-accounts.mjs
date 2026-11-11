@@ -31,7 +31,7 @@ try {
   if (process.env.LIGHT) await b.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "light" }] });
   await sleep(1200);
   await click("#openAccounts");
-  await until("document.querySelector('#accountsDialog').open && document.querySelectorAll('.ecard').length === 5");
+  await until("document.querySelector('#accountsDialog').open && document.querySelectorAll('.ecard').length === 6");
   await until(`document.querySelector('.acct[data-id="claude:system"] .sub').textContent.includes('me@example.com')`);
   console.log("1 cards:", await ev("[...document.querySelectorAll('.ecard .name')].map(e=>e.textContent).join(' | ')"));
   console.log("2 claude built-in row:", await ev(`document.querySelector('.acct[data-id="claude:system"]').innerText.replace(/\\n+/g,' | ')`));

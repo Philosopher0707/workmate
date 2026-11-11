@@ -18,7 +18,7 @@ const lastCall = (f) => JSON.parse(fs.readFileSync(path.join(dirs.workspace, f),
 
 test("every engine has a built-in account; separate sign-ins get a private folder and the engine's variable", () => {
   const ids = listAccounts().map((a) => a.id);
-  assert.deepEqual(ids, ["workmate:settings", "claude:system", "codex:system", "workbuddy:system", "antigravity:system"]);
+  assert.deepEqual(ids, ["workmate:settings", "claude:system", "codex:system", "workbuddy:system", "antigravity:system", "copilot:system"]);
   assert.ok(listAccounts().every((a) => a.default), "built-ins are the defaults to begin with");
   const work = createAccount({ engine: "claude", label: "  Work  " });
   assert.equal(work.label, "Work");

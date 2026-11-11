@@ -8,6 +8,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { engineGuidelines, contextHandoff } from "./prompt.js";
+import { sandboxedCommand, sandboxAvailable } from "./sandbox.js";
 
 const HOME = os.homedir();
 // The desktop app starts with a minimal PATH; these are where these programs are usually installed.
@@ -22,6 +23,10 @@ export const ENGINES = {
   // agy 1.4.12 (2026-11-10). Its own --sandbox does NOT block writes, so an unapproved run also uses --mode plan and,
   // on macOS, runs under sandbox-exec (see READ_ONLY_PROFILE), which does enforce it.
   antigravity: { label: "Antigravity", bin: "agy" },
+  // GitHub Copilot CLI (`copilot -p … --output-format json`, JSONL events recorded from a live run on 1.0.107, 2026-11-11). Its permission
+  // flags (--allow-tool/--deny-tool) are enforced by the CLI (live: "Permission to run this tool was denied due to the following rules"),
+  // and WorkMate also runs it in the OS sandbox (writes only in the workspace and ~/.copilot, none at all when read-only).
+  copilot: { label: "GitHub Copilot", bin: "copilot" },
   // WorkBuddy's own agent: the CodeBuddy Code CLI bundled inside the WorkBuddy app, run with Node. Its headless
   // output is Claude Code's stream-json, so it shares that translation. It needs its own sign-in (once, in a
   // terminal: start it and type /login); WorkMate does not take the WorkBuddy app's session.
@@ -138,11 +143,18 @@ export function engineArgs(id, { mode, config, resumeId, prompt, workspace, guid
     const text = resumeId || !guidelines ? prompt : `<workmate_instructions>\n${guidelines}\n</workmate_instructions>\n\n${prompt}`;
     return { args: ["-p", text, "--output-format", "stream-json", ...skip, ...readOnly, ...(config.antigravityModel ? ["--model", config.antigravityModel] : []), ...(resumeId ? ["--conversation", resumeId] : [])], stdin: null };
   }
+  if (id === "copilot") {
+    const approvedRun = mode === "agent" && (full || runApproved);
+    // Unapproved: reads only, enforced by the CLI itself (deny rules win). Approved: its tools run without asking, inside the sandbox.
+    const perm = approvedRun ? ["--allow-all-tools"] : ["--allow-tool", "read", "--deny-tool", "write", "--deny-tool", "shell"];
+    const text = resumeId || !guidelines ? prompt : `<workmate_instructions>\n${guidelines}\n</workmate_instructions>\n\n${prompt}`;
+    return { args: ["-p", text, "--output-format", "json", "--disable-client-telemetry", "--secret-env-vars", "OPENROUTER_API_KEY,WORKMATE_API_KEY,TAVILY_API_KEY,BRAVE_API_KEY", ...perm, ...(mode === "plan" ? ["--mode", "plan"] : []), ...(config.copilotModel ? ["--model", config.copilotModel] : []), ...(resumeId ? ["--resume", resumeId] : [])], stdin: null };
+  }
   throw new Error(`unknown engine: ${id}`);
 }
 
 // Engines that cannot ask per action get one approval per run (Agent mode), WorkMate-style.
-const RUN_SCOPE = { codex: "run commands and edit files in this folder (Codex's sandbox: this folder only, no network)", workbuddy: "run commands and edit files with your user's permissions", antigravity: "run commands and edit files with your user's permissions" };
+const RUN_SCOPE = { codex: "run commands and edit files in this folder (Codex's sandbox: this folder only, no network)", workbuddy: "run commands and edit files with your user's permissions", antigravity: "run commands and edit files with your user's permissions", copilot: "run commands and edit files in this folder (GitHub Copilot: this folder only, inside WorkMate's sandbox)" };
 
 // Antigravity has no enforced read-only mode of its own (live test: --sandbox let a write through), so an unapproved
 // run is started under macOS's sandbox-exec with file writes denied everywhere except the places the program needs
@@ -155,7 +167,7 @@ const READ_ONLY_PROFILE = `(version 1)(allow default)(deny file-write*)
   (subpath (string-append (param "HOME") "/Library/Application Support/Antigravity")))
 (deny file-write* (subpath (param "WS")))`;
 const SANDBOX_EXEC = "/usr/bin/sandbox-exec";
-const ENFORCED_ENGINES = new Set(["antigravity"]);
+const ENFORCED_ENGINES = new Set(["antigravity", "copilot"]);
 /** Whether an unapproved run of this engine can be sandboxed by the OS here. */
 const canEnforceReadOnly = (engine, config) => ENFORCED_ENGINES.has(engine) && process.platform === "darwin" && config.engineSandbox !== false && fs.existsSync(SANDBOX_EXEC);
 function sandboxed(run, workspace) {
@@ -238,6 +250,35 @@ export function translate(id, e, st, emit) {
     }
     return;
   }
+  if (id === "copilot") {
+    const d = e.data || {};
+    // Names as the CLI uses them; shown the way WorkMate's own tools are named.
+    const nice = { view: "read_file", create: "write_file", edit: "edit_file", apply_patch: "edit_file", bash: "shell", grep: "grep", glob: "glob" };
+    if (e.type === "assistant.message_delta") { if (d.deltaContent) { st.partial = (st.partial || "") + d.deltaContent; emit({ type: "text", delta: d.deltaContent }); } return; }
+    if (e.type === "assistant.message") {
+      const text = String(d.content || "");
+      if (st.partial) { emit({ type: "assistant_done" }); st.final = text || st.partial; st.partial = ""; }
+      else if (text) { emit({ type: "text", delta: text }); emit({ type: "assistant_done" }); st.final = text; }
+      return;
+    }
+    if (e.type === "tool.execution_start") {
+      st.tools.set(d.toolCallId, nice[d.toolName] || d.toolName);
+      const args = d.arguments && typeof d.arguments === "object" ? d.arguments : { input: String(d.arguments ?? "").slice(0, 4000) };
+      emit({ type: "tool_call", id: d.toolCallId, name: st.tools.get(d.toolCallId), args });
+      return;
+    }
+    if (e.type === "tool.execution_complete") {
+      const out = d.success ? (d.result?.content ?? "") : (d.error?.message ?? d.result?.content ?? "failed");
+      emit({ type: "tool_result", id: d.toolCallId, name: st.tools.get(d.toolCallId) || "tool", ok: Boolean(d.success), output: (typeof out === "string" ? out : JSON.stringify(out)).slice(0, 4000), images: 0 });
+      return;
+    }
+    if (e.type === "result") {
+      if (e.sessionId) st.sessionId = e.sessionId;
+      if (e.exitCode === 0) st.outcome = "completed"; else { st.outcome = "error"; st.error = st.error || `GitHub Copilot ended with exit code ${e.exitCode}`; }
+      st.resultSeen = true;
+    }
+    return;
+  }
   if (id === "codex") {
     if (e.type === "thread.started") { st.sessionId = e.thread_id; return; }
     const it = e.item || {};
@@ -300,7 +341,13 @@ export async function runEngineTurn({ engine, session, text: prompt, mode = "age
   const enforce = !runApproved && canEnforceReadOnly(engine, config);
   const { args, stdin, keepStdinOpen } = engineArgs(engine, { mode, config, resumeId, prompt: handoff + prompt, workspace: session.workspace, guidelines, runApproved });
   const st = { tools: new Map(), sessionId: null, final: "", outcome: null, error: null };
-  const launch = enforce ? sandboxed(run, session.workspace) : run;
+  let launch = enforce ? sandboxed(run, session.workspace) : run;
+  // Copilot always runs in the OS sandbox: writes only in the workspace (none when read-only) and its own state folder; it signs in through
+  // GitHub CLI's credentials and the keychain, so those stay readable for it and nothing else changes.
+  if (engine === "copilot" && sandboxAvailable(config)) {
+    const box = sandboxedCommand(run.cmd, run.prefix, { workspace: session.workspace, config, extraWrite: [path.join(os.homedir(), ".copilot"), path.join(os.homedir(), ".config", "gh")], unhide: [".config/gh", "Library/Keychains"], writeWorkspace: runApproved || config.engineApproval === "full" ? mode === "agent" : false });
+    launch = { ...run, cmd: box.cmd, prefix: box.args };
+  }
   const child = spawn(launch.cmd, [...launch.prefix, ...args], { cwd: session.workspace, env: { ...childEnv(), ...run.env, ...accountEnv }, stdio: [stdin == null ? "ignore" : "pipe", "pipe", "pipe"], detached: true });
   if (stdin != null) { child.stdin.on("error", () => {}); if (keepStdinOpen) child.stdin.write(stdin); else child.stdin.end(stdin); }
   // Claude Code's permission questions (control_request can_use_tool) become WorkMate approval cards.
@@ -332,6 +379,7 @@ export async function runEngineTurn({ engine, session, text: prompt, mode = "age
       if (e.type === "control_request") { answerControl(e); continue; }
       try { translate(engine, e, st, emit); } catch { /* a line we do not understand */ }
       if (keepStdinOpen && e.type === "result") { try { child.stdin.end(); } catch { /* gone */ } }
+      if (engine === "copilot" && e.type === "result") setTimeout(() => stop(), 4000).unref(); // the CLI can linger after its result (live run); end it, the turn is complete
     }
   });
   child.stderr.on("data", (d) => { stderr = (stderr + d).slice(-4000); });

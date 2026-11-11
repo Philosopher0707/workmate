@@ -200,6 +200,7 @@ pre.mem { white-space: pre-wrap; background: var(--code); padding: 10px; border-
       <label>Engines (Claude Code, Codex): in Agent mode they may</label><select name="engineApproval"><option value="edits">edit files in the workspace (shell commands and other actions are refused)</option><option value="full">do everything without asking (their own "bypass" mode)</option></select>
       <div class="row"><span style="flex:1"><label>Claude Code model (empty: its default)</label><input name="claudeModel" placeholder="e.g. claude-sonnet-5-5"></span><span style="flex:1"><label>Codex model (empty: its default)</label><input name="codexModel" placeholder="e.g. gpt-6-luna"></span></div>
       <div class="row"><span style="flex:1"><label>claude program (empty: found automatically)</label><input name="claudeBin" placeholder="/opt/homebrew/bin/claude"></span><span style="flex:1"><label>codex program (empty: found automatically)</label><input name="codexBin" placeholder="/opt/homebrew/bin/codex"></span></div>
+      <div class="row"><span style="flex:1"><label>GitHub Copilot model (empty: auto)</label><input name="copilotModel" placeholder="e.g. auto"></span><span style="flex:1"><label>copilot program (empty: found automatically)</label><input name="copilotBin" placeholder="/opt/homebrew/bin/copilot"></span></div>
       <div class="row"><span style="flex:1"><label>Antigravity model (empty: its default)</label><input name="antigravityModel" placeholder="e.g. gemini-3.8-flash"></span><span style="flex:1"><label>agy program (empty: found automatically)</label><input name="antigravityBin" placeholder="~/.local/bin/agy"></span></div>
       <div class="row"><span style="flex:1"><label>WorkBuddy (CodeBuddy) model (empty: its default)</label><input name="workbuddyModel"></span><span style="flex:1"><label>CodeBuddy CLI script (empty: the one inside WorkBuddy AI.app)</label><input name="workbuddyCli"></span></div>
       <label>Morning brief at (HH:MM, empty for none): a summary of the last 24 hours of automations and problems</label><input name="briefTime" placeholder="09:30">
@@ -351,7 +352,7 @@ async function refresh() {
 }
 
 // ---- Engines and accounts: Run on (composer) and the Accounts sheet ----
-const ENGINE_META = { workmate: { name: "WorkMate", sub: "OpenRouter or any compatible API", color: "#2f6fde", mark: "W" }, claude: { name: "Claude Code", color: "#d97757", mark: "C" }, codex: { name: "Codex", color: "#10a37f", mark: "X" }, workbuddy: { name: "WorkBuddy", sub: "CodeBuddy agent", color: "#7c4dff", mark: "B" }, antigravity: { name: "Antigravity", sub: "agy", color: "#4285f4", mark: "A" } };
+const ENGINE_META = { workmate: { name: "WorkMate", sub: "OpenRouter or any compatible API", color: "#2f6fde", mark: "W" }, claude: { name: "Claude Code", color: "#d97757", mark: "C" }, codex: { name: "Codex", color: "#10a37f", mark: "X" }, workbuddy: { name: "WorkBuddy", sub: "CodeBuddy agent", color: "#7c4dff", mark: "B" }, antigravity: { name: "Antigravity", sub: "agy", color: "#4285f4", mark: "A" }, copilot: { name: "GitHub Copilot", sub: "Copilot CLI, signs in through GitHub", color: "#24292f", mark: "G" } };
 const STATE_TEXT = { ok: "signed in", signed_out: "needs sign-in", limit: "limit reached", blocked: "blocked by macOS", error: "check failed", unknown: "not checked" };
 function currentEngine() { return state.session?.engine || prefs.engine || "workmate"; }
 function currentAccount() {
@@ -781,7 +782,7 @@ function setMode(m) { state.mode = m; document.querySelectorAll("#modes button")
 async function openSettings() {
   const s = await getJson("/api/settings");
   const f = $("#settingsForm");
-  for (const k of ["model", "fallbackModels", "briefTime", "engineApproval", "claudeModel", "codexModel", "claudeBin", "codexBin", "antigravityModel", "antigravityBin", "workbuddyModel", "workbuddyCli", "imageModel", "apiBase", "localOrigins", "maxTokens", "maxTurns", "subagentParallel", "searchProvider", "outputStyle", "bashSandbox"]) f[k].value = s[k] ?? "";
+  for (const k of ["model", "fallbackModels", "briefTime", "engineApproval", "claudeModel", "codexModel", "claudeBin", "codexBin", "antigravityModel", "antigravityBin", "copilotModel", "copilotBin", "workbuddyModel", "workbuddyCli", "imageModel", "apiBase", "localOrigins", "maxTokens", "maxTurns", "subagentParallel", "searchProvider", "outputStyle", "bashSandbox"]) f[k].value = s[k] ?? "";
   for (const k of ["apiKey", "tavilyKey", "braveKey", "tgToken", "slApp", "slBot"]) f[k].value = "";
   $("#keyState").textContent = s.apiKey ? "(set)" : "(not set)";
   $("#tavilyState").textContent = s.tavilyKey ? "(set)" : ""; $("#braveState").textContent = s.braveKey ? "(set)" : "";
@@ -801,7 +802,7 @@ $("#settingsForm").addEventListener("submit", async (e) => {
   const f = e.target;
   const body = { features: { browserUse: f.browserUse.checked, computerUse: f.computerUse.checked },
     channels: { telegram: { enabled: f.tgEnabled.checked, token: f.tgToken.value.trim(), allowedChatIds: f.tgChats.value, allowedUserIds: f.tgUsers.value, notify: f.tgNotify.checked }, slack: { enabled: f.slEnabled.checked, appToken: f.slApp.value.trim(), botToken: f.slBot.value.trim(), allowedUserIds: f.slUsers.value } } };
-  for (const k of ["model", "fallbackModels", "briefTime", "engineApproval", "claudeModel", "codexModel", "claudeBin", "codexBin", "antigravityModel", "antigravityBin", "workbuddyModel", "workbuddyCli", "imageModel", "apiBase", "localOrigins", "maxTokens", "maxTurns", "subagentParallel", "searchProvider", "outputStyle", "bashSandbox"]) body[k] = f[k].value.trim();
+  for (const k of ["model", "fallbackModels", "briefTime", "engineApproval", "claudeModel", "codexModel", "claudeBin", "codexBin", "antigravityModel", "antigravityBin", "copilotModel", "copilotBin", "workbuddyModel", "workbuddyCli", "imageModel", "apiBase", "localOrigins", "maxTokens", "maxTurns", "subagentParallel", "searchProvider", "outputStyle", "bashSandbox"]) body[k] = f[k].value.trim();
   for (const k of ["apiKey", "tavilyKey", "braveKey"]) if (f[k].value.trim()) body[k] = f[k].value.trim();
   try { await api("/api/settings", { method: "POST", body: JSON.stringify(body) }); $("#settingsDialog").close(); refresh(); }
   catch (err) { $("#setErr").textContent = err.message; }

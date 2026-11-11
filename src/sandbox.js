@@ -21,14 +21,16 @@ export const sandboxAvailable = (config = {}) => process.platform === "darwin" &
 const q = (s) => `"${String(s).replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`; // SBPL string literal
 
 /** The profile text. Paths go in as literals (quoted), so no workspace name can alter the policy. */
-export function profile({ workspace, home, network = true, extraWrite = [] }) {
+export function profile({ workspace, home, network = true, extraWrite = [], unhide = [], writeWorkspace = true }) {
   const sub = (p) => `(subpath ${q(p)})`;
   // The sandbox matches real paths: a home reached through a symlink (/var -> /private/var) must be listed by both spellings.
   let real = home; try { real = fs.realpathSync(home); } catch { /* as given */ }
   const homes = [...new Set([home, real])];
   const each = (list, fn) => homes.flatMap((h) => list.map((x) => fn(path.join(h, x))));
   const w = [workspace, "/private/tmp", "/private/var/folders", "/private/var/tmp", ...each(WRITE_HOME, (x) => x), ...extraWrite].map(sub).join(" ");
-  const d = each(DENY_HOME, sub).join(" ");
+  // `unhide` lists home folders a particular program must read to sign in (Copilot CLI uses GitHub CLI's credentials and the keychain);
+  // everything else about the policy stays. writeWorkspace=false makes the workspace read-only too (denied last, so a workspace inside temp stays read-only).
+  const d = each(DENY_HOME.filter((x) => !unhide.includes(x)), sub).join(" ");
   const f = each(DENY_HOME_FILES, (x) => `(literal ${q(x)})`).join(" ");
   return `(version 1)
 (allow default)
@@ -36,8 +38,9 @@ export function profile({ workspace, home, network = true, extraWrite = [] }) {
 (allow file-write* ${w} (literal "/dev/null") (literal "/dev/zero") (literal "/dev/tty") (literal "/dev/dtracehelper") (regex #"^/dev/(tty|pty)[a-z0-9]*$") (subpath "/dev/fd"))
 (deny file-write* ${d} ${f})
 (deny file-read* ${d} ${f})
-(deny mach-lookup (global-name "com.apple.SecurityServer") (global-name "com.apple.securityd"))
-${network ? "" : `(deny network*)
+${unhide.includes("Library/Keychains") ? "" : `(deny mach-lookup (global-name "com.apple.SecurityServer") (global-name "com.apple.securityd"))
+`}${writeWorkspace ? "" : `(deny file-write* ${sub(workspace)})
+`}${network ? "" : `(deny network*)
 (allow network-outbound (remote ip "localhost:*"))
 (allow network-bind (local ip "localhost:*"))
 (allow network-inbound (local ip "localhost:*"))
@@ -49,6 +52,13 @@ export function sandboxedBash(command, { workspace, network = true, config = {} 
   if (!sandboxAvailable(config)) return { cmd: "/bin/bash", args: ["-c", command], sandboxed: false };
   let ws = workspace; try { ws = fs.realpathSync(workspace); } catch { /* as given */ }
   return { cmd: SANDBOX_EXEC, args: ["-p", profile({ workspace: ws, home: os.homedir(), network }), "/bin/bash", "-c", command], sandboxed: true };
+}
+
+/** { cmd, args } that run an arbitrary program inside the same sandbox (used for engine CLIs). Plain when the sandbox is unavailable. */
+export function sandboxedCommand(cmd, args, { workspace, config = {}, ...opts } = {}) {
+  if (!sandboxAvailable(config)) return { cmd, args, sandboxed: false };
+  let ws = workspace; try { ws = fs.realpathSync(workspace); } catch { /* as given */ }
+  return { cmd: SANDBOX_EXEC, args: ["-p", profile({ workspace: ws, home: os.homedir(), ...opts }), cmd, ...args], sandboxed: true };
 }
 
 const WALL = /Operation not permitted|Read-only file system|operation not permitted|EPERM|Permission denied/;

@@ -99,6 +99,12 @@ injection signals (`src/injection.js`); browser through a pinning proxy (`src/pi
 Setting `bashSandbox` on/off. Table with proof: `knowledge/security-audit-2026-11-11.md` (Round 2). **Owner decision owed:** Electron 44.7.0 is 4 patch
 releases behind (44.11.1); updating means downloading Electron (~110 MB, graph gate "download") and a fresh bundle (macOS AMFI risk, checklist step 4).
 
+## GitHub Copilot engine (2026-11-11)
+
+`copilot` is a sixth engine (Run on → GitHub Copilot): events recorded from a live run, `--deny-tool` read-only (CLI-enforced) unless the run is approved,
+always inside the OS sandbox, ended 4 s after its result. Details and the recorded event shapes: `knowledge/copilot-cli.md`. Live-verified through WorkMate on the
+real binary (read, denied write, approved write). Settings: `copilotModel`, `copilotBin`.
+
 ## What is running for the owner
 
 - **App:** `desktop/dist/WorkMate.app`, updated in place by `scripts/deploy-local.sh` (backup in

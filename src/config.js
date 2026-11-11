@@ -79,6 +79,8 @@ export const SETTING_KEYS = {
   codexBin: "WORKMATE_CODEX_BIN",
   claudeModel: "WORKMATE_CLAUDE_MODEL",
   codexModel: "WORKMATE_CODEX_MODEL",
+  copilotBin: "WORKMATE_COPILOT_BIN",
+  copilotModel: "WORKMATE_COPILOT_MODEL",
   antigravityBin: "WORKMATE_ANTIGRAVITY_BIN",
   antigravityModel: "WORKMATE_ANTIGRAVITY_MODEL",
   workbuddyCli: "WORKMATE_WORKBUDDY_CLI",
@@ -128,6 +130,8 @@ export function loadConfig(overrides = {}) {
     codexBin: get("WORKMATE_CODEX_BIN") || "",
     claudeModel: get("WORKMATE_CLAUDE_MODEL") || "",
     codexModel: get("WORKMATE_CODEX_MODEL") || "",
+    copilotBin: get("WORKMATE_COPILOT_BIN") || "",
+    copilotModel: get("WORKMATE_COPILOT_MODEL") || "",
     antigravityBin: get("WORKMATE_ANTIGRAVITY_BIN") || "",
     antigravityModel: get("WORKMATE_ANTIGRAVITY_MODEL") || "",
     workbuddyCli: get("WORKMATE_WORKBUDDY_CLI") || "",
@@ -152,7 +156,7 @@ export function saveSettings(changes) {
     // paid model variant (HTTP 402) while the free model was meant.
     if (["model", "imageModel"].includes(k) && s && !MODEL_ID.test(s)) throw new Error(`${k} must be a model id like provider/model or provider/model:free (no spaces or trailing punctuation)`);
     if (k === "engineApproval" && s && !["edits", "full"].includes(s)) throw new Error("engineApproval must be edits or full");
-    if ((k === "claudeBin" || k === "codexBin" || k === "antigravityBin" || k === "workbuddyCli") && s && !s.startsWith("/")) throw new Error(`${k} must be an absolute path`);
+    if ((k === "claudeBin" || k === "codexBin" || k === "antigravityBin" || k === "copilotBin" || k === "workbuddyCli") && s && !s.startsWith("/")) throw new Error(`${k} must be an absolute path`);
     if (k === "briefTime" && s && !/^([01]?\d|2[0-3]):[0-5]\d$/.test(s)) throw new Error("briefTime must be HH:MM (24-hour), or empty for none");
     if (k === "fallbackModels" && s && !s.split(/[\s,]+/).filter(Boolean).every((m) => MODEL_ID.test(m))) throw new Error("fallbackModels must be model ids like provider/model, separated by commas");
     if (k === "bashSandbox" && s && !["on", "off"].includes(s)) throw new Error("bashSandbox must be on or off");

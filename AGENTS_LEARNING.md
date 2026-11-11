@@ -296,3 +296,9 @@ automation's allow-list key on the name. (4) Prove a sandbox against the real wo
 Updating Electron = install the package, run its install.js (the binary is a separate download), package into dist/next, run verify-packaged against dist/next
 (that run IS the macOS launch test), then swap with scripts/promote-bundle.sh when no task runs. After the Mac restart a fresh ad-hoc bundle launched
 normally: the earlier AMFI refusals were tied to the pre-restart state (checklist step 4 closed).
+
+## Wrapping GitHub Copilot CLI (2026-11-11)
+Recorded a real run first (events, permissions, auth) and built the fake from it, per the Antigravity lesson. Findings only a real run showed: the CLI lingers
+after its `result` line (end it), deny rules are enforced by the CLI (not advisory), and under our sandbox its sign-in failed until `~/.config/gh` was
+readable (it authenticates through GitHub CLI): bisect a sandbox failure by adding rules one at a time. A shared test workspace leaks files between tests:
+remove the file a test checks before it runs.

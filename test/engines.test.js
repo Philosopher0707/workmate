@@ -2,6 +2,8 @@
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import os from "node:os";
+import { spawnSync } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { tempDirs, stubModel, testConfig } from "./helpers.js";
@@ -9,11 +11,12 @@ import { runTurn } from "../src/agent.js";
 import { createSession, getSession } from "../src/sessions.js";
 import { startServer } from "../src/server.js";
 import { detectEngines, explainEngineError } from "../src/engines.js";
+import { sandboxedCommand } from "../src/sandbox.js";
 
 const dirs = tempDirs();
 after(() => dirs.cleanup());
 const FIX = path.join(path.dirname(fileURLToPath(import.meta.url)), "fixtures");
-const config = { ...testConfig("http://127.0.0.1:9/v1"), claudeBin: path.join(FIX, "fake-claude.cjs"), codexBin: path.join(FIX, "fake-codex.cjs"), antigravityBin: path.join(FIX, "fake-agy.cjs"), workbuddyCli: path.join(FIX, "fake-codebuddy.cjs") };
+const config = { ...testConfig("http://127.0.0.1:9/v1"), claudeBin: path.join(FIX, "fake-claude.cjs"), codexBin: path.join(FIX, "fake-codex.cjs"), antigravityBin: path.join(FIX, "fake-agy.cjs"), copilotBin: path.join(FIX, "fake-copilot.cjs"), workbuddyCli: path.join(FIX, "fake-codebuddy.cjs") };
 const run = async (engine, text, { mode = "agent", session, cfg = {}, approve } = {}) => {
   const s = session || Object.assign(createSession(dirs.workspace), { engine });
   const events = [];
@@ -94,7 +97,7 @@ test("engine failures are explained: not signed in, usage limit, not installed; 
 
 test("the daemon lists installed engines and a task's engine is set through the API", async () => {
   const list = await detectEngines(config, { fresh: true });
-  assert.deepEqual(list.map((e) => [e.id, e.available, e.version, e.experimental]), [["claude", true, "2.1.292 (Claude Code)", false], ["codex", true, "codex-cli 0.166.0", false], ["antigravity", true, "1.4.12", false], ["workbuddy", true, "2.165.0", false]]);
+  assert.deepEqual(list.map((e) => [e.id, e.available, e.version, e.experimental]), [["claude", true, "2.1.292 (Claude Code)", false], ["codex", true, "codex-cli 0.166.0", false], ["antigravity", true, "1.4.12", false], ["copilot", true, "GitHub Copilot CLI 1.0.107.", false], ["workbuddy", true, "2.165.0", false]]);
   const stub = await stubModel([{ content: "x" }]);
   const srv = await startServer({ workspace: dirs.workspace, config: { ...testConfig(stub.apiBase), claudeBin: config.claudeBin, codexBin: config.codexBin }, port: 0, scheduler: false, mcp: false, channels: false });
   const api = (p, init = {}) => fetch(new URL(p, srv.url), { ...init, headers: { "content-type": "application/json", "x-workmate-token": srv.token } });
@@ -236,4 +239,77 @@ test("Antigravity unapproved run: the OS blocks writes to the workspace (macOS),
     assert.equal(fs.readFileSync(out, "utf8"), "wrote");
     assert.equal(fs.readFileSync(path.join(dirs.workspace, "probe.txt"), "utf8"), "changed");
   } finally { delete process.env.FAKE_AGY_PROBE_FILE; delete process.env.FAKE_AGY_CALL_FILE; }
+});
+
+// ---- GitHub Copilot CLI (event shapes recorded from a live run, 1.0.107) ----
+test("Copilot engine: tool steps, streamed answer, resume with --resume, and the CLI is ended after its result", async () => {
+  const cfg = { copilotBin: path.join(FIX, "fake-copilot.cjs") };
+  const t0 = Date.now();
+  const { s, events, outcome } = await run("copilot", "read the note", { cfg, approve: async () => true });
+  assert.equal(outcome, "completed");
+  assert.ok(Date.now() - t0 < 15000, "the fake lingers 60 s after its result; WorkMate ends it");
+  assert.deepEqual(events.filter((e) => e.type === "tool_call").map((e) => [e.name, e.args.path ?? e.args.command]), [["read_file", "note.txt"], ["shell", "touch x"]]);
+  const results = events.filter((e) => e.type === "tool_result");
+  assert.deepEqual(results.map((e) => [e.ok, e.output.slice(0, 30)]), [[true, "hello\n"], [false, "Permission to run this tool wa"]]);
+  assert.equal(events.filter((e) => e.type === "text").map((e) => e.delta).join(""), "The note says hello.");
+  assert.equal(getSession(s.id).messages.at(-1).content, "The note says hello.");
+  assert.deepEqual(getSession(s.id).engineSession, { engine: "copilot", account: "copilot:system", id: "cop-777", upto: 2 });
+  const a1 = call("fake-copilot-call.json").args;
+  assert.equal(a1[0], "-p");
+  assert.ok(a1[1].startsWith("<workmate_instructions>") && a1[1].endsWith("read the note"));
+  assert.ok(a1.includes("json") && a1.includes("--allow-all-tools") && !a1.includes("--deny-tool"), "approved run: tools allowed (the OS sandbox and its own path limits still apply)");
+  assert.ok(a1.includes("--disable-client-telemetry") && a1.join(" ").includes("--secret-env-vars OPENROUTER_API_KEY"), "no telemetry, WorkMate's keys hidden from its tools");
+  await run("copilot", "and then?", { session: getSession(s.id), cfg, approve: async () => true });
+  assert.deepEqual(call("fake-copilot-call.json").args.slice(-2), ["--resume", "cop-777"]);
+  await run("copilot", "just look", { mode: "ask", cfg, approve: async () => false });
+});
+
+test("Copilot unapproved or Ask mode: only reads are allowed, enforced by deny rules; plan mode is passed through; the model is configurable", async () => {
+  process.env.FAKE_COPILOT_CALL_FILE = path.join(dirs.root, "copilot-call.json");
+  const cfg = { copilotBin: path.join(FIX, "fake-copilot.cjs"), copilotModel: "gpt-6-luna" };
+  try {
+    await run("copilot", "look", { cfg, approve: async () => false });
+    const ro = JSON.parse(fs.readFileSync(process.env.FAKE_COPILOT_CALL_FILE, "utf8")).args;
+    assert.deepEqual(ro.slice(ro.indexOf("--allow-tool"), ro.indexOf("--allow-tool") + 6), ["--allow-tool", "read", "--deny-tool", "write", "--deny-tool", "shell"]);
+    assert.ok(!ro.includes("--allow-all-tools") && ro.join(" ").includes("--model gpt-6-luna"));
+    await run("copilot", "plan it", { mode: "plan", cfg });
+    const plan = JSON.parse(fs.readFileSync(process.env.FAKE_COPILOT_CALL_FILE, "utf8")).args;
+    assert.ok(plan.join(" ").includes("--mode plan") && plan.includes("--deny-tool"));
+  } finally { delete process.env.FAKE_COPILOT_CALL_FILE; }
+});
+
+test("Copilot errors are explained: not signed in, non-zero exit, killed at start; WorkMate's own key never reaches it", async () => {
+  const cfg = { copilotBin: path.join(FIX, "fake-copilot.cjs") };
+  process.env.OPENROUTER_API_KEY = "must-not-leak";
+  try { await run("copilot", "hello", { cfg, approve: async () => true }); } finally { delete process.env.OPENROUTER_API_KEY; }
+  assert.equal(call("fake-copilot-call.json").env.OPENROUTER_API_KEY, null);
+  const noauth = await run("copilot", "NOAUTH", { cfg, approve: async () => true });
+  assert.equal(noauth.outcome, "error");
+  assert.match(noauth.events.find((e) => e.type === "error").message, /GitHub Copilot is not signed in\. Open a terminal and run `copilot login`/);
+  const failed = await run("copilot", "FAILEXIT", { cfg, approve: async () => true });
+  assert.equal(failed.outcome, "error");
+  assert.match(failed.events.find((e) => e.type === "error").message, /GitHub Copilot: GitHub Copilot ended with exit code 2/);
+  const killed = await run("copilot", "KILLME", { cfg, approve: async () => true });
+  assert.match(killed.events.find((e) => e.type === "error").message, /could not start: macOS refused to run its program/);
+});
+
+test("Copilot runs in the OS sandbox: an unapproved run cannot write the workspace, an approved one can (macOS)", { skip: process.platform !== "darwin" }, async () => {
+  const cfg = { copilotBin: path.join(FIX, "fake-copilot.cjs") };
+  const out = path.join(dirs.root, "copilot-probe.txt");
+  fs.rmSync(path.join(dirs.workspace, "probe.txt"), { force: true }); // left by the Antigravity test in the shared workspace
+  process.env.FAKE_COPILOT_PROBE_FILE = out; process.env.FAKE_COPILOT_CALL_FILE = path.join(dirs.root, "copilot-call2.json");
+  try {
+    const declined = await run("copilot", "WRITEPROBE", { cfg, approve: async () => false });
+    assert.equal(declined.outcome, "completed");
+    assert.equal(fs.readFileSync(out, "utf8"), "blocked", "read-only run: the OS refused the write");
+    assert.ok(!fs.existsSync(path.join(dirs.workspace, "probe.txt")));
+    assert.match(declined.events.find((e) => e.type === "notice" && /read-only/.test(e.message)).message, /operating system blocks its file writes/);
+    const approved = await run("copilot", "WRITEPROBE", { cfg, approve: async () => true });
+    assert.equal(approved.outcome, "completed");
+    assert.equal(fs.readFileSync(out, "utf8"), "wrote");
+    assert.equal(fs.readFileSync(path.join(dirs.workspace, "probe.txt"), "utf8"), "changed");
+    const elsewhere = path.join(os.userInfo().homedir, `wm-copilot-escape-${process.pid}.txt`);
+    assert.throws(() => { const w = sandboxedCommand("/bin/bash", ["-c", `echo x > ${elsewhere}`], { workspace: dirs.workspace, extraWrite: [], unhide: [".config/gh"], writeWorkspace: true }); const r = spawnSync(w.cmd, w.args); if (r.status === 0) throw new Error("wrote outside"); throw new Error("blocked"); }, /blocked/);
+    assert.equal(fs.existsSync(elsewhere), false);
+  } finally { delete process.env.FAKE_COPILOT_PROBE_FILE; delete process.env.FAKE_COPILOT_CALL_FILE; }
 });

@@ -92,7 +92,7 @@ export function applyMeta(s, { title, pinned, engine, account } = {}) {
     s.account = account || undefined; // the agent session continues only within one account (engines.js)
   }
   if (engine !== undefined) {
-    if (!["workmate", "claude", "codex", "antigravity", "workbuddy"].includes(engine)) throw new Error("engine must be workmate, claude, codex, antigravity or workbuddy");
+    if (!["workmate", "claude", "codex", "antigravity", "workbuddy", "copilot"].includes(engine)) throw new Error("engine must be workmate, claude, codex, antigravity, workbuddy or copilot");
     if (s.engine !== engine) { s.engine = engine; delete s.engineSession; } // another engine starts its own conversation
   }
   if (title !== undefined) {

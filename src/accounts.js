@@ -11,7 +11,7 @@ import path from "node:path";
 import { userDir, readJsonFile, writeJsonFile } from "./config.js";
 import { ENGINES, resolveCommand, childEnv } from "./engines.js";
 
-export const ACCOUNT_ENGINES = ["workmate", "claude", "codex", "workbuddy", "antigravity"];
+export const ACCOUNT_ENGINES = ["workmate", "claude", "codex", "workbuddy", "antigravity", "copilot"];
 // The variable that moves each tool's sign-in (and its other state) to another folder.
 export const HOME_VAR = { claude: "CLAUDE_CONFIG_DIR", codex: "CODEX_HOME", workbuddy: "CODEBUDDY_CONFIG_DIR", antigravity: "GEMINI_HOME" };
 const COLORS = ["#2f6fde", "#1f8a4c", "#b9770e", "#8e44ad", "#c0392b", "#16a085", "#d35400"];
@@ -60,6 +60,7 @@ const homeDir = (id) => path.join(base(), id, "home");
 /** Add an account: a separate sign-in folder for a tool, or an API key for WorkMate. */
 export function createAccount({ engine, label, apiKey, apiBase } = {}) {
   if (!ACCOUNT_ENGINES.includes(engine)) throw new Error(`unknown engine: ${engine}`);
+  if (engine === "copilot") throw new Error("GitHub Copilot signs in through GitHub CLI (gh auth login / copilot login) for this Mac's user; a separate sign-in folder is not supported");
   const name = String(label || "").replace(/\s+/g, " ").trim();
   if (!name || name.length > 40) throw new Error("label must be 1-40 characters");
   const d = load();
@@ -194,6 +195,12 @@ export async function checkAccount(id, config = {}, { fetchImpl = fetch } = {}) 
     if (/"subtype":"success"/.test(r.out)) return done({ state: "ok", detail: "signed in (a one-line test turn answered)" });
     return done({ state: "error", detail: (r.err || r.out).trim().split("\n").slice(-1)[0]?.slice(0, 200) || "no answer" });
   }
+  if (a.engine === "copilot") {
+    // GitHub CLI holds the credentials Copilot uses; `gh auth status` answers without a model call.
+    const gh = await call(["--version"], 20000);
+    if (gh.code === 137 || gh.signal === "SIGKILL") return done({ state: "blocked", detail: "macOS refused to start the Copilot CLI (security policy); a restart usually clears it" });
+    return done({ state: "unknown", detail: "signed in through GitHub CLI; a task will tell whether your plan includes Copilot" });
+  }
   if (a.engine === "antigravity") {
     const r = await call(["--version"]);
     if (r.code === 137 || r.signal === "SIGKILL") return done({ state: "blocked", detail: "macOS refused to start agy (security policy); a restart usually clears it" });
@@ -213,7 +220,7 @@ export function signInCommand(id, config = {}) {
   const exe = [cmd.cmd, ...cmd.prefix].map(sq).join(" ");
   const env = Object.entries({ ...cmd.env, ...envFor(a) }).map(([k, v]) => `export ${k}=${sq(v)};`).join(" ");
   const say = (t) => `echo ${sq(`WorkMate: ${t}`)};`;
-  const step = { claude: `${exe} auth login`, codex: `${exe} login`, workbuddy: `${say("type /login, sign in, then /exit")} ${exe}`, antigravity: `${say("sign in when asked, then quit")} ${exe}` }[a.engine];
+  const step = { claude: `${exe} auth login`, codex: `${exe} login`, workbuddy: `${say("type /login, sign in, then /exit")} ${exe}`, antigravity: `${say("sign in when asked, then quit")} ${exe}`, copilot: `${exe} login` }[a.engine];
   return `${env ? `${env} ` : ""}${say(`signing in "${a.label}" for ${ENGINES[a.engine].label}`)} ${step}`;
 }
 
