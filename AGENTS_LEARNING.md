@@ -291,3 +291,8 @@ sockets; allow `network-outbound` by remote address only; prove "denied" by the 
 which looks the same offline. (3) The escape hatch must be a different permission with its own name, not a flag on the same one: "always" and an
 automation's allow-list key on the name. (4) Prove a sandbox against the real workload (harness, ingest) before making it the default: both pass.
 (5) Warn-only injection signals need a benign corpus ("assistant professor") from day one: the first draft flagged it.
+
+## Electron update and fresh bundle (2026-11-11)
+Updating Electron = install the package, run its install.js (the binary is a separate download), package into dist/next, run verify-packaged against dist/next
+(that run IS the macOS launch test), then swap with scripts/promote-bundle.sh when no task runs. After the Mac restart a fresh ad-hoc bundle launched
+normally: the earlier AMFI refusals were tied to the pre-restart state (checklist step 4 closed).
