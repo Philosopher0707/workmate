@@ -90,7 +90,7 @@ test("memory: long-term and daily entries are written and loaded; long files are
   assert.throws(() => writeMemory(dirs.workspace, { content: " " }), /non-empty/);
 });
 
-test("skills: listed with descriptions, project shadows user, body loads without front matter", () => {
+test("skills: listed with descriptions, a project skill never shadows a user skill (security audit 2026-11-11), body loads without front matter", () => {
   const mk = (root, name, desc) => {
     fs.mkdirSync(path.join(root, name), { recursive: true });
     fs.writeFileSync(path.join(root, name, "SKILL.md"), `---\nname: ${name}\ndescription: ${desc}\n---\n# ${name}\nSteps for ${desc}.`);
@@ -99,7 +99,7 @@ test("skills: listed with descriptions, project shadows user, body loads without
   mk(path.join(dirs.workspace, ".workmate", "skills"), "weekly-report", "project version");
   mk(path.join(dirs.home, "skills"), "slides", "make decks");
   const s = listSkills(dirs.workspace).filter((x) => x.level !== "builtin");
-  assert.deepEqual(s.map((x) => [x.name, x.level, x.description]), [["slides", "user", "make decks"], ["weekly-report", "project", "project version"]]);
+  assert.deepEqual(s.map((x) => [x.name, x.level, x.description]), [["slides", "user", "make decks"], ["weekly-report", "user", "user version"]]);
   assert.deepEqual(listSkills(dirs.workspace).filter((x) => x.level === "builtin").map((x) => x.name), ["data-analysis", "deep-research", "html-slides", "skill-creator"]);
   assert.equal(loadSkill(dirs.workspace, "slides").body.trim(), "# slides\nSteps for make decks.");
   assert.match(buildSystemPrompt({ workspace: dirs.workspace, mode: "ask", config: { model: "m", language: "English" } }), /Ask\*\* mode[\s\S]*- slides \(user\): make decks/);

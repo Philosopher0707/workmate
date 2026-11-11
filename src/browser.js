@@ -106,6 +106,7 @@ export class BrowserSession {
     this.proc = null;
     this.cdp = null;
     this.sessionId = null;
+    this.guard = null; // (url) => Promise<boolean>: when set, every request the page makes is checked before it is sent
   }
 
   async ensure() {
@@ -134,6 +135,18 @@ export class BrowserSession {
     this.sessionId = (await this.cdp.send("Target.attachToTarget", { targetId: page.targetId, flatten: true })).sessionId;
     await this.send("Page.enable");
     await this.send("Runtime.enable");
+    // Request guard: a public page can redirect to, or script a request at, an address on this computer or the local network
+    // (a router page, a dev server, a metadata service) and the model would read the answer. Every request is paused, checked
+    // against the same rule as web_fetch, and refused when it points inside.
+    if (this.guard) {
+      const sid = this.sessionId;
+      this.cdp.listeners.add((m) => {
+        if (m.method !== "Fetch.requestPaused" || m.sessionId !== sid) return;
+        const { requestId, request } = m.params;
+        Promise.resolve(this.guard(request.url)).catch(() => false).then((ok) => this.cdp.send(ok ? "Fetch.continueRequest" : "Fetch.failRequest", ok ? { requestId } : { requestId, errorReason: "BlockedByClient" }, sid)).catch(() => {});
+      });
+      await this.send("Fetch.enable", { patterns: [{ urlPattern: "*" }] });
+    }
   }
 
   send(method, params) { return this.cdp.send(method, params, this.sessionId); }
@@ -233,9 +246,27 @@ export class BrowserSession {
 const obj = (properties, required = []) => ({ type: "object", properties, required, additionalProperties: false });
 const ref = { type: "string", description: "Element ref number from the latest browser_snapshot" };
 
+/** The request guard for the agent's browser: same rule as web_fetch (public addresses, or local ones the user allowed). */
+function requestGuard(browser) {
+  const seen = new Map(); // host -> { ok, at }
+  return async (url) => {
+    let u; try { u = new URL(url); } catch { return false; }
+    if (["data:", "blob:", "about:"].includes(u.protocol)) return true; // no network
+    if (!["http:", "https:", "ws:", "wss:"].includes(u.protocol)) return false;
+    const key = `${u.protocol === "https:" || u.protocol === "wss:" ? "s" : "p"}${u.host}`;
+    const hit = seen.get(key);
+    if (hit && Date.now() - hit.at < 60000) return hit.ok;
+    let ok = true;
+    try { await assertPublicUrl(`${u.protocol === "wss:" ? "https:" : u.protocol === "ws:" ? "http:" : u.protocol}//${u.host}/`, browser.config); } catch { ok = false; }
+    seen.set(key, { ok, at: Date.now() });
+    return ok;
+  };
+}
+
 export function browserTools(browser) {
+  if (!browser.guard) browser.guard = requestGuard(browser);
   return [
-    { name: "browser_navigate", access: "read", ...UNSEEN_URL, description: "Open a URL in the browser window and return the page text and its interactive elements.", parameters: obj({ url: { type: "string" } }, ["url"]), run: async ({ url }, ctx) => browser.navigate((await assertPublicUrl(url, ctx?.config)).href) },
+    { name: "browser_navigate", access: "read", ...UNSEEN_URL, description: "Open a URL in the browser window and return the page text and its interactive elements.", parameters: obj({ url: { type: "string" } }, ["url"]), run: async ({ url }, ctx) => { browser.config = ctx?.config; return browser.navigate((await assertPublicUrl(url, ctx?.config)).href); } },
     { name: "browser_snapshot", access: "read", description: "Read the current page: text plus numbered interactive elements.", parameters: obj({}), run: () => browser.snapshot() },
     { name: "browser_screenshot", access: "read", description: "Take a screenshot of the current page (returned as an image).", parameters: obj({}), run: async () => ({ text: "screenshot taken", images: [await browser.screenshot()] }) },
     { name: "browser_scroll", access: "read", description: "Scroll the page up or down by most of a screen.", parameters: obj({ direction: { type: "string", enum: ["up", "down"] } }), run: ({ direction }) => browser.scroll(direction) },

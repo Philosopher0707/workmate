@@ -42,7 +42,7 @@ export function listPlaybooks(workspace) {
     let files = []; try { files = fs.readdirSync(dir).filter((f) => f.endsWith(".json")); } catch { continue; }
     for (const f of files) {
       let pb, errors;
-      try { pb = JSON.parse(fs.readFileSync(path.join(dir, f), "utf8")); errors = validatePlaybook(pb); } catch (err) { pb = { name: f.replace(/\.json$/, ""), steps: [] }; errors = [`not valid JSON: ${err.message}`]; }
+      try { const st = fs.lstatSync(path.join(dir, f)); if (!st.isFile() || st.size > 200_000) throw new Error("not a regular file under 200 KB"); pb = JSON.parse(fs.readFileSync(path.join(dir, f), "utf8")); errors = validatePlaybook(pb); } catch (err) { pb = { name: f.replace(/\.json$/, ""), steps: [] }; errors = [`not valid JSON: ${err.message}`]; }
       if (!errors.length && pb.name !== f.replace(/\.json$/, "")) errors.push(`name "${pb.name}" must match the file name`);
       out.set(f.replace(/\.json$/, ""), { name: f.replace(/\.json$/, ""), description: String(pb.description || "").slice(0, 200), level, steps: pb.steps?.length || 0, errors, file: path.join(dir, f), pb });
     }

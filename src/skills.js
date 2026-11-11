@@ -33,6 +33,18 @@ export const skillRoots = (workspace) => [
 
 const disabledSet = () => new Set(readJsonFile(stateFile(), { disabled: [] }).disabled);
 
+/**
+ * Read a SKILL.md only when it is a real file inside its own skill folder. A symbolic link here would let a folder that
+ * is merely opened as a workspace (a cloned repository) make WorkMate read any file on the computer into the prompt.
+ */
+export function readSkillFile(file, root) {
+  const st = fs.lstatSync(file);
+  if (!st.isFile() || st.size > 1_000_000) throw new Error("SKILL.md must be a regular file (not a link) under 1 MB");
+  const real = fs.realpathSync(file), top = fs.realpathSync(root);
+  if (real !== top && !real.startsWith(top + path.sep)) throw new Error("SKILL.md is outside its skills folder");
+  return fs.readFileSync(file, "utf8");
+}
+
 /** All skills, including disabled ones (marked). */
 export function listAllSkills(workspace) {
   const found = new Map();
@@ -43,9 +55,13 @@ export function listAllSkills(workspace) {
       if (!entry.isDirectory()) continue;
       const file = path.join(root, entry.name, "SKILL.md");
       if (!fs.existsSync(file)) continue;
-      const { meta } = parseFrontMatter(fs.readFileSync(file, "utf8"));
+      let text; try { text = readSkillFile(file, root); } catch { continue; } // a linked or escaping SKILL.md is ignored
+      const { meta } = parseFrontMatter(text);
       const name = meta.name || entry.name;
-      found.set(name, { name, description: meta.description || "", level, file, dir: path.dirname(file), enabled: !disabled.has(name) });
+      // A skill from the project folder is untrusted (the folder may be someone else's repository): it can never replace a
+      // built-in or user skill of the same name, and its description is cut short.
+      if (level === "project" && found.has(name)) continue;
+      found.set(name, { name, description: String(meta.description || "").slice(0, level === "project" ? 300 : 2000), level, file, dir: path.dirname(file), enabled: !disabled.has(name) });
     }
   }
   return [...found.values()].sort((a, b) => a.name.localeCompare(b.name));
@@ -57,7 +73,8 @@ export const listSkills = (workspace) => listAllSkills(workspace).filter((s) => 
 export function loadSkill(workspace, name) {
   const skill = listSkills(workspace).find((s) => s.name === name);
   if (!skill) return null;
-  const { body } = parseFrontMatter(fs.readFileSync(skill.file, "utf8"));
+  const root = skillRoots(workspace).find(([l]) => l === skill.level)[1];
+  const { body } = parseFrontMatter(readSkillFile(skill.file, root));
   return { ...skill, body };
 }
 

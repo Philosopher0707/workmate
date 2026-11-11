@@ -19,9 +19,21 @@ export function dayStamp(date = new Date()) {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 }
 
+/**
+ * Text of a memory note, only if it is a regular file (not a link) inside its memory folder and not huge. A link here would
+ * make a folder opened as a workspace read any file on the computer into every prompt.
+ */
+export function readNote(file) {
+  const st = fs.lstatSync(file);
+  if (!st.isFile() || st.size > 2_000_000) throw new Error("not a regular note file");
+  const real = fs.realpathSync(file), dir = fs.realpathSync(path.dirname(file));
+  if (path.dirname(real) !== dir) throw new Error("note is outside its memory folder");
+  return fs.readFileSync(file, "utf8");
+}
+
 function readCapped(file, limit) {
   if (!fs.existsSync(file)) return "";
-  const text = fs.readFileSync(file, "utf8");
+  let text; try { text = readNote(file); } catch { return ""; }
   if (text.length <= limit) return text;
   // Keep the head of long-term notes and the tail of daily logs.
   return file.endsWith("MEMORY.md")

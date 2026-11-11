@@ -5,6 +5,7 @@
 import fs from "node:fs";
 import { resolveInWorkspace, runShell } from "./tools.js";
 import { isAllowedLocal, assertPublicUrl } from "./netguard.js";
+import { safeRegExp, regexProblem, MAX_SUBJECT } from "./safere.js";
 
 const KINDS = ["file", "http", "command"];
 const FIELDS = { file: ["file", "fresh_minutes", "contains", "matches", "json", "not_empty", "not_written_by_agent"], http: ["http", "status", "json", "contains"], command: ["command", "exit", "stdout_contains", "timeout_s"] };
@@ -31,7 +32,7 @@ export function validateExpect(expect, where = "expect") {
     if (typeof e[kind] !== "string" || !e[kind].trim()) errors.push(`${at}: ${kind} must be a non-empty string`);
     if (e.fresh_minutes !== undefined && !(e.fresh_minutes > 0 && e.fresh_minutes <= 10080)) errors.push(`${at}: fresh_minutes must be 1-10080`);
     if (e.timeout_s !== undefined && !(e.timeout_s >= 1 && e.timeout_s <= 1800)) errors.push(`${at}: timeout_s must be 1-1800`);
-    if (e.matches !== undefined) { try { new RegExp(e.matches); } catch { errors.push(`${at}: matches is not a valid regular expression`); } }
+    if (e.matches !== undefined) { const why = regexProblem(e.matches); if (why) errors.push(`${at}: matches: ${why}`); else { try { new RegExp(e.matches); } catch { errors.push(`${at}: matches is not a valid regular expression`); } } }
     if (e.json !== undefined && (typeof e.json !== "object" || Array.isArray(e.json) || !e.json)) errors.push(`${at}: json must be an object of path: value`);
   });
   return errors;
@@ -48,7 +49,7 @@ function checkJson(text, want) {
 }
 function checkText(text, e) {
   if (e.contains !== undefined && !text.includes(e.contains)) return `does not contain ${JSON.stringify(e.contains)}`;
-  if (e.matches !== undefined && !new RegExp(e.matches).test(text)) return `does not match /${e.matches}/`;
+  if (e.matches !== undefined && !safeRegExp(e.matches).test(text.slice(0, MAX_SUBJECT))) return `does not match /${e.matches}/`;
   if (e.json !== undefined) { const j = checkJson(text, e.json); if (j) return j; }
   return null;
 }

@@ -1,9 +1,10 @@
 // Background commands: `bash` with background=true starts a job (a dev server, a long build) that keeps
 // running while the agent works on; job_output reads it, job_stop ends it. Every job runs in its own
 // process group, keeps a bounded tail of its output, and is ended when WorkMate stops.
+import { safeRegExp, MAX_SUBJECT } from "./safere.js";
 import { spawn } from "node:child_process";
 import crypto from "node:crypto";
-import { ToolError } from "./tools.js";
+import { ToolError, shellEnv } from "./tools.js";
 
 const MAX_RUNNING = 10;
 const TAIL_BYTES = 200_000; // output kept per job
@@ -20,7 +21,7 @@ export function startJob(command, cwd) {
   const id = `job-${crypto.randomBytes(3).toString("hex")}`;
   // Programs block-buffer output into a pipe, so a job's log stays empty until it fills (python -m
   // http.server printed nothing in a live run). Ask the common runtimes to write output as it happens.
-  const env = { ...process.env, PYTHONUNBUFFERED: "1", NODE_NO_READLINE: "1", FORCE_COLOR: "0" };
+  const env = shellEnv({ PYTHONUNBUFFERED: "1", NODE_NO_READLINE: "1", FORCE_COLOR: "0" });
   const child = spawn("/bin/bash", ["-c", command], { cwd, env, stdio: ["ignore", "pipe", "pipe"], detached: true });
   const job = { id, command, pid: child.pid, cwd, startedAt: new Date(), exit: null, out: "", dropped: 0, waiters: new Set() };
   const add = (d) => {
@@ -44,19 +45,19 @@ export async function jobOutput(id, { lines = 80, wait = 0, until, signal } = {}
   const j = jobs.get(id);
   if (!j) throw new ToolError(`no job ${id}; call job_output without an id to list jobs`);
   let re = null;
-  if (until) { try { re = new RegExp(until, "i"); } catch (e) { throw new ToolError(`invalid until pattern: ${e.message}`); } }
+  if (until) { try { re = safeRegExp(until, "i"); } catch (e) { throw new ToolError(`invalid until pattern: ${e.message}`); } }
   const seconds = Math.max(0, Math.min(WAIT_MAX_S, Number(wait) || 0));
-  if (seconds && j.exit === null && !(re && re.test(j.out))) {
+  if (seconds && j.exit === null && !(re && re.test(j.out.slice(-MAX_SUBJECT)))) {
     await new Promise((resolve) => {
       const done = () => { clearTimeout(t); j.waiters.delete(check); signal?.removeEventListener("abort", done); resolve(); };
-      const check = () => { if (j.exit !== null || (re && re.test(j.out))) done(); };
+      const check = () => { if (j.exit !== null || (re && re.test(j.out.slice(-MAX_SUBJECT)))) done(); };
       const t = setTimeout(done, seconds * 1000);
       j.waiters.add(check);
       signal?.addEventListener("abort", done, { once: true });
     });
   }
   const tail = j.out.split("\n").slice(-Math.max(1, Math.min(2000, lines))).join("\n");
-  const matched = re ? (re.test(j.out) ? `\n[until pattern matched]` : `\n[until pattern not seen yet]`) : "";
+  const matched = re ? (re.test(j.out.slice(-MAX_SUBJECT)) ? `\n[until pattern matched]` : `\n[until pattern not seen yet]`) : "";
   return `${describe(j)}${j.dropped ? `\n[${j.dropped} earlier characters dropped]` : ""}\n${tail}${matched}`;
 }
 

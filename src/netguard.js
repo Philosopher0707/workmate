@@ -33,6 +33,21 @@ const V4_BLOCKED = [
 ];
 const v4num = (ip) => ip.split(".").reduce((n, o) => n * 256 + Number(o), 0);
 
+/** An IPv6 address as eight 16-bit numbers (handles "::" and an embedded dotted quad), or null. */
+function expandV6(ip) {
+  let a = ip.toLowerCase().split("%")[0];
+  const dotted = a.match(/(\d+\.\d+\.\d+\.\d+)$/);
+  if (dotted) { const o = dotted[1].split(".").map(Number); if (o.some((x) => x > 255)) return null; a = a.slice(0, -dotted[1].length) + ((o[0] << 8) | o[1]).toString(16) + ":" + ((o[2] << 8) | o[3]).toString(16); }
+  const halves = a.split("::");
+  if (halves.length > 2) return null;
+  const left = halves[0] ? halves[0].split(":") : [], right = halves.length === 2 && halves[1] ? halves[1].split(":") : [];
+  const missing = 8 - left.length - right.length;
+  if ((halves.length === 1 && missing !== 0) || missing < 0) return null;
+  const parts = [...left, ...Array(halves.length === 2 ? missing : 0).fill("0"), ...right];
+  const nums = parts.map((x) => (/^[0-9a-f]{1,4}$/.test(x) ? parseInt(x, 16) : NaN));
+  return nums.length === 8 && nums.every((x) => !Number.isNaN(x)) ? nums : null;
+}
+
 /**
  * True when an IP address is loopback, private, link-local, shared, multicast or reserved.
  * `trusted` lists addresses to treat as public anyway (config.trustedAddresses; tests and odd networks).
@@ -44,11 +59,20 @@ export function isPrivateAddress(ip, trusted = []) {
     return V4_BLOCKED.some(([base, bits]) => Math.floor(n / 2 ** (32 - bits)) === Math.floor(v4num(base) / 2 ** (32 - bits)));
   }
   if (net.isIPv6(ip)) {
-    const a = ip.toLowerCase();
-    const mapped = a.match(/^::ffff:(\d+\.\d+\.\d+\.\d+)$/);
-    if (mapped) return isPrivateAddress(mapped[1], trusted);
-    if (a === "::" || a === "::1") return true;
-    return /^(fc|fd|fe[89ab]|ff)/.test(a.replace(/^:+/, ""));
+    const h = expandV6(ip);
+    if (!h) return true;
+    const v4 = (hi, lo) => `${hi >> 8}.${hi & 255}.${lo >> 8}.${lo & 255}`;
+    const first = h.slice(0, 6).every((x) => x === 0);
+    if (h.every((x) => x === 0) || (h.slice(0, 7).every((x) => x === 0) && h[7] === 1)) return true; // :: and ::1
+    if (first) return isPrivateAddress(v4(h[6], h[7]), trusted); // IPv4-compatible ::a.b.c.d
+    if (h.slice(0, 5).every((x) => x === 0) && h[5] === 0xffff) return isPrivateAddress(v4(h[6], h[7]), trusted); // IPv4-mapped
+    if (h[0] === 0x64 && h[1] === 0xff9b && h.slice(2, 6).every((x) => x === 0)) return isPrivateAddress(v4(h[6], h[7]), trusted); // NAT64 64:ff9b::/96
+    if (h[0] === 0x64 && h[1] === 0xff9b && h[2] === 1) return true; // local-use NAT64
+    if (h[0] === 0x2002) return isPrivateAddress(v4(h[1], h[2]), trusted); // 6to4 embeds the v4 address
+    if (h[0] === 0x2001 && h[1] === 0) return true; // Teredo
+    if (h[0] === 0x2001 && h[1] === 0xdb8) return true; // documentation
+    if (h[0] === 0x100 && h.slice(1, 4).every((x) => x === 0)) return true; // discard-only 100::/64
+    return (h[0] & 0xfe00) === 0xfc00 || (h[0] & 0xffc0) === 0xfe80 || (h[0] & 0xffc0) === 0xfec0 || (h[0] & 0xff00) === 0xff00; // ULA, link-local, site-local, multicast
   }
   return true; // not an address we understand: refuse
 }

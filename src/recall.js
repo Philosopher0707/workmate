@@ -5,7 +5,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { userDir } from "./config.js";
-import { memoryDir } from "./memory.js";
+import { memoryDir, readNote } from "./memory.js";
 
 const K1 = 1.2, B = 0.75;
 const CHUNK = 1200;
@@ -60,7 +60,7 @@ function memoryDocs(workspace) {
       const hit = fileCache.get(file);
       let list;
       if (hit && hit.mtimeMs === st.mtimeMs && hit.size === st.size) list = hit.docs;
-      else { list = chunks(fs.readFileSync(file, "utf8")).map((text) => ({ kind: "memory", scope, name, text, at: st.mtime.toISOString(), tokens: tokenize(text) })); fileCache.set(file, { mtimeMs: st.mtimeMs, size: st.size, docs: list }); }
+      else { let body = ""; try { body = readNote(file); } catch { /* a link or odd file: not remembered */ } list = chunks(body).map((text) => ({ kind: "memory", scope, name, text, at: st.mtime.toISOString(), tokens: tokenize(text) })); fileCache.set(file, { mtimeMs: st.mtimeMs, size: st.size, docs: list }); }
       docs.push(...list);
     }
   }

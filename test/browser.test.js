@@ -47,3 +47,29 @@ test("navigate, snapshot, type, click and screenshot in a real browser", { skip:
   }
   assert.equal(browser.proc, null, "the browser process is gone after close");
 });
+
+test("the agent's browser refuses a redirect or a script request that points at an address on this computer", { skip: found ? false : "no Chromium-based browser found" }, async () => {
+  delete process.env.WORKMATE_ALLOW_PRIVATE_NETWORK; // from here the guard must apply as in real use
+  const internal = await httpStub((req, res) => { res.writeHead(200, { "content-type": "text/html" }); res.end("<title>INTERNAL</title><p>router admin secret</p>"); });
+  const iport = new URL(internal.url).port;
+  // The "public" site: allowed by config (the one local address the user listed), but it redirects and scripts at the internal one.
+  const site = await httpStub((req, res) => {
+    if (req.url === "/redirect") { res.writeHead(302, { location: `http://127.0.0.1:${iport}/` }); return res.end(); }
+    res.writeHead(200, { "content-type": "text/html" });
+    res.end(`<title>Public</title><p id="r">waiting</p><script>fetch("http://127.0.0.1:${iport}/").then(r => r.text()).then(t => { document.getElementById("r").textContent = "LEAK:" + t; }).catch(() => { document.getElementById("r").textContent = "blocked"; });</script>`);
+  });
+  const sport = new URL(site.url).port;
+  const browser = new BrowserSession({ headless: true, profileDir: path.join(dirs.root, "profile-guard") });
+  const tools = Object.fromEntries(browserTools(browser).map((t) => [t.name, t]));
+  const ctx = { config: { localOrigins: `127.0.0.1:${sport}` } };
+  try {
+    const page = await tools.browser_navigate.run({ url: site.url + "/" }, ctx);
+    await new Promise((r) => setTimeout(r, 800));
+    const after = await tools.browser_snapshot.run({}, ctx);
+    assert.doesNotMatch(page + after, /router admin secret|LEAK:/, "the script request to the internal address never completed");
+    assert.match(after, /blocked/);
+    await assert.rejects(() => tools.browser_navigate.run({ url: site.url + "/redirect" }, ctx), /navigation failed|ERR_BLOCKED/i, "a redirect to the internal address is refused");
+    const still = await tools.browser_snapshot.run({}, ctx);
+    assert.doesNotMatch(still, /router admin secret/);
+  } finally { await browser.close(); await site.close(); await internal.close(); process.env.WORKMATE_ALLOW_PRIVATE_NETWORK = "1"; }
+});
