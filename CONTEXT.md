@@ -84,6 +84,13 @@ playbook looked for `overall` but the real report has `summary.overall` (caught 
 afterwards to regenerate a genuine report (4/4 sensors pass). **OpenRouter:** key limit $5, used $1.71, so the key is fine; the 402 says the
 *account* can afford only ~2-4k tokens per reply: top up the OpenRouter account credit (not the key limit).
 
+## Security and bug audit (2026-11-11)
+
+`knowledge/security-audit-2026-11-11.md`: 8 findings fixed with regression tests (ReDoS guard `src/safere.js`; linked SKILL.md/memory/playbooks and
+untrusted project skills; browser request guard against redirects/scripts to internal addresses; IPv6 SSRF forms; keys stripped from
+command environments; git-host check for skill installs; approval card shows hidden characters and edit text), 100+ probes that held,
+and residual risks. Re-run with `npm run audit:security` (needs Chrome for the two UI audits).
+
 ## What is running for the owner
 
 - **App:** `desktop/dist/WorkMate.app`, updated in place by `scripts/deploy-local.sh` (backup in

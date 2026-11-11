@@ -276,3 +276,10 @@ A live run found a recall flaw the tests did not: the best-scoring chunk of an e
 Live: the model, blocked from write_file on the harness report, forged it with `echo` in bash. Prefer `command` receipts (WorkMate runs the
 proof); `not_written_by_agent` only stops the file tools, not a shell. Also: write receipt field names from the real artifact (`summary.overall`),
 not from a prompt's wording: the first real run is the only test of that.
+
+## Security audit lessons (2026-11-11)
+(1) The most useful probes were ones that could fail: a positive control (an unescaped insert must be detected) and a mutation check (the browser guard
+test fails without the guard). (2) A synchronous regex cannot be timed out from inside the process: refuse the pattern up front, and run hang probes in
+a child process with a kill timer, or the audit itself freezes. (3) "Untrusted folder" is a different attacker from "untrusted text": a cloned repo
+can carry symlinks and same-named skills; read only regular files inside their folder and never let a folder shadow a built-in. (4) Changing a test
+that encoded an old design (project skills shadow user ones) is right only when the finding says so; record it in the test name and the audit note.

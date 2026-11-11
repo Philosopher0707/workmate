@@ -103,3 +103,12 @@ test("memory notes and playbooks that are links to other files are ignored; proj
   const entry = listPlaybooks(dirs.workspace).find((p) => p.name === "linked");
   assert.ok(entry && entry.errors.length && !JSON.stringify(entry).includes("TOPSECRET"), "a linked playbook is invalid and nothing of the target leaks");
 });
+
+test("skill_install refuses a git source on this computer or the local network, and unusual protocols", async () => {
+  const { refuseInternalGitHost, installSkill } = await import("../src/skills.js");
+  for (const u of ["https://127.0.0.1/x.git", "https://localhost/x.git", "https://user@169.254.169.254/x", "https://[::1]/x.git", "https://nas.local/x.git", "https://10.0.0.5:8443/x.git", "git@192.168.1.5:team/x.git", "https://[64:ff9b::7f00:1]/x.git"]) assert.throws(() => refuseInternalGitHost(u), /not a public git host/, u);
+  for (const u of ["https://github.com/a/b.git", "git@github.com:a/b.git", "https://user@example.org/a.git"]) assert.doesNotThrow(() => refuseInternalGitHost(u), u);
+  assert.throws(() => installSkill(dirs.workspace, { source: "https://127.0.0.1/x.git" }), /not a public git host/);
+  assert.throws(() => installSkill(dirs.workspace, { source: "ext::sh -c 'touch /tmp/wm-pwn' x" }), /no SKILL\.md|ENOENT|not a/, "treated as a local path, never given to git");
+  assert.equal(fs.existsSync("/tmp/wm-pwn"), false);
+});

@@ -3,6 +3,8 @@
 // project ({ws}/.workmate/skills). A higher level shadows a lower one of the same name.
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
+import net from "node:net";
+import { isPrivateAddress } from "./netguard.js";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -164,6 +166,14 @@ export function formatAudit(name, audit) {
  * Install a skill from a local folder or a git URL. Always audits; refuses P0 and P1
  * unless `confirmed` (the user saw the audit and agreed).
  */
+/** A git source on this computer or the local network would make WorkMate probe it (the error text comes back to the model). */
+export function refuseInternalGitHost(source) {
+  let host = "";
+  const m = /^https:\/\/(?:[^@/]*@)?(\[[^\]]+\]|[^:/]+)/.exec(source) || /^git@([^:]+):/.exec(source);
+  if (m) host = m[1].replace(/^\[|\]$/g, "").toLowerCase();
+  if (!host || /^localhost$|\.localhost$|\.local$|\.internal$/.test(host) || (net.isIP(host) && isPrivateAddress(host))) throw new Error(`refused: ${host || source} is not a public git host`);
+}
+
 export function installSkill(workspace, { source, subdir = "", level = "user", confirmed = false }) {
   if (!source) throw new Error("source is required (a folder path or a git URL)");
   if (!["user", "project"].includes(level)) throw new Error("level must be 'user' or 'project'");
@@ -171,8 +181,10 @@ export function installSkill(workspace, { source, subdir = "", level = "user", c
   let dir;
   try {
     if (/^(https:\/\/|git@)/.test(source)) {
+      refuseInternalGitHost(source);
       tmp = fs.mkdtempSync(path.join(os.tmpdir(), "workmate-skill-"));
-      const r = spawnSync("git", ["clone", "--depth", "1", "--", source, path.join(tmp, "repo")], { encoding: "utf8", timeout: 120000 });
+      // Only https and ssh; never prompt for a password; no helper protocols such as ext:: that run commands.
+      const r = spawnSync("git", ["clone", "--depth", "1", "--", source, path.join(tmp, "repo")], { encoding: "utf8", timeout: 120000, env: { ...process.env, GIT_ALLOW_PROTOCOL: "https:ssh", GIT_TERMINAL_PROMPT: "0" } });
       if (r.status !== 0) throw new Error(`git clone failed: ${(r.stderr || r.error?.message || "").slice(0, 400)}`);
       dir = path.join(tmp, "repo", subdir);
     } else {

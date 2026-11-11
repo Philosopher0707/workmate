@@ -10,7 +10,8 @@
     "start": "node bin/workmate.js serve",
     "test": "node --test --test-timeout=90000 test/*.test.js",
     "desktop": "npm --prefix desktop start",
-    "package:mac": "npm --prefix desktop run package && npm --prefix desktop run verify"
+    "package:mac": "npm --prefix desktop run package && npm --prefix desktop run verify",
+    "audit:security": "node scripts/audit-http.mjs && node scripts/audit-inproc.mjs && node scripts/audit-xss.mjs && node scripts/audit-approval.mjs"
   },
   "engines": {
     "node": ">=22"

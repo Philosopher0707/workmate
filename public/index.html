@@ -719,14 +719,16 @@ async function send(textArg, modeArg) {
 }
 
 const answer = (area, pendingId, value) => api(`/api/${area}`, { method: "POST", body: JSON.stringify({ pendingId, value }) });
+// Invisible and direction-changing characters can make a command read differently from what it does; show them as visible marks.
+const visible = (t) => String(t).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff]/g, (c) => `‹U+${c.codePointAt(0).toString(16).toUpperCase().padStart(4, "0")}›`);
 function showApproval(e) {
   // WorkMate's tools and engines' tools (Bash, Write, Edit, …) shown the same way: the command, or the file and its new text.
   const a = e.args || {};
   const detail = a.may ? `${a.engine} may ${a.may}.\nFolder: ${a.folder}\nTask: ${a.task}`
     : a.command ? String(a.command)
-    : (a.path || a.file_path) ? `${a.path || a.file_path}${(a.content ?? a.new_string) !== undefined ? `\n\n${String(a.content ?? a.new_string).slice(0, 1500)}` : ""}`
+    : (a.path || a.file_path) ? `${a.path || a.file_path}${a.old_string !== undefined ? `\n\nreplace:\n${String(a.old_string).slice(0, 700)}\n\nwith:\n${String(a.new_string ?? "").slice(0, 700)}` : (a.content ?? a.new_string) !== undefined ? `\n\n${String(a.content ?? a.new_string).slice(0, 1500)}` : ""}`
     : JSON.stringify(a, null, 1);
-  const el = add(`<div><strong>Allow ${esc(e.name)}?</strong></div><pre>${esc(detail)}</pre><div class="actions"><button class="primary" data-v="1">Allow</button><button data-v="always">Always allow ${esc(e.name)} in this task</button><button data-v="0">Deny</button></div>`, "card approval");
+  const el = add(`<div><strong>Allow ${esc(e.name)}?</strong></div><pre>${esc(visible(detail))}</pre><div class="actions"><button class="primary" data-v="1">Allow</button><button data-v="always">Always allow ${esc(e.name)} in this task</button><button data-v="0">Deny</button></div>`, "card approval");
   if (desktop && document.hidden) desktop.notify("WorkMate needs approval", `Allow ${e.name}?`);
   el.querySelectorAll("button").forEach((b) => b.onclick = async () => {
     const v = b.dataset.v === "always" ? "always" : b.dataset.v === "1";
