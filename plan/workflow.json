@@ -1137,10 +1137,11 @@
         "deploy; run the ai-digest harness under the sandbox"
       ],
       "done_when": "deployed and proven",
-      "status": "in_progress",
+      "status": "done",
       "log": [
         "2026-11-11 done",
-        "2026-11-11 start"
+        "2026-11-11 start",
+        "2026-11-11 done"
       ]
     }
   ]
