@@ -5,7 +5,8 @@
   "npm test passes (node --test via package.json glob); record count",
   "new behaviour has a test that fails without it",
   "CONTEXT.md and AGENTS_LEARNING.md updated; plan/WORKFLOW.md regenerated (workflow.py graph)",
-  "never print keys or .env contents"
+  "never print keys or .env contents",
+  "if the change touches the outside (files, URLs, patterns, processes, browser, skills/memory/playbooks, prompts): npm run audit:security passes and the new surface has a probe plus a regression test"
  ],
  "gates": {
   "plan": {

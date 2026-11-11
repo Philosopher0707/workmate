@@ -21,3 +21,14 @@
   code at most 3 times, `workflow.py done <id>`, update the knowledge base, next node.
 - Stop at a gate that is not approved and ask the owner once. Gates live in `plan/workflow.json`.
 - Knowledge base: `CONTEXT.md` (session state), `AGENTS_LEARNING.md` (lessons), `knowledge/`.
+
+## Security audit habit (added 2026-11-11)
+- Method and checklist for any "find bugs / attack surfaces" request: `~/SKILLS/testing-and-verification/references/security-audit.md`.
+  This project's findings, what held and the residual risks: `knowledge/security-audit-2026-11-11.md`.
+- `npm run audit:security` (HTTP API, in-process boundaries, hostile-text XSS and approval card in a real browser) must pass before deploying a change
+  that touches the server, tools, browser, network guard, skills, memory, playbooks, prompts or anything that reads text, files, URLs or patterns from
+  outside. A new feature that does so gets a probe in `scripts/audit-*.mjs` and a regression test in `test/security.test.js`.
+- Rules learned the hard way: a regex from outside text goes through `src/safere.js`; files read into prompts are regular files inside their own
+  folder (`readNote`, `readSkillFile`); child processes get `shellEnv()`; URLs go through `assertPublicUrl` (and the browser through its request
+  guard); a receipt the agent can type is not evidence (prefer `command` receipts).
+
