@@ -148,3 +148,8 @@ real binary (read, denied write, approved write). Settings: `copilotModel`, `cop
 - Real Telegram and Slack accounts; computer-use input (needs Accessibility and Screen Recording).
 - Image generation against a real image model; third-party MCP servers.
 - Codex, WorkBuddy and Antigravity end to end on the owner's accounts (limit, sign-in, macOS block).
+
+## 2026-11-12: chat scrolling bug
+
+- Bug: every streamed event and every `add()` set `#log.scrollTop = 1e9`, so the reader could not scroll up while the agent worked (measured: scrolled to 0, a new line moved it to 5824).
+- Fix (`public/index.html`): `pinned` state; the log follows output only while within 80 px of the bottom; a "↓ Latest" button (`#jump`) appears when scrolled up; the user's own message, approval/question cards and opening a task always scroll into view. Check: `scripts/ui-check-scroll.mjs` (failed before the fix, passes after).
