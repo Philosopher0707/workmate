@@ -302,3 +302,22 @@ Recorded a real run first (events, permissions, auth) and built the fake from it
 after its `result` line (end it), deny rules are enforced by the CLI (not advisory), and under our sandbox its sign-in failed until `~/.config/gh` was
 readable (it authenticates through GitHub CLI): bisect a sandbox failure by adding rules one at a time. A shared test workspace leaks files between tests:
 remove the file a test checks before it runs.
+
+## Glass box: attribution, journals and numbers are text (2026-11-12)
+- **Attribute by the parent id, not by order.** Claude Code marks a sub-agent's events with `parent_tool_use_id`,
+  Copilot with `data.parentToolCallId`. Ignoring it showed a child's `Read` as the main agent's (right after the main
+  agent was told not to read the file) and a child's report as the main answer. Translate the child's event with its
+  own state and wrap it; never let it touch the main state (`st.final`).
+- **CLIs rename things.** Claude Code's sub-agent tool is now `Agent` (was `Task`), and with plain `-p` it runs in the
+  background (first `result` before the child is done); in our stream-json mode it ran in the foreground. Record the
+  mode you actually use.
+- **One recorder at the one entry point.** The journal wraps emit, approve and ask in `app.runTurn`, so the window,
+  channels and automations all keep it; approvals are raised by the server, not the loop, so wrapping emit alone
+  missed them (a test caught it).
+- **Numbers from disk are text.** The XSS probe found `ktok(n)` passing a non-number through and the end reason
+  printed raw: a corrupted or hostile task file could run script. Coerce every count (`num`) and escape every string;
+  give each new view a positive "rendered the payload as text" check, or a crash makes the probe pass vacuously.
+- **A new class name can collide.** `.chips` already meant the empty-state suggestion row (flex, margin-top): tool
+  tags dropped onto their own line. Seen only in a screenshot; look at the page, not only the DOM checks.
+- **Check old data.** 25 copies of the owner's real tasks rendered in the new page without errors; four had automatic
+  messages that used to show as the user's own.

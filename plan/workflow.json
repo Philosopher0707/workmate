@@ -1345,9 +1345,10 @@
         "self-review against the acceptance list; mutation checks"
       ],
       "done_when": "all green, acceptance 1-9 each shown by a named check",
-      "status": "in_progress",
+      "status": "done",
       "log": [
-        "2026-11-12 start"
+        "2026-11-12 start",
+        "2026-11-12 done"
       ]
     },
     {
@@ -1364,8 +1365,10 @@
         "report"
       ],
       "done_when": "deployed; the running app shows the new UI; docs updated",
-      "status": "todo",
-      "log": []
+      "status": "in_progress",
+      "log": [
+        "2026-11-12 start"
+      ]
     }
   ],
   "goal_history": [

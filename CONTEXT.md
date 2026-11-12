@@ -1,4 +1,4 @@
-# Current state (2026-11-10, v0.3.0, `main`)
+# Current state (2026-11-12, v0.3.0, `main`; newest round at the end)
 
 Dated history: `knowledge/history-2026-11.md`. Designs: `knowledge/accounts-design.md`. The audit that started this
 round: `knowledge/recon-2026-11-09.md`. Work plan: `plan/workflow.json` (`python3 scripts/workflow.py next`).
@@ -153,3 +153,24 @@ real binary (read, denied write, approved write). Settings: `copilotModel`, `cop
 
 - Bug: every streamed event and every `add()` set `#log.scrollTop = 1e9`, so the reader could not scroll up while the agent worked (measured: scrolled to 0, a new line moved it to 5824).
 - Fix (`public/index.html`): `pinned` state; the log follows output only while within 80 px of the bottom; a "↓ Latest" button (`#jump`) appears when scrolled up; the user's own message, approval/question cards and opening a task always scroll into view. Check: `scripts/ui-check-scroll.mjs` (failed before the fix, passes after).
+
+## Glass box round (2026-11-12, graph nodes `gb-*`): nothing behind the curtain
+
+Owner: "take the authority and build this workmate as you think it should be … user should be able to see what the
+subagents are doing." Design and decisions: `knowledge/glass-box-design.md`; engines: `knowledge/engine-subagents.md`.
+- **Sub-agents** are announced (queued), stream their own steps under their card, can be stopped one by one
+  (`POST /api/sessions/:id/subagents/:sub/stop`), and leave a record with the task (`session.subagents`: prompt,
+  steps, capped transcript, report, numbers). Claude Code's and Copilot's sub-agents show the same way (from recorded
+  runs; their CLIs cannot stop one sub-agent, the card says so).
+- **Every model call** says what it carried and cost (`turn`, `context`, `usage` events; OpenRouter sends usage and
+  the serving provider without being asked). **Every step** says who let it run (`gate`), how long, sandbox/network.
+- **Journal** (`src/journal.js`, `session.activity`, 3000 entries) from one recorder in `app.runTurn`: the Activity
+  panel, run summary lines and history all read it. **What it sees** sheet: the exact last prompt by section
+  (`GET .../context`). **Always allowed here** chips with ✕ (PATCH can only narrow `allowedTools`).
+- WorkMate's own messages carry `meta {by: workmate}` (stripped before every request by `forModel`) and show as notes.
+- Checks: `test/glassbox.test.js` (mutation-checked), `scripts/ui-check-run.mjs`, `scripts/ui-check-subagents.mjs`,
+  `scripts/audit-xss.mjs` (extended; it found unescaped journal numbers, fixed), live-smoke `glassbox` case.
+- Limits: sessions with many sub-agents grow (transcripts up to 3 MB per task, written on each save); engines report
+  only total tokens per sub-agent; the sheet shows the last call's prompt (the journal has every call's manifest).
+- Next candidates: move transcripts to their own files if sessions get slow; stop-one for engines if a CLI adds it;
+  record Codex multi-agent and agy sub-agent shapes if the owner turns them on.

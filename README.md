@@ -17,6 +17,7 @@ How WorkBuddy itself is built, as found with REA, and how WorkMate maps to it:
 | Tasks | search the task list; **⋯** on a task to rename (or double-click), pin to the top, export as Markdown, or delete (moved to `~/.workmate/trash/sessions` for 30 days, with Undo); runs of automations are hidden unless you show them; reloading or closing the window leaves a running task going |
 | Files & shell | read, list, grep, write (large files in parts: `append` adds each part on a new line), edit files in the workspace; run shell commands (2-minute limit); background jobs for dev servers and long builds (`bash` with `background`, then `job_output` with wait/until, `job_stop`) |
 | Research | `web_search` (Tavily, Brave, or keyless DuckDuckGo), `web_fetch`, parallel read-only **sub-agents** (`task`) |
+| Seeing what it does | a status bar (what it is doing now, turn, time, tokens, cost); every step says who allowed it; **sub-agent cards** with each one's live steps, Stop, and the report it returned; an **Activity** panel (every model call, step, approval, WorkMate decision); **What it sees** (the exact prompt, memory and tools sent); "always allowed" chips you can take back |
 | Hands-on | **browser use** (its own Chrome window and profile), **computer use** on macOS (screen, mouse, keyboard; off by default) |
 | Output | task list, `present_files` deliverables, `image_gen` through an image-capable model |
 | Asking | `ask_user` questions with option buttons |

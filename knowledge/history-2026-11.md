@@ -104,3 +104,12 @@ line). Current state: `CONTEXT.md`.
   FAIL on missing receipts. Old definition: `~/.workmate/automations.backup-2026-11-10.json`.
 - Verified with "run now": 5 tool calls, 0 problems, four PASS lines + "all green".
 - WorkMate change: the system prompt carries local time with UTC offset ("Now"), not only the date.
+
+## 2026-11-12: chat scrolling fix and the glass box round
+
+- c8acdb5: the chat follows new output only at the bottom; "↓ Latest" button.
+- 0e2f9b5..: glass box (nodes gb-events, gb-journal, gb-context, gb-engine-subs, gb-ui-*, gb-verify): sub-agents
+  live/stoppable/kept, every call's context and cost, every step's gate, the journal and Activity panel, What it sees,
+  always-allow chips, WorkMate notes; Claude Code and Copilot sub-agents attributed (recorded 2.1.311 / 1.0.107).
+- Live: glassbox smoke PASS on nvidia/nemotron-3.5-super-vl:free (30k tokens, cost 0); a real Claude Code task with
+  an Agent sub-agent attributed correctly.
