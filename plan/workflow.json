@@ -1345,8 +1345,10 @@
         "self-review against the acceptance list; mutation checks"
       ],
       "done_when": "all green, acceptance 1-9 each shown by a named check",
-      "status": "todo",
-      "log": []
+      "status": "in_progress",
+      "log": [
+        "2026-11-12 start"
+      ]
     },
     {
       "id": "gb-ship",

@@ -85,6 +85,24 @@ const cases = [
     check: ({ calls, answer }) => [calls.some((c) => c.name === "task") && /\b2000\b/.test(answer.replace(/,/g, "")), `task used:${calls.some((c) => c.name === "task")} answer: ${answer.slice(0, 80)}`],
   },
   {
+    // Glass box on the real model: both sub-agents announced, their own steps under their ids (none shown as the
+    // main agent's), each finished with numbers and a report, and the run's journal kept with real token counts.
+    name: "glassbox",
+    setup: (ws) => { fs.writeFileSync(path.join(ws, "a.txt"), "The first word is lantern.\n"); fs.writeFileSync(path.join(ws, "b.txt"), "The second word is orchard.\n"); },
+    prompt: "Use the task tool with two sub-agents: one reads a.txt, the other reads b.txt, each reports the word in its file. Then reply with both words.",
+    check: ({ events, session, answer }) => {
+      const queued = events.filter((e) => e.type === "subagent" && e.status === "queued");
+      const done = events.filter((e) => e.type === "subagent" && !["queued", "running"].includes(e.status));
+      const childReads = new Set(events.filter((e) => e.type === "sub" && e.e.type === "tool_call" && e.e.name === "read_file").map((e) => e.sub));
+      const mainReads = events.filter((e) => e.type === "tool_call" && e.name === "read_file").length;
+      const end = (session.activity || []).filter((x) => x.k === "end").at(-1);
+      const usage = events.some((e) => e.type === "usage" && e.input > 0);
+      const kept = (session.subagents || []).filter((r) => r.transcript?.length > 1).length;
+      const ok = queued.length === 2 && done.length === 2 && done.every((d) => d.status === "completed" && d.report) && childReads.size === 2 && mainReads === 0 && end?.input > 0 && usage && kept === 2 && session.lastPrompt?.system && /lantern/i.test(answer) && /orchard/i.test(answer);
+      return [ok, `queued ${queued.length}, finished ${done.map((d) => d.status).join("/")}, child reads in ${childReads.size} subs, main reads ${mainReads}, journal tokens ${end?.input ?? "-"}+${end?.output ?? "-"}, cost ${end?.cost ?? "not reported"}, transcripts kept ${kept}, answer: ${answer.slice(0, 60)}`];
+    },
+  },
+  {
     name: "broken-history",
     history: [
       { role: "user", content: "write a file" },
@@ -119,7 +137,7 @@ for (const c of cases) {
   fs.mkdirSync(ws, { recursive: true });
   const t0 = Date.now();
   let verdict, detail, outcome = "-";
-  const calls = [], results = [], errors = [], switches = [];
+  const calls = [], results = [], errors = [], switches = [], events = [];
   try {
     if (c.run) [verdict, detail] = await c.run(ws);
     else {
@@ -135,11 +153,11 @@ for (const c of cases) {
         outcome = await app.runTurn({
           session, text: typeof c.prompt === "function" ? c.prompt(prep) : c.prompt, mode: "agent", signal: ac.signal,
           approve: async () => true, ask: async () => "Proceed with your best judgement.",
-          emit: (e) => { if (e.type === "diagnostic" && e.kind === "model_switch") switches.push(`${e.from} → ${e.to} (${e.reason})`); if (e.type === "error") errors.push(e.message); if (e.type === "tool_call") calls.push({ name: e.name, args: e.args }); if (e.type === "tool_result") results.push({ name: e.name, ok: e.ok, output: e.output }); },
+          emit: (e) => { events.push(e); if (e.type === "diagnostic" && e.kind === "model_switch") switches.push(`${e.from} → ${e.to} (${e.reason})`); if (e.type === "error") errors.push(e.message); if (e.type === "tool_call") calls.push({ name: e.name, args: e.args }); if (e.type === "tool_result") results.push({ name: e.name, ok: e.ok, output: e.output }); },
         });
       } finally { clearTimeout(timer); await app.close(); }
       const answer = session.messages.filter((m) => m.role === "assistant" && m.content).at(-1)?.content || "";
-      [verdict, detail] = await c.check({ ws, calls, results, answer, outcome, prep });
+      [verdict, detail] = await c.check({ ws, calls, results, answer, outcome, prep, events, session });
     }
   } catch (err) { verdict = false; detail = `crashed: ${err.message}`; }
   if (errors.length) detail += ` | model error: ${errors.at(-1).slice(0, 200)}`;

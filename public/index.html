@@ -142,7 +142,7 @@ pre.mem { white-space: pre-wrap; background: var(--code); padding: 10px; border-
 /* Glass box: run status, tool rows, sub-agent cards, WorkMate notes, Activity panel, context sheet */
 #topbar .tb-right { display: flex; align-items: center; gap: 10px; flex-shrink: 0; }
 #meta { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.srow [data-stop] { color: var(--bad); }
+.srow [data-stop] { color: var(--bad); margin-left: 10px; }
 #perms { display: none; gap: 4px; align-items: center; font-size: 12px; }
 #perms .pchip { border: 1px solid var(--line); border-radius: 999px; padding: 0 2px 0 8px; display: inline-flex; align-items: center; gap: 2px; color: var(--ink); background: var(--warn-bg); }
 #perms .pchip button { border: 0; background: none; padding: 0 6px; color: var(--muted); }
@@ -220,7 +220,7 @@ pre.mem { white-space: pre-wrap; background: var(--code); padding: 10px; border-
   <div id="banner"></div>
   <div id="topbar"><span id="meta"></span><span class="tb-right"><span id="perms" title="Actions you allowed for this whole task; ✕ takes one back"></span><button class="link" id="openContext" title="Exactly what the assistant was sent on its last call: instructions, your memory, tools">What it sees</button><button class="link" id="openActivity" title="Everything this task did: model calls, steps, approvals, sub-agents, WorkMate's own decisions">Activity</button><span id="desktopBar"></span></span></div>
   <div id="logwrap"><div id="log"></div><button id="jump" class="primary" title="Jump to the newest message">↓ Latest</button></div>
-  <div id="runbar" role="status" aria-live="polite"><span class="spin"></span><span class="ph">Starting…</span><span class="stats"></span><button class="link" data-rb="ctx" title="What the assistant was sent">What it sees</button><button class="link" data-rb="act">Activity</button></div>
+  <div id="runbar"><span class="spin" aria-hidden="true"></span><span class="ph" role="status" aria-live="polite">Starting…</span><span class="stats"></span><button class="link" data-rb="ctx" title="What the assistant was sent">What it sees</button><button class="link" data-rb="act">Activity</button></div>
   <div id="todos"></div>
   <footer>
     <div class="composer">
@@ -451,7 +451,8 @@ function subsPhrase() {
 function drawRunbar() {
   const bar = $("#runbar");
   bar.classList.toggle("wait", rb.wait);
-  bar.querySelector(".ph").textContent = (!rb.wait && subsPhrase()) || rb.phrase;
+  const ph = (!rb.wait && subsPhrase()) || rb.phrase;
+  if (bar.querySelector(".ph").textContent !== ph) bar.querySelector(".ph").textContent = ph; // announced only when it changes
   bar.querySelector(".ph").title = rb.model ? `Model: ${rb.model}` : "";
   const el = Math.max(0, Math.floor((Date.now() - rb.t0) / 1000));
   bar.querySelector(".stats").textContent = [el < 60 ? `${el} s` : `${Math.floor(el / 60)}:${String(el % 60).padStart(2, "0")}`, rb.turn ? `turn ${rb.turn}${rb.max ? ` of ${rb.max}` : ""}` : "", rb.tokens ? `${ktok(rb.tokens)} tokens` : "", money(rb.cost)].filter(Boolean).join(" · ");
@@ -499,7 +500,7 @@ function subRow(c, d, { live } = {}) {
   if (!r) {
     const el = document.createElement("div");
     el.className = "srow"; el.dataset.sub = d.sub;
-    el.innerHTML = `<div class="shead"><span class="sdot"></span><span class="sdesc"></span><span class="sstat"></span><span class="snow"></span><span class="snums"></span><span><button class="link" data-watch>Watch</button><button class="link" data-stop hidden title="Stop this sub-agent only; the others and the main agent go on"> · Stop</button></span></div><div class="sbody" hidden><details class="sprompt"><summary class="small">What it was asked</summary><pre></pre></details><div class="slog"></div><details class="sreport" hidden><summary class="small">Report: exactly what the main agent received</summary><div class="msg"></div></details><div class="small snote"></div></div>`;
+    el.innerHTML = `<div class="shead"><span class="sdot"></span><span class="sdesc"></span><span class="sstat"></span><span class="snow"></span><span class="snums"></span><span><button class="link" data-watch>Watch</button><button class="link" data-stop hidden title="Stop this sub-agent only; the others and the main agent go on">Stop</button></span></div><div class="sbody" hidden><details class="sprompt"><summary class="small">What it was asked</summary><pre></pre></details><div class="slog"></div><details class="sreport" hidden><summary class="small">Report: exactly what the main agent received</summary><div class="msg"></div></details><div class="small snote"></div></div>`;
     c.el.querySelector(".srows").appendChild(el);
     r = { el, d: {}, tools: new Map(), cur: null, buf: "", live: false, loaded: false };
     c.rows.set(d.sub, r);
@@ -616,7 +617,7 @@ $("#perms").addEventListener("click", async (e) => {
 
 // The Activity panel: the task's journal, grouped by run, filterable; follows a running task.
 let actFilter = "all", actTimer = null;
-const ACT_FILTERS = { all: () => true, decisions: (x) => ["approval", "question", "decision", "notice"].includes(x.k), subs: (x) => x.k === "sub", calls: (x) => x.k === "turn", problems: (x) => x.k === "error" || (x.k === "tool" && x.ok === false) || (x.k === "decision" && /injection|unverified|failed|switch/.test(x.kind)) || (x.k === "end" && x.reason !== "completed") };
+const ACT_FILTERS = { all: () => true, decisions: (x) => ["approval", "question", "decision", "notice"].includes(x.k), subs: (x) => x.k === "sub", calls: (x) => x.k === "turn", problems: (x) => x.k === "error" || (x.k === "tool" && x.ok === false) || (x.k === "sub" && ["error", "unknown", "turn_limit"].includes(x.status)) || (x.k === "decision" && /injection|unverified|failed|switch/.test(x.kind)) || (x.k === "end" && x.reason !== "completed") };
 function actLine(x) {
   const t = `<span class="t">${esc(new Date(x.at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" }))}</span>`;
   const tok = (a) => (a.input !== undefined ? ` · ${ktok(a.input)} in, ${ktok(a.output || 0)} out` : "");
