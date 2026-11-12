@@ -1,1169 +1,1169 @@
 {
- "about": "The work plan for workmate as a dependency graph. Each session: check the checkout is at the head of the work (git branch --show-current; git worktree list), run `python3 scripts/workflow.py next`, take the first ready node, do its steps, run its done_when and the common checks, then mark it done. Stop only at a node whose gate is not approved, and ask the owner once. Owner decisions are recorded under gates.",
- "goal": "2026-11-09, owner: 'now continue the required work end to end' after the recon (knowledge/recon-2026-11-09.md): close the confirmed gaps with tests, and get the user running a verified, current WorkMate.app.",
- "common_checks": [
-  "npm test passes (node --test via package.json glob); record count",
-  "new behaviour has a test that fails without it",
-  "CONTEXT.md and AGENTS_LEARNING.md updated; plan/WORKFLOW.md regenerated (workflow.py graph)",
-  "never print keys or .env contents",
-  "if the change touches the outside (files, URLs, patterns, processes, browser, skills/memory/playbooks, prompts): npm run audit:security passes and the new surface has a probe plus a regression test"
- ],
- "gates": {
-  "plan": {
-   "approved": true,
-   "note": "Writing or revising this plan needs no approval; the owner reviews it."
-  },
-  "commit": {
-   "approved": true,
-   "note": "2026-11-09: owner asked for the work end to end; Claude commits on branch fix/recon-gaps after each node (owner-level decision, reported)."
-  },
-  "merge": {
-   "approved": true,
-   "note": "2026-11-09: owner: 'take the decisions for building this app and merge as we go ahead'. Claude merges finished work into main (fast-forward, checkpoint tag first)."
-  },
-  "paid-model": {
-   "approved": false,
-   "note": "Owner decides: anything that spends money (paid APIs, cloud runs)."
-  },
-  "download": {
-   "approved": false,
-   "note": "Owner decides: large downloads or installs."
-  },
-  "delete": {
-   "approved": false,
-   "note": "Owner decides: deleting data, branches or files that may hold work."
-  },
-  "owner-launch": {
-   "approved": true,
-   "note": "Owner opens desktop/dist/next/WorkMate.app from Finder (macOS AMFI kills fresh ad-hoc copies when launched by Claude) and approves in Privacy & Security if asked. 2026-11-09: decided by Claude under the owner's delegation: deploy the new daemon code in place into the running dist/WorkMate.app (executable cdhash unchanged) instead of launching a new bundle."
-  }
- },
- "nodes": [
-  {
-   "id": "first-plan",
-   "title": "Write the first plan: goal, gates and the first nodes",
-   "deps": [],
-   "gate": "plan",
-   "steps": [
-    "read the repo (README, build and test commands, open issues/PRs) and CONTEXT.md",
-    "write the owner's goal into `goal`; ask the owner only what the repo cannot answer",
-    "add the first 3-7 nodes: each with deps, a gate, small steps and a checkable done_when",
-    "record the test/build commands in common_checks; regenerate plan/WORKFLOW.md"
-   ],
-   "done_when": "workflow.py next lists at least one real node, and the owner has seen the plan",
-   "status": "done",
-   "log": [
-    "2026-11-09: goal and nodes from the recon"
-   ]
-  },
-  {
-   "id": "boundary",
-   "title": "Workspace boundary: dangling symlinks and grep (P1, P2)",
-   "deps": [
-    "first-plan"
-   ],
-   "gate": "commit",
-   "steps": [
-    "resolveInWorkspace refuses a dangling link",
-    "grep reads only files that resolve inside"
-   ],
-   "done_when": "tests for both fail on the old code and pass",
-   "status": "done",
-   "log": [
-    "2026-11-09 done"
-   ]
-  },
-  {
-   "id": "bash-group",
-   "title": "bash tool: process group kill, return on exit (P3)",
-   "deps": [
-    "first-plan"
-   ],
-   "gate": "commit",
-   "steps": [
-    "detached group, kill -pid, SIGKILL escalation",
-    "resolve on exit with bounded drain"
-   ],
-   "done_when": "background job and pipeline-abort tests return in < 2 s",
-   "status": "done",
-   "log": [
-    "2026-11-09 done"
-   ]
-  },
-  {
-   "id": "stream-idle",
-   "title": "LLM stream idle timeout and finish_reason length (P4)",
-   "deps": [
-    "first-plan"
-   ],
-   "gate": "commit",
-   "steps": [
-    "idle timer around readStream and headers",
-    "truncated tool call reported clearly"
-   ],
-   "done_when": "stalled-stub test errors within the configured limit",
-   "status": "done",
-   "log": [
-    "2026-11-09 done"
-   ]
-  },
-  {
-   "id": "egress",
-   "title": "Network guard and memory gate (P5)",
-   "deps": [
-    "first-plan"
-   ],
-   "gate": "commit",
-   "steps": [
-    "refuse loopback/private/link-local targets for web_fetch (each redirect) and browser_navigate",
-    "long-term memory writes need approval; daily log stays free"
-   ],
-   "done_when": "tests show refusals and allowed public URLs",
-   "status": "done",
-   "log": [
-    "2026-11-09 done"
-   ]
-  },
-  {
-   "id": "args",
-   "title": "Validate tool arguments against their schema",
-   "deps": [
-    "first-plan"
-   ],
-   "gate": "commit",
-   "steps": [
-    "small validator in executeCall",
-    "automation_update cannot set workspace from the model"
-   ],
-   "done_when": "invalid args return an error to the model; tests",
-   "status": "done",
-   "log": [
-    "2026-11-09 done"
-   ]
-  },
-  {
-   "id": "context",
-   "title": "Bound the context sent to the model and the shared run lock",
-   "deps": [
-    "first-plan"
-   ],
-   "gate": "commit",
-   "steps": [
-    "old tool outputs elided over a character budget, pairs kept",
-    "one running registry for UI and channels"
-   ],
-   "done_when": "tests",
-   "status": "done",
-   "log": [
-    "2026-11-09 done"
-   ]
-  },
-  {
-   "id": "rebuild",
-   "title": "Rebuild and verify WorkMate.app; docs",
-   "deps": [
-    "search-egress",
-    "bg-reaper",
-    "dns-pin"
-   ],
-   "gate": "owner-launch",
-   "steps": [
-    "npm run package:mac (build to a side path while the old app runs)",
-    "README/CONTEXT/AGENTS_LEARNING updated"
-   ],
-   "done_when": "verify-packaged.mjs passes on the new app",
-   "status": "done",
-   "log": [
-    "2026-11-09 block: macOS AMFI kills the new ad-hoc bundle (exit 137); owner must open it from Finder / approve",
-    "2026-11-09: new daemon code copied into dist/WorkMate.app/Contents/Resources/app/workmate (backup: desktop/dist/backup-2026-11-09); daemon restarted by its supervisor; live page serves the new code; user data intact. A fresh bundle (dist/next) still cannot launch (AMFI)."
-   ]
-  },
-  {
-   "id": "second-pass",
-   "title": "Reattach runs, file key, MCP restart, Telegram users, URL provenance",
-   "deps": [
-    "context"
-   ],
-   "gate": "commit",
-   "steps": [
-    "see commits fcba44b..98a74ed"
-   ],
-   "done_when": "77/77 tests; real-browser reload check",
-   "status": "done",
-   "log": [
-    "2026-11-09: done (recorded after the fact)"
-   ]
-  },
-  {
-   "id": "search-egress",
-   "title": "web_search: a query that looks like it carries data needs approval",
-   "deps": [
-    "second-pass"
-   ],
-   "gate": "commit",
-   "steps": [
-    "flag secret-shaped tokens and very long queries",
-    "approval or refusal through the existing gate"
-   ],
-   "done_when": "tests: plain queries free, secret-shaped/long queries gated, refused unattended",
-   "status": "done",
-   "log": [
-    "2026-11-09 start",
-    "2026-11-09 done"
-   ]
-  },
-  {
-   "id": "bg-reaper",
-   "title": "Background processes started by bash end with the daemon",
-   "deps": [
-    "second-pass"
-   ],
-   "gate": "commit",
-   "steps": [
-    "remember each bash process group",
-    "daemon close kills groups still alive"
-   ],
-   "done_when": "test: a backgrounded sleep is gone after app.close()",
-   "status": "done",
-   "log": [
-    "2026-11-09 start",
-    "2026-11-09 done"
-   ]
-  },
-  {
-   "id": "dns-pin",
-   "title": "web_fetch connects to the address the guard checked (no DNS rebinding)",
-   "deps": [
-    "second-pass"
-   ],
-   "gate": "commit",
-   "steps": [
-    "fetch over node:http(s) with a checking lookup",
-    "redirects and caps kept"
-   ],
-   "done_when": "tests: private resolution refused at connect; public fetch, redirect, cap still work",
-   "status": "done",
-   "log": [
-    "2026-11-09 start",
-    "2026-11-09 done"
-   ]
-  },
-  {
-   "id": "merge",
-   "title": "Merge fix/recon-gaps into main",
-   "deps": [
-    "search-egress",
-    "bg-reaper",
-    "dns-pin"
-   ],
-   "gate": "merge",
-   "steps": [
-    "owner says yes",
-    "git merge --ff-only"
-   ],
-   "done_when": "main == branch head",
-   "status": "done",
-   "log": [
-    "2026-11-09: main fast-forwarded to 9bdfe34 (tag checkpoint/2026-11-09/main-before-recon-merge); 80/80 on main"
-   ]
-  },
-  {
-   "id": "owner-testing",
-   "title": "Owner uses the app and reports gaps",
-   "deps": [
-    "rebuild",
-    "merge"
-   ],
-   "gate": "plan",
-   "steps": [
-    "owner tests the live app",
-    "each reported gap becomes a node"
-   ],
-   "done_when": "owner's reported gaps are nodes in this graph",
-   "status": "in_progress",
-   "log": [
-    "2026-11-09: Claude audited the 19 real sessions first (owner: 'take the decision for the next step')",
-    "2026-11-09 19:2x: owner said yes: daily maintenance granted bash, edit_file, write_file. Watchdog ran 11:35/12:35/13:30 on new code via the real timer (scheduler verified live)."
-   ]
-  },
-  {
-   "id": "local-origins",
-   "title": "Allowed local addresses (user's own dev servers) for web_fetch/navigate",
-   "deps": [
-    "merge"
-   ],
-   "gate": "commit",
-   "steps": [
-    "setting localOrigins; guard, lookup and provenance honour it (loopback only)",
-    "pre-set localhost:3000,3001 for the owner (restores what the watchdog used)"
-   ],
-   "done_when": "tests; watchdog's localhost:3001 fetch allowed, other local ports refused",
-   "status": "done",
-   "log": [
-    "2026-11-09 start",
-    "2026-11-09 done"
-   ]
-  },
-  {
-   "id": "automation-perms",
-   "title": "Per-automation tool permissions granted by the user",
-   "deps": [
-    "merge"
-   ],
-   "gate": "commit",
-   "steps": [
-    "allowedTools on the automation; runs approve only those",
-    "UI shows and edits them; the model can only propose them through an approved automation_update"
-   ],
-   "done_when": "tests: allowed tool runs unattended, others refused with a clear message",
-   "status": "done",
-   "log": [
-    "2026-11-09 start",
-    "2026-11-09 done"
-   ]
-  },
-  {
-   "id": "run-honesty",
-   "title": "Automation outcomes count refused/failed steps",
-   "deps": [
-    "merge"
-   ],
-   "gate": "commit",
-   "steps": [
-    "recordRun stores problems; UI shows them"
-   ],
-   "done_when": "test: a run with a refused call is not plain 'completed'",
-   "status": "done",
-   "log": [
-    "2026-11-09 start",
-    "2026-11-09 done"
-   ]
-  },
-  {
-   "id": "grep-flags",
-   "title": "grep accepts (?i) and ignore_case",
-   "deps": [
-    "merge"
-   ],
-   "gate": "commit",
-   "steps": [
-    "translate leading inline flags"
-   ],
-   "done_when": "test",
-   "status": "done",
-   "log": [
-    "2026-11-09 start",
-    "2026-11-09 done"
-   ]
-  },
-  {
-   "id": "net-errors",
-   "title": "Clear network errors (AggregateError -> 'nothing listening at host:port')",
-   "deps": [
-    "merge"
-   ],
-   "gate": "commit",
-   "steps": [
-    "unwrap AggregateError/ECONNREFUSED in web_fetch"
-   ],
-   "done_when": "test with a closed port",
-   "status": "done",
-   "log": [
-    "2026-11-09 start",
-    "2026-11-09 done"
-   ]
-  },
-  {
-   "id": "big-writes",
-   "title": "Large files: write_file append mode; reply limit 16k by default",
-   "deps": [
-    "merge"
-   ],
-   "gate": "commit",
-   "steps": [
-    "append parameter",
-    "default maxTokens 16384; owner's setting raised"
-   ],
-   "done_when": "tests",
-   "status": "done",
-   "log": [
-    "2026-11-09 start",
-    "2026-11-09 done"
-   ]
-  },
-  {
-   "id": "scheduler",
-   "title": "Scheduler: automations run side by side (one per automation), each bounded in time",
-   "deps": [
-    "merge"
-   ],
-   "gate": "commit",
-   "steps": [
-    "no global tickBusy",
-    "per-run wall-clock limit (default 2 h)"
-   ],
-   "done_when": "tests: a long run does not block another; a run past its limit is stopped",
-   "status": "done",
-   "log": [
-    "2026-11-09 start",
-    "2026-11-09 done"
-   ]
-  },
-  {
-   "id": "bash-jobs",
-   "title": "Background commands: bash background=true, job_output, job_stop",
-   "deps": [
-    "merge"
-   ],
-   "gate": "commit",
-   "steps": [
-    "job registry with bounded output",
-    "ended with the daemon"
-   ],
-   "done_when": "tests: start, read, stop; listed in Agent mode only",
-   "status": "done",
-   "log": [
-    "2026-11-09 start",
-    "2026-11-09 done"
-   ]
-  },
-  {
-   "id": "sessions-fast",
-   "title": "Session list from a cache keyed by file mtime",
-   "deps": [
-    "merge"
-   ],
-   "gate": "commit",
-   "steps": [
-    "listSessions reads only changed files"
-   ],
-   "done_when": "test: unchanged files are not re-read",
-   "status": "done",
-   "log": [
-    "2026-11-09 start",
-    "2026-11-09 done"
-   ]
-  },
-  {
-   "id": "daemon-log",
-   "title": "Daemon log + Problems panel; errors saved on the session; automation retry after a failed start",
-   "deps": [
-    "merge"
-   ],
-   "gate": "commit",
-   "steps": [
-    "src/log.js JSONL per day, 14 days kept",
-    "model errors, automation results, restarts logged",
-    "GET /api/problems + sidebar",
-    "session.lastError; one bounded retry for automations that fail before any tool ran"
-   ],
-   "done_when": "tests; live app shows recent problems",
-   "status": "done",
-   "log": [
-    "2026-11-10 start",
-    "2026-11-10 done"
-   ]
-  },
-  {
-   "id": "live-smoke",
-   "title": "Live smoke suite on the owner's real model",
-   "deps": [
-    "daemon-log"
-   ],
-   "gate": "commit",
-   "steps": [
-    "scripts/live-smoke.mjs: 6-7 tasks with deterministic checks, temp workspace, bounded",
-    "report to logs"
-   ],
-   "done_when": "suite runs green on the real model (or each failure is understood)",
-   "status": "done",
-   "log": [
-    "2026-11-10 start",
-    "2026-11-10: done; live suite 7/7 on nvidia/nemotron-3-ultra-550b-a55b:free after stealth/crouton-alpha was retired"
-   ]
-  },
-  {
-   "id": "session-audit",
-   "title": "Automatic session audit",
-   "deps": [
-    "daemon-log"
-   ],
-   "gate": "commit",
-   "steps": [
-    "src/audit.js used by the daemon daily and scripts/session-audit.mjs",
-    "findings in Problems"
-   ],
-   "done_when": "audit on the owner's sessions lists the known issues; tests",
-   "status": "done",
-   "log": [
-    "2026-11-10: done; live suite 7/7 on nvidia/nemotron-3-ultra-550b-a55b:free after stealth/crouton-alpha was retired"
-   ]
-  },
-  {
-   "id": "model-fallback",
-   "title": "Backup models with health: switch on retired/rate-limited/failing, cool down, show and log",
-   "deps": [
-    "merge"
-   ],
-   "gate": "commit",
-   "steps": [
-    "chatWithFallback in the loop",
-    "per-model cooldowns",
-    "setting fallbackModels + vetted defaults via live smoke"
-   ],
-   "done_when": "tests; live smoke on each backup",
-   "status": "done",
-   "log": [
-    "2026-11-10 start",
-    "2026-11-10 done"
-   ]
-  },
-  {
-   "id": "notify",
-   "title": "Notifications: automation FAIL lines, did-nothing runs, morning brief; desktop and Telegram",
-   "deps": [
-    "merge"
-   ],
-   "gate": "commit",
-   "steps": [
-    "global live event stream for the page",
-    "Telegram notify to allowed private chats",
-    "morning brief without a model"
-   ],
-   "done_when": "tests; real-browser notification check",
-   "status": "done",
-   "log": [
-    "2026-11-10 start",
-    "2026-11-10 done"
-   ]
-  },
-  {
-   "id": "checkpoints",
-   "title": "Changes card and undo for the agent's file edits",
-   "deps": [
-    "merge"
-   ],
-   "gate": "commit",
-   "steps": [
-    "record before/after for write_file/edit_file/image_gen",
-    "diff view, undo task or file, conflict check",
-    "list bash commands that cannot be undone"
-   ],
-   "done_when": "tests; real-UI undo check",
-   "status": "done",
-   "log": [
-    "2026-11-10 start",
-    "2026-11-10 done"
-   ]
-  },
-  {
-   "id": "accounts-core",
-   "title": "Accounts store, environments, checks, sign-in",
-   "deps": [
-    "merge"
-   ],
-   "gate": "commit",
-   "steps": [
-    "src/accounts.js",
-    "tests with fake CLIs"
-   ],
-   "done_when": "tests",
-   "status": "done",
-   "log": [
-    "2026-11-10 start",
-    "2026-11-10 done"
-   ]
-  },
-  {
-   "id": "accounts-wire",
-   "title": "Engines and WorkMate loop run under the chosen account; API",
-   "deps": [
-    "accounts-core"
-   ],
-   "gate": "commit",
-   "steps": [
-    "engines env + resume per account",
-    "agent WorkMate key accounts",
-    "server routes, session account"
-   ],
-   "done_when": "tests",
-   "status": "done",
-   "log": [
-    "2026-11-10 done"
-   ]
-  },
-  {
-   "id": "accounts-ui",
-   "title": "Accounts sheet and Run-on picker",
-   "deps": [
-    "accounts-wire"
-   ],
-   "gate": "commit",
-   "steps": [
-    "cards per engine, account rows, status, actions",
-    "composer picker popover"
-   ],
-   "done_when": "real-browser checks with real clicks",
-   "status": "done",
-   "log": [
-    "2026-11-10 start",
-    "2026-11-10 done"
-   ]
-  },
-  {
-   "id": "accounts-live",
-   "title": "Live checks and deploy",
-   "deps": [
-    "accounts-ui"
-   ],
-   "gate": "commit",
-   "steps": [
-    "claude auth status, codex login status, OpenRouter key info",
-    "merge, deploy"
-   ],
-   "done_when": "live app shows real account status",
-   "status": "done",
-   "log": [
-    "2026-11-10 start",
-    "2026-11-10 done"
-   ]
-  },
-  {
-   "id": "wb2-recon",
-   "title": "Study WorkBuddy 5.9.4 with REA and write the gap table",
-   "deps": [
-    "accounts-live"
-   ],
-   "gate": "plan",
-   "steps": [
-    "REA analyze app.asar (summary), read cli/product.json and resources",
-    "knowledge/workbuddy-5.9.4-gap.md"
-   ],
-   "done_when": "gap table committed",
-   "status": "done",
-   "log": [
-    "2026-11-10 start",
-    "2026-11-10 done"
-   ]
-  },
-  {
-   "id": "wb2-compact",
-   "title": "Context compaction: model summary replaces old turns, auto and /compact",
-   "deps": [
-    "wb2-recon"
-   ],
-   "gate": "commit",
-   "steps": [
-    "src/compact.js: cut at a user turn, summarize, archive the removed messages",
-    "auto-trigger in runTurn before a model call when over 60% of the budget, bounded to 2 per turn",
-    "tests: pairing stays valid, summary replaces, archive written, no loop"
-   ],
-   "done_when": "a long conversation shrinks and keeps working; test fails without it",
-   "status": "done",
-   "log": [
-    "2026-11-10 start",
-    "2026-11-10 done"
-   ]
-  },
-  {
-   "id": "wb2-commands",
-   "title": "Slash commands: /compact /init /security-review /style /help",
-   "deps": [
-    "wb2-compact"
-   ],
-   "gate": "commit",
-   "steps": [
-    "src/commands.js parse + expand",
-    "hook at the top of runTurn (top level, own loop)",
-    "tests"
-   ],
-   "done_when": "each command works through runTurn; unknown command is explained",
-   "status": "done",
-   "log": [
-    "2026-11-10 done"
-   ]
-  },
-  {
-   "id": "wb2-styles",
-   "title": "Output styles: default, concise, proactive, explanatory, learning",
-   "deps": [
-    "wb2-commands"
-   ],
-   "gate": "commit",
-   "steps": [
-    "style text in buildSystemPrompt; session.style via /style; default from settings",
-    "tests"
-   ],
-   "done_when": "the style reaches the system prompt; a bad name is refused",
-   "status": "done",
-   "log": [
-    "2026-11-10 done"
-   ]
-  },
-  {
-   "id": "wb2-toolsearch",
-   "title": "Tool search: defer MCP/browser/computer schemas until asked for",
-   "deps": [
-    "wb2-recon"
-   ],
-   "gate": "commit",
-   "steps": [
-    "tool_search tool; schemas loaded per turn state",
-    "only when extra tools exceed a threshold",
-    "tests with 30 fake tools: smaller request, calling a deferred tool works after search"
-   ],
-   "done_when": "request tool schema size drops; behaviour unchanged",
-   "status": "done",
-   "log": [
-    "2026-11-10 done"
-   ]
-  },
-  {
-   "id": "wb2-ship",
-   "title": "Docs, deploy, live check",
-   "deps": [
-    "wb2-compact",
-    "wb2-commands",
-    "wb2-styles",
-    "wb2-toolsearch"
-   ],
-   "gate": "commit",
-   "steps": [
-    "CONTEXT.md, AGENTS_LEARNING.md, graph regenerated",
-    "scripts/deploy-local.sh",
-    "live check against the real model"
-   ],
-   "done_when": "deployed and verified",
-   "status": "done",
-   "log": [
-    "2026-11-10 start",
-    "2026-11-10 done"
-   ]
-  },
-  {
-   "id": "wb2-worktree",
-   "title": "Git worktree isolation tool (enter/leave)",
-   "deps": [
-    "wb2-ship"
-   ],
-   "gate": "plan",
-   "steps": [
-    "deferred: changes session.workspace; needs a design with the folder-rebind rule and undo; not safe to rush"
-   ],
-   "done_when": "design accepted by the owner or the blocker removed",
-   "status": "todo",
-   "log": [
-    "2026-11-10 deferred: changes session.workspace; needs a design with the folder-rebind rule and undo; not safe to rush"
-   ]
-  },
-  {
-   "id": "wb2-forms",
-   "title": "Structured-input forms (AskUserForStructuredInput)",
-   "deps": [
-    "wb2-ship"
-   ],
-   "gate": "plan",
-   "steps": [
-    "deferred: needs a UI card and answer schema; ask_user covers choices today"
-   ],
-   "done_when": "design accepted by the owner or the blocker removed",
-   "status": "done",
-   "log": [
-    "2026-11-10 deferred: needs a UI card and answer schema; ask_user covers choices today",
-    "2026-11-10 superseded by wb3-forms"
-   ]
-  },
-  {
-   "id": "wb2-workflow",
-   "title": "Deterministic workflow engine (like deep-research.workflow.js)",
-   "deps": [
-    "wb2-ship"
-   ],
-   "gate": "plan",
-   "steps": [
-    "deferred: design first: step types, parallel fan-out, bounds; the deep-research skill covers the main case"
-   ],
-   "done_when": "design accepted by the owner or the blocker removed",
-   "status": "done",
-   "log": [
-    "2026-11-10 deferred: design first: step types, parallel fan-out, bounds; the deep-research skill covers the main case",
-    "2026-11-10 superseded by wb3-playbooks (own design: receipts, not a copy of a workflow runner)"
-   ]
-  },
-  {
-   "id": "wb2-lsp",
-   "title": "LSP code intelligence tool",
-   "deps": [
-    "wb2-ship"
-   ],
-   "gate": "plan",
-   "steps": [
-    "deferred: per-language servers to install: owner decision (download gate)"
-   ],
-   "done_when": "design accepted by the owner or the blocker removed",
-   "status": "todo",
-   "log": [
-    "2026-11-10 deferred: per-language servers to install: owner decision (download gate)"
-   ]
-  },
-  {
-   "id": "wb2-media",
-   "title": "view_image, image edit, video, audio transcription",
-   "deps": [
-    "wb2-ship"
-   ],
-   "gate": "plan",
-   "steps": [
-    "deferred: needs a multimodal/other model per capability; paid-model gate"
-   ],
-   "done_when": "design accepted by the owner or the blocker removed",
-   "status": "todo",
-   "log": [
-    "2026-11-10 deferred: needs a multimodal/other model per capability; paid-model gate"
-   ]
-  },
-  {
-   "id": "wb2-teams",
-   "title": "Agent teams and A2A",
-   "deps": [
-    "wb2-ship"
-   ],
-   "gate": "plan",
-   "steps": [
-    "deferred: no second agent runtime to talk to yet"
-   ],
-   "done_when": "design accepted by the owner or the blocker removed",
-   "status": "todo",
-   "log": [
-    "2026-11-10 deferred: no second agent runtime to talk to yet"
-   ]
-  },
-  {
-   "id": "wb2-im",
-   "title": "More IM channels (WeCom, Lark, DingTalk, QQ, Discord)",
-   "deps": [
-    "wb2-ship"
-   ],
-   "gate": "plan",
-   "steps": [
-    "deferred: need real accounts to verify: not verifiable here"
-   ],
-   "done_when": "design accepted by the owner or the blocker removed",
-   "status": "todo",
-   "log": [
-    "2026-11-10 deferred: need real accounts to verify: not verifiable here"
-   ]
-  },
-  {
-   "id": "wb2-bash-sandbox",
-   "title": "OS sandbox for the bash tool (sandbox-exec)",
-   "deps": [
-    "wb2-ship"
-   ],
-   "gate": "plan",
-   "steps": [
-    "deferred: ai-digest runs write nvm/pnpm caches; needs a profile proven against the real automation first"
-   ],
-   "done_when": "design accepted by the owner or the blocker removed",
-   "status": "done",
-   "log": [
-    "2026-11-10 deferred: ai-digest runs write nvm/pnpm caches; needs a profile proven against the real automation first",
-    "2026-11-11 superseded by sec2-sandbox (decided: sandbox by default, escape = separate approval)"
-   ]
-  },
-  {
-   "id": "wb3-playbooks",
-   "title": "Playbooks with receipts: deterministic multi-step runs that only count a step as done when its receipt verifies",
-   "deps": [
-    "wb2-ship"
-   ],
-   "gate": "commit",
-   "steps": [
-    "src/receipts.js (file/http/command checks)",
-    "src/playbooks.js (load, validate, run with bounded retries)",
-    "/playbook command, FAIL/PASS lines so automations alert",
-    "tests incl. a failing receipt and a retry that fixes it"
-   ],
-   "done_when": "a playbook run reports verified/failed/unverified per step from checks the engine ran itself",
-   "status": "done",
-   "log": [
-    "2026-11-10 start",
-    "2026-11-10 done"
-   ]
-  },
-  {
-   "id": "wb3-forms",
-   "title": "Structured input: ask_form tool and a form card",
-   "deps": [
-    "wb3-playbooks"
-   ],
-   "gate": "commit",
-   "steps": [
-    "ask_form tool: typed fields, validated answer JSON",
-    "UI card + channel fallback text",
-    "tests"
-   ],
-   "done_when": "the agent can collect several typed answers in one step",
-   "status": "done",
-   "log": [
-    "2026-11-10 done"
-   ]
-  },
-  {
-   "id": "wb3-memory-review",
-   "title": "Memory review: list, search, delete notes in the UI",
-   "deps": [
-    "wb3-forms"
-   ],
-   "gate": "commit",
-   "steps": [
-    "API: list/delete memory notes",
-    "UI list in the memory sheet"
-   ],
-   "done_when": "a note can be deleted from the UI; test",
-   "status": "done",
-   "log": [
-    "2026-11-10 done"
-   ]
-  },
-  {
-   "id": "wb3-ship",
-   "title": "Docs, deploy, live check",
-   "deps": [
-    "wb3-playbooks",
-    "wb3-forms",
-    "wb3-memory-review"
-   ],
-   "gate": "commit",
-   "steps": [
-    "CONTEXT, AGENTS_LEARNING, graph",
-    "deploy, live run of a playbook on the real model"
-   ],
-   "done_when": "deployed and verified",
-   "status": "done",
-   "log": [
-    "2026-11-10 start",
-    "2026-11-10 done"
-   ]
-  },
-  {
-   "id": "wb4-claims",
-   "title": "Claim checker: an answer that says it created a file is checked against the disk; one bounded correction",
-   "deps": [
-    "wb3-ship"
-   ],
-   "gate": "commit",
-   "steps": [
-    "src/claims.js: verbs + path tokens, workspace-confined",
-    "hook at the final answer in runTurn (top level, agent mode), once per message",
-    "tests: unit + through the loop"
-   ],
-   "done_when": "a false 'I created X' is caught and corrected before the turn ends",
-   "status": "done",
-   "log": [
-    "2026-11-10 start",
-    "2026-11-10 done"
-   ]
-  },
-  {
-   "id": "wb4-recall",
-   "title": "recall tool: BM25 over past tasks and memory so the agent remembers earlier work",
-   "deps": [
-    "wb3-ship"
-   ],
-   "gate": "commit",
-   "steps": [
-    "src/recall.js: tokenizer, BM25, mtime-cached index over sessions and memory",
-    "recall tool (read), prompt hint",
-    "tests incl. ranking, scope, caching, untrusted-data framing"
-   ],
-   "done_when": "the agent can find what was decided in an earlier task",
-   "status": "done",
-   "log": [
-    "2026-11-10 start",
-    "2026-11-10 done"
-   ]
-  },
-  {
-   "id": "wb4-ship",
-   "title": "Docs, deploy, live check",
-   "deps": [
-    "wb4-claims",
-    "wb4-recall"
-   ],
-   "gate": "commit",
-   "steps": [
-    "CONTEXT, AGENTS_LEARNING, graph",
-    "deploy; live recall on the real sessions"
-   ],
-   "done_when": "deployed and verified",
-   "status": "done",
-   "log": [
-    "2026-11-10 start",
-    "2026-11-10 done"
-   ]
-  },
-  {
-   "id": "sec-audit-1",
-   "title": "Security and bug audit: attack surfaces, probes, fixes",
-   "deps": [
-    "wb4-ship"
-   ],
-   "gate": "commit",
-   "steps": [
-    "threat model: web page, API, files, network, processes, model-controlled inputs, untrusted folders",
-    "probe scripts scripts/audit-*.mjs (npm run audit:security)",
-    "fix every finding with a regression test",
-    "knowledge/security-audit-2026-11-11.md"
-   ],
-   "done_when": "all probes hold; findings and residual risks written down",
-   "status": "done",
-   "log": [
-    "2026-11-11 start",
-    "2026-11-11 done"
-   ]
-  },
-  {
-   "id": "sec2-sandbox",
-   "title": "Bash and background jobs run in an OS sandbox by default; escaping it is a separate, stronger approval",
-   "deps": [
-    "sec-audit-1"
-   ],
-   "gate": "commit",
-   "steps": [
-    "src/sandbox.js: sandbox-exec profile (writes: workspace, temp, tool caches; reads denied: keys, WorkMate secrets, shell rc, keychain)",
-    "bash/job wrappers, unsandboxed flag with its own approval name, never 'always'",
-    "prove against the real ai-digest harness and tests incl. escape attempts"
-   ],
-   "done_when": "a command cannot write outside the workspace or read WorkMate's keys; the real harness still passes",
-   "status": "done",
-   "log": [
-    "2026-11-11 start",
-    "2026-11-11 done"
-   ]
-  },
-  {
-   "id": "sec2-taint",
-   "title": "Taint gate: after untrusted web content entered a run, unattended bash has no network unless the automation opted in; approval cards say so",
-   "deps": [
-    "sec2-sandbox"
-   ],
-   "gate": "commit",
-   "steps": [
-    "taint flag from untrusted tool results",
-    "network-deny profile variant",
-    "automation option networkAfterWeb",
-    "approval card note",
-    "tests"
-   ],
-   "done_when": "an injected instruction cannot exfiltrate through bash in an unattended run",
-   "status": "done",
-   "log": [
-    "2026-11-11 done"
-   ]
-  },
-  {
-   "id": "sec2-injection",
-   "title": "Injection signals: hidden Unicode stripped, instruction-like text flagged in untrusted content",
-   "deps": [
-    "sec2-taint"
-   ],
-   "gate": "commit",
-   "steps": [
-    "src/injection.js",
-    "apply to web_fetch, search, browser, MCP results",
-    "warn-only (precision): note to the model and a diagnostic for the user",
-    "tests with real attack strings and benign pages"
-   ],
-   "done_when": "a hidden-prompt page is flagged and its invisible text removed; a normal page is untouched",
-   "status": "done",
-   "log": [
-    "2026-11-11 start",
-    "2026-11-11 done"
-   ]
-  },
-  {
-   "id": "sec2-proxy",
-   "title": "Browser traffic through a pinning proxy (closes DNS rebinding)",
-   "deps": [
-    "sec2-injection"
-   ],
-   "gate": "commit",
-   "steps": [
-    "local forward proxy: resolve once, check, connect to the checked address; CONNECT for https",
-    "Chrome --proxy-server with loopback not bypassed",
-    "tests: a host that rebinds between two lookups is refused"
-   ],
-   "done_when": "Chrome cannot reach an address the check did not see",
-   "status": "done",
-   "log": [
-    "2026-11-11 start",
-    "2026-11-11 done"
-   ]
-  },
-  {
-   "id": "sec2-versions",
-   "title": "Runtime patch-level check: Electron and Chrome age against the registry, shown in the session audit",
-   "deps": [
-    "sec2-proxy"
-   ],
-   "gate": "commit",
-   "steps": [
-    "scripts/check-versions.mjs + src/versions.js",
-    "wired into session-audit and the morning brief",
-    "tests with a stub registry"
-   ],
-   "done_when": "an outdated Electron/Chrome is reported, not silent",
-   "status": "done",
-   "log": [
-    "2026-11-11 start",
-    "2026-11-11 done"
-   ]
-  },
-  {
-   "id": "sec2-ship",
-   "title": "Docs, audit scripts extended, deploy, live proof on ai-digest",
-   "deps": [
-    "sec2-sandbox",
-    "sec2-taint",
-    "sec2-injection",
-    "sec2-proxy",
-    "sec2-versions"
-   ],
-   "gate": "commit",
-   "steps": [
-    "knowledge/security-audit update, CONTEXT, AGENTS_LEARNING",
-    "npm run audit:security extended",
-    "deploy; run the ai-digest harness under the sandbox"
-   ],
-   "done_when": "deployed and proven",
-   "status": "done",
-   "log": [
-    "2026-11-11 done",
-    "2026-11-11 start",
-    "2026-11-11 done"
-   ]
-  },
-  {
-   "id": "copilot-engine",
-   "title": "GitHub Copilot CLI as an engine",
-   "deps": [
-    "sec2-ship"
-   ],
-   "gate": "commit",
-   "steps": [
-    "record a real run (events, permissions, auth)",
-    "engine args, translate, sandbox, kill after result, accounts/settings/UI",
-    "tests with a fake that replays the recorded shapes",
-    "live run through WorkMate on the real binary",
-    "docs, deploy"
-   ],
-   "done_when": "a task can run on Copilot, read-only unless approved, in the OS sandbox",
-   "status": "done",
-   "log": [
-    "2026-11-11 start",
-    "2026-11-11 done"
-   ]
-  }
- ]
+  "about": "The work plan for workmate as a dependency graph. Each session: check the checkout is at the head of the work (git branch --show-current; git worktree list), run `python3 scripts/workflow.py next`, take the first ready node, do its steps, run its done_when and the common checks, then mark it done. Stop only at a node whose gate is not approved, and ask the owner once. Owner decisions are recorded under gates.",
+  "goal": "2026-11-09, owner: 'now continue the required work end to end' after the recon (knowledge/recon-2026-11-09.md): close the confirmed gaps with tests, and get the user running a verified, current WorkMate.app.",
+  "common_checks": [
+    "npm test passes (node --test via package.json glob); record count",
+    "new behaviour has a test that fails without it",
+    "CONTEXT.md and AGENTS_LEARNING.md updated; plan/WORKFLOW.md regenerated (workflow.py graph)",
+    "never print keys or .env contents",
+    "if the change touches the outside (files, URLs, patterns, processes, browser, skills/memory/playbooks, prompts): npm run audit:security passes and the new surface has a probe plus a regression test"
+  ],
+  "gates": {
+    "plan": {
+      "approved": true,
+      "note": "Writing or revising this plan needs no approval; the owner reviews it."
+    },
+    "commit": {
+      "approved": true,
+      "note": "2026-11-09: owner asked for the work end to end; Claude commits on branch fix/recon-gaps after each node (owner-level decision, reported)."
+    },
+    "merge": {
+      "approved": true,
+      "note": "2026-11-09: owner: 'take the decisions for building this app and merge as we go ahead'. Claude merges finished work into main (fast-forward, checkpoint tag first)."
+    },
+    "paid-model": {
+      "approved": false,
+      "note": "Owner decides: anything that spends money (paid APIs, cloud runs)."
+    },
+    "download": {
+      "approved": false,
+      "note": "Owner decides: large downloads or installs."
+    },
+    "delete": {
+      "approved": false,
+      "note": "Owner decides: deleting data, branches or files that may hold work."
+    },
+    "owner-launch": {
+      "approved": true,
+      "note": "Owner opens desktop/dist/next/WorkMate.app from Finder (macOS AMFI kills fresh ad-hoc copies when launched by Claude) and approves in Privacy & Security if asked. 2026-11-09: decided by Claude under the owner's delegation: deploy the new daemon code in place into the running dist/WorkMate.app (executable cdhash unchanged) instead of launching a new bundle."
+    }
+  },
+  "nodes": [
+    {
+      "id": "first-plan",
+      "title": "Write the first plan: goal, gates and the first nodes",
+      "deps": [],
+      "gate": "plan",
+      "steps": [
+        "read the repo (README, build and test commands, open issues/PRs) and CONTEXT.md",
+        "write the owner's goal into `goal`; ask the owner only what the repo cannot answer",
+        "add the first 3-7 nodes: each with deps, a gate, small steps and a checkable done_when",
+        "record the test/build commands in common_checks; regenerate plan/WORKFLOW.md"
+      ],
+      "done_when": "workflow.py next lists at least one real node, and the owner has seen the plan",
+      "status": "done",
+      "log": [
+        "2026-11-09: goal and nodes from the recon"
+      ]
+    },
+    {
+      "id": "boundary",
+      "title": "Workspace boundary: dangling symlinks and grep (P1, P2)",
+      "deps": [
+        "first-plan"
+      ],
+      "gate": "commit",
+      "steps": [
+        "resolveInWorkspace refuses a dangling link",
+        "grep reads only files that resolve inside"
+      ],
+      "done_when": "tests for both fail on the old code and pass",
+      "status": "done",
+      "log": [
+        "2026-11-09 done"
+      ]
+    },
+    {
+      "id": "bash-group",
+      "title": "bash tool: process group kill, return on exit (P3)",
+      "deps": [
+        "first-plan"
+      ],
+      "gate": "commit",
+      "steps": [
+        "detached group, kill -pid, SIGKILL escalation",
+        "resolve on exit with bounded drain"
+      ],
+      "done_when": "background job and pipeline-abort tests return in < 2 s",
+      "status": "done",
+      "log": [
+        "2026-11-09 done"
+      ]
+    },
+    {
+      "id": "stream-idle",
+      "title": "LLM stream idle timeout and finish_reason length (P4)",
+      "deps": [
+        "first-plan"
+      ],
+      "gate": "commit",
+      "steps": [
+        "idle timer around readStream and headers",
+        "truncated tool call reported clearly"
+      ],
+      "done_when": "stalled-stub test errors within the configured limit",
+      "status": "done",
+      "log": [
+        "2026-11-09 done"
+      ]
+    },
+    {
+      "id": "egress",
+      "title": "Network guard and memory gate (P5)",
+      "deps": [
+        "first-plan"
+      ],
+      "gate": "commit",
+      "steps": [
+        "refuse loopback/private/link-local targets for web_fetch (each redirect) and browser_navigate",
+        "long-term memory writes need approval; daily log stays free"
+      ],
+      "done_when": "tests show refusals and allowed public URLs",
+      "status": "done",
+      "log": [
+        "2026-11-09 done"
+      ]
+    },
+    {
+      "id": "args",
+      "title": "Validate tool arguments against their schema",
+      "deps": [
+        "first-plan"
+      ],
+      "gate": "commit",
+      "steps": [
+        "small validator in executeCall",
+        "automation_update cannot set workspace from the model"
+      ],
+      "done_when": "invalid args return an error to the model; tests",
+      "status": "done",
+      "log": [
+        "2026-11-09 done"
+      ]
+    },
+    {
+      "id": "context",
+      "title": "Bound the context sent to the model and the shared run lock",
+      "deps": [
+        "first-plan"
+      ],
+      "gate": "commit",
+      "steps": [
+        "old tool outputs elided over a character budget, pairs kept",
+        "one running registry for UI and channels"
+      ],
+      "done_when": "tests",
+      "status": "done",
+      "log": [
+        "2026-11-09 done"
+      ]
+    },
+    {
+      "id": "rebuild",
+      "title": "Rebuild and verify WorkMate.app; docs",
+      "deps": [
+        "search-egress",
+        "bg-reaper",
+        "dns-pin"
+      ],
+      "gate": "owner-launch",
+      "steps": [
+        "npm run package:mac (build to a side path while the old app runs)",
+        "README/CONTEXT/AGENTS_LEARNING updated"
+      ],
+      "done_when": "verify-packaged.mjs passes on the new app",
+      "status": "done",
+      "log": [
+        "2026-11-09 block: macOS AMFI kills the new ad-hoc bundle (exit 137); owner must open it from Finder / approve",
+        "2026-11-09: new daemon code copied into dist/WorkMate.app/Contents/Resources/app/workmate (backup: desktop/dist/backup-2026-11-09); daemon restarted by its supervisor; live page serves the new code; user data intact. A fresh bundle (dist/next) still cannot launch (AMFI)."
+      ]
+    },
+    {
+      "id": "second-pass",
+      "title": "Reattach runs, file key, MCP restart, Telegram users, URL provenance",
+      "deps": [
+        "context"
+      ],
+      "gate": "commit",
+      "steps": [
+        "see commits fcba44b..98a74ed"
+      ],
+      "done_when": "77/77 tests; real-browser reload check",
+      "status": "done",
+      "log": [
+        "2026-11-09: done (recorded after the fact)"
+      ]
+    },
+    {
+      "id": "search-egress",
+      "title": "web_search: a query that looks like it carries data needs approval",
+      "deps": [
+        "second-pass"
+      ],
+      "gate": "commit",
+      "steps": [
+        "flag secret-shaped tokens and very long queries",
+        "approval or refusal through the existing gate"
+      ],
+      "done_when": "tests: plain queries free, secret-shaped/long queries gated, refused unattended",
+      "status": "done",
+      "log": [
+        "2026-11-09 start",
+        "2026-11-09 done"
+      ]
+    },
+    {
+      "id": "bg-reaper",
+      "title": "Background processes started by bash end with the daemon",
+      "deps": [
+        "second-pass"
+      ],
+      "gate": "commit",
+      "steps": [
+        "remember each bash process group",
+        "daemon close kills groups still alive"
+      ],
+      "done_when": "test: a backgrounded sleep is gone after app.close()",
+      "status": "done",
+      "log": [
+        "2026-11-09 start",
+        "2026-11-09 done"
+      ]
+    },
+    {
+      "id": "dns-pin",
+      "title": "web_fetch connects to the address the guard checked (no DNS rebinding)",
+      "deps": [
+        "second-pass"
+      ],
+      "gate": "commit",
+      "steps": [
+        "fetch over node:http(s) with a checking lookup",
+        "redirects and caps kept"
+      ],
+      "done_when": "tests: private resolution refused at connect; public fetch, redirect, cap still work",
+      "status": "done",
+      "log": [
+        "2026-11-09 start",
+        "2026-11-09 done"
+      ]
+    },
+    {
+      "id": "merge",
+      "title": "Merge fix/recon-gaps into main",
+      "deps": [
+        "search-egress",
+        "bg-reaper",
+        "dns-pin"
+      ],
+      "gate": "merge",
+      "steps": [
+        "owner says yes",
+        "git merge --ff-only"
+      ],
+      "done_when": "main == branch head",
+      "status": "done",
+      "log": [
+        "2026-11-09: main fast-forwarded to 9bdfe34 (tag checkpoint/2026-11-09/main-before-recon-merge); 80/80 on main"
+      ]
+    },
+    {
+      "id": "owner-testing",
+      "title": "Owner uses the app and reports gaps",
+      "deps": [
+        "rebuild",
+        "merge"
+      ],
+      "gate": "plan",
+      "steps": [
+        "owner tests the live app",
+        "each reported gap becomes a node"
+      ],
+      "done_when": "owner's reported gaps are nodes in this graph",
+      "status": "in_progress",
+      "log": [
+        "2026-11-09: Claude audited the 19 real sessions first (owner: 'take the decision for the next step')",
+        "2026-11-09 19:2x: owner said yes: daily maintenance granted bash, edit_file, write_file. Watchdog ran 11:35/12:35/13:30 on new code via the real timer (scheduler verified live)."
+      ]
+    },
+    {
+      "id": "local-origins",
+      "title": "Allowed local addresses (user's own dev servers) for web_fetch/navigate",
+      "deps": [
+        "merge"
+      ],
+      "gate": "commit",
+      "steps": [
+        "setting localOrigins; guard, lookup and provenance honour it (loopback only)",
+        "pre-set localhost:3000,3001 for the owner (restores what the watchdog used)"
+      ],
+      "done_when": "tests; watchdog's localhost:3001 fetch allowed, other local ports refused",
+      "status": "done",
+      "log": [
+        "2026-11-09 start",
+        "2026-11-09 done"
+      ]
+    },
+    {
+      "id": "automation-perms",
+      "title": "Per-automation tool permissions granted by the user",
+      "deps": [
+        "merge"
+      ],
+      "gate": "commit",
+      "steps": [
+        "allowedTools on the automation; runs approve only those",
+        "UI shows and edits them; the model can only propose them through an approved automation_update"
+      ],
+      "done_when": "tests: allowed tool runs unattended, others refused with a clear message",
+      "status": "done",
+      "log": [
+        "2026-11-09 start",
+        "2026-11-09 done"
+      ]
+    },
+    {
+      "id": "run-honesty",
+      "title": "Automation outcomes count refused/failed steps",
+      "deps": [
+        "merge"
+      ],
+      "gate": "commit",
+      "steps": [
+        "recordRun stores problems; UI shows them"
+      ],
+      "done_when": "test: a run with a refused call is not plain 'completed'",
+      "status": "done",
+      "log": [
+        "2026-11-09 start",
+        "2026-11-09 done"
+      ]
+    },
+    {
+      "id": "grep-flags",
+      "title": "grep accepts (?i) and ignore_case",
+      "deps": [
+        "merge"
+      ],
+      "gate": "commit",
+      "steps": [
+        "translate leading inline flags"
+      ],
+      "done_when": "test",
+      "status": "done",
+      "log": [
+        "2026-11-09 start",
+        "2026-11-09 done"
+      ]
+    },
+    {
+      "id": "net-errors",
+      "title": "Clear network errors (AggregateError -> 'nothing listening at host:port')",
+      "deps": [
+        "merge"
+      ],
+      "gate": "commit",
+      "steps": [
+        "unwrap AggregateError/ECONNREFUSED in web_fetch"
+      ],
+      "done_when": "test with a closed port",
+      "status": "done",
+      "log": [
+        "2026-11-09 start",
+        "2026-11-09 done"
+      ]
+    },
+    {
+      "id": "big-writes",
+      "title": "Large files: write_file append mode; reply limit 16k by default",
+      "deps": [
+        "merge"
+      ],
+      "gate": "commit",
+      "steps": [
+        "append parameter",
+        "default maxTokens 16384; owner's setting raised"
+      ],
+      "done_when": "tests",
+      "status": "done",
+      "log": [
+        "2026-11-09 start",
+        "2026-11-09 done"
+      ]
+    },
+    {
+      "id": "scheduler",
+      "title": "Scheduler: automations run side by side (one per automation), each bounded in time",
+      "deps": [
+        "merge"
+      ],
+      "gate": "commit",
+      "steps": [
+        "no global tickBusy",
+        "per-run wall-clock limit (default 2 h)"
+      ],
+      "done_when": "tests: a long run does not block another; a run past its limit is stopped",
+      "status": "done",
+      "log": [
+        "2026-11-09 start",
+        "2026-11-09 done"
+      ]
+    },
+    {
+      "id": "bash-jobs",
+      "title": "Background commands: bash background=true, job_output, job_stop",
+      "deps": [
+        "merge"
+      ],
+      "gate": "commit",
+      "steps": [
+        "job registry with bounded output",
+        "ended with the daemon"
+      ],
+      "done_when": "tests: start, read, stop; listed in Agent mode only",
+      "status": "done",
+      "log": [
+        "2026-11-09 start",
+        "2026-11-09 done"
+      ]
+    },
+    {
+      "id": "sessions-fast",
+      "title": "Session list from a cache keyed by file mtime",
+      "deps": [
+        "merge"
+      ],
+      "gate": "commit",
+      "steps": [
+        "listSessions reads only changed files"
+      ],
+      "done_when": "test: unchanged files are not re-read",
+      "status": "done",
+      "log": [
+        "2026-11-09 start",
+        "2026-11-09 done"
+      ]
+    },
+    {
+      "id": "daemon-log",
+      "title": "Daemon log + Problems panel; errors saved on the session; automation retry after a failed start",
+      "deps": [
+        "merge"
+      ],
+      "gate": "commit",
+      "steps": [
+        "src/log.js JSONL per day, 14 days kept",
+        "model errors, automation results, restarts logged",
+        "GET /api/problems + sidebar",
+        "session.lastError; one bounded retry for automations that fail before any tool ran"
+      ],
+      "done_when": "tests; live app shows recent problems",
+      "status": "done",
+      "log": [
+        "2026-11-10 start",
+        "2026-11-10 done"
+      ]
+    },
+    {
+      "id": "live-smoke",
+      "title": "Live smoke suite on the owner's real model",
+      "deps": [
+        "daemon-log"
+      ],
+      "gate": "commit",
+      "steps": [
+        "scripts/live-smoke.mjs: 6-7 tasks with deterministic checks, temp workspace, bounded",
+        "report to logs"
+      ],
+      "done_when": "suite runs green on the real model (or each failure is understood)",
+      "status": "done",
+      "log": [
+        "2026-11-10 start",
+        "2026-11-10: done; live suite 7/7 on nvidia/nemotron-3-ultra-550b-a55b:free after stealth/crouton-alpha was retired"
+      ]
+    },
+    {
+      "id": "session-audit",
+      "title": "Automatic session audit",
+      "deps": [
+        "daemon-log"
+      ],
+      "gate": "commit",
+      "steps": [
+        "src/audit.js used by the daemon daily and scripts/session-audit.mjs",
+        "findings in Problems"
+      ],
+      "done_when": "audit on the owner's sessions lists the known issues; tests",
+      "status": "done",
+      "log": [
+        "2026-11-10: done; live suite 7/7 on nvidia/nemotron-3-ultra-550b-a55b:free after stealth/crouton-alpha was retired"
+      ]
+    },
+    {
+      "id": "model-fallback",
+      "title": "Backup models with health: switch on retired/rate-limited/failing, cool down, show and log",
+      "deps": [
+        "merge"
+      ],
+      "gate": "commit",
+      "steps": [
+        "chatWithFallback in the loop",
+        "per-model cooldowns",
+        "setting fallbackModels + vetted defaults via live smoke"
+      ],
+      "done_when": "tests; live smoke on each backup",
+      "status": "done",
+      "log": [
+        "2026-11-10 start",
+        "2026-11-10 done"
+      ]
+    },
+    {
+      "id": "notify",
+      "title": "Notifications: automation FAIL lines, did-nothing runs, morning brief; desktop and Telegram",
+      "deps": [
+        "merge"
+      ],
+      "gate": "commit",
+      "steps": [
+        "global live event stream for the page",
+        "Telegram notify to allowed private chats",
+        "morning brief without a model"
+      ],
+      "done_when": "tests; real-browser notification check",
+      "status": "done",
+      "log": [
+        "2026-11-10 start",
+        "2026-11-10 done"
+      ]
+    },
+    {
+      "id": "checkpoints",
+      "title": "Changes card and undo for the agent's file edits",
+      "deps": [
+        "merge"
+      ],
+      "gate": "commit",
+      "steps": [
+        "record before/after for write_file/edit_file/image_gen",
+        "diff view, undo task or file, conflict check",
+        "list bash commands that cannot be undone"
+      ],
+      "done_when": "tests; real-UI undo check",
+      "status": "done",
+      "log": [
+        "2026-11-10 start",
+        "2026-11-10 done"
+      ]
+    },
+    {
+      "id": "accounts-core",
+      "title": "Accounts store, environments, checks, sign-in",
+      "deps": [
+        "merge"
+      ],
+      "gate": "commit",
+      "steps": [
+        "src/accounts.js",
+        "tests with fake CLIs"
+      ],
+      "done_when": "tests",
+      "status": "done",
+      "log": [
+        "2026-11-10 start",
+        "2026-11-10 done"
+      ]
+    },
+    {
+      "id": "accounts-wire",
+      "title": "Engines and WorkMate loop run under the chosen account; API",
+      "deps": [
+        "accounts-core"
+      ],
+      "gate": "commit",
+      "steps": [
+        "engines env + resume per account",
+        "agent WorkMate key accounts",
+        "server routes, session account"
+      ],
+      "done_when": "tests",
+      "status": "done",
+      "log": [
+        "2026-11-10 done"
+      ]
+    },
+    {
+      "id": "accounts-ui",
+      "title": "Accounts sheet and Run-on picker",
+      "deps": [
+        "accounts-wire"
+      ],
+      "gate": "commit",
+      "steps": [
+        "cards per engine, account rows, status, actions",
+        "composer picker popover"
+      ],
+      "done_when": "real-browser checks with real clicks",
+      "status": "done",
+      "log": [
+        "2026-11-10 start",
+        "2026-11-10 done"
+      ]
+    },
+    {
+      "id": "accounts-live",
+      "title": "Live checks and deploy",
+      "deps": [
+        "accounts-ui"
+      ],
+      "gate": "commit",
+      "steps": [
+        "claude auth status, codex login status, OpenRouter key info",
+        "merge, deploy"
+      ],
+      "done_when": "live app shows real account status",
+      "status": "done",
+      "log": [
+        "2026-11-10 start",
+        "2026-11-10 done"
+      ]
+    },
+    {
+      "id": "wb2-recon",
+      "title": "Study WorkBuddy 5.9.4 with REA and write the gap table",
+      "deps": [
+        "accounts-live"
+      ],
+      "gate": "plan",
+      "steps": [
+        "REA analyze app.asar (summary), read cli/product.json and resources",
+        "knowledge/workbuddy-5.9.4-gap.md"
+      ],
+      "done_when": "gap table committed",
+      "status": "done",
+      "log": [
+        "2026-11-10 start",
+        "2026-11-10 done"
+      ]
+    },
+    {
+      "id": "wb2-compact",
+      "title": "Context compaction: model summary replaces old turns, auto and /compact",
+      "deps": [
+        "wb2-recon"
+      ],
+      "gate": "commit",
+      "steps": [
+        "src/compact.js: cut at a user turn, summarize, archive the removed messages",
+        "auto-trigger in runTurn before a model call when over 60% of the budget, bounded to 2 per turn",
+        "tests: pairing stays valid, summary replaces, archive written, no loop"
+      ],
+      "done_when": "a long conversation shrinks and keeps working; test fails without it",
+      "status": "done",
+      "log": [
+        "2026-11-10 start",
+        "2026-11-10 done"
+      ]
+    },
+    {
+      "id": "wb2-commands",
+      "title": "Slash commands: /compact /init /security-review /style /help",
+      "deps": [
+        "wb2-compact"
+      ],
+      "gate": "commit",
+      "steps": [
+        "src/commands.js parse + expand",
+        "hook at the top of runTurn (top level, own loop)",
+        "tests"
+      ],
+      "done_when": "each command works through runTurn; unknown command is explained",
+      "status": "done",
+      "log": [
+        "2026-11-10 done"
+      ]
+    },
+    {
+      "id": "wb2-styles",
+      "title": "Output styles: default, concise, proactive, explanatory, learning",
+      "deps": [
+        "wb2-commands"
+      ],
+      "gate": "commit",
+      "steps": [
+        "style text in buildSystemPrompt; session.style via /style; default from settings",
+        "tests"
+      ],
+      "done_when": "the style reaches the system prompt; a bad name is refused",
+      "status": "done",
+      "log": [
+        "2026-11-10 done"
+      ]
+    },
+    {
+      "id": "wb2-toolsearch",
+      "title": "Tool search: defer MCP/browser/computer schemas until asked for",
+      "deps": [
+        "wb2-recon"
+      ],
+      "gate": "commit",
+      "steps": [
+        "tool_search tool; schemas loaded per turn state",
+        "only when extra tools exceed a threshold",
+        "tests with 30 fake tools: smaller request, calling a deferred tool works after search"
+      ],
+      "done_when": "request tool schema size drops; behaviour unchanged",
+      "status": "done",
+      "log": [
+        "2026-11-10 done"
+      ]
+    },
+    {
+      "id": "wb2-ship",
+      "title": "Docs, deploy, live check",
+      "deps": [
+        "wb2-compact",
+        "wb2-commands",
+        "wb2-styles",
+        "wb2-toolsearch"
+      ],
+      "gate": "commit",
+      "steps": [
+        "CONTEXT.md, AGENTS_LEARNING.md, graph regenerated",
+        "scripts/deploy-local.sh",
+        "live check against the real model"
+      ],
+      "done_when": "deployed and verified",
+      "status": "done",
+      "log": [
+        "2026-11-10 start",
+        "2026-11-10 done"
+      ]
+    },
+    {
+      "id": "wb2-worktree",
+      "title": "Git worktree isolation tool (enter/leave)",
+      "deps": [
+        "wb2-ship"
+      ],
+      "gate": "plan",
+      "steps": [
+        "deferred: changes session.workspace; needs a design with the folder-rebind rule and undo; not safe to rush"
+      ],
+      "done_when": "design accepted by the owner or the blocker removed",
+      "status": "todo",
+      "log": [
+        "2026-11-10 deferred: changes session.workspace; needs a design with the folder-rebind rule and undo; not safe to rush"
+      ]
+    },
+    {
+      "id": "wb2-forms",
+      "title": "Structured-input forms (AskUserForStructuredInput)",
+      "deps": [
+        "wb2-ship"
+      ],
+      "gate": "plan",
+      "steps": [
+        "deferred: needs a UI card and answer schema; ask_user covers choices today"
+      ],
+      "done_when": "design accepted by the owner or the blocker removed",
+      "status": "done",
+      "log": [
+        "2026-11-10 deferred: needs a UI card and answer schema; ask_user covers choices today",
+        "2026-11-10 superseded by wb3-forms"
+      ]
+    },
+    {
+      "id": "wb2-workflow",
+      "title": "Deterministic workflow engine (like deep-research.workflow.js)",
+      "deps": [
+        "wb2-ship"
+      ],
+      "gate": "plan",
+      "steps": [
+        "deferred: design first: step types, parallel fan-out, bounds; the deep-research skill covers the main case"
+      ],
+      "done_when": "design accepted by the owner or the blocker removed",
+      "status": "done",
+      "log": [
+        "2026-11-10 deferred: design first: step types, parallel fan-out, bounds; the deep-research skill covers the main case",
+        "2026-11-10 superseded by wb3-playbooks (own design: receipts, not a copy of a workflow runner)"
+      ]
+    },
+    {
+      "id": "wb2-lsp",
+      "title": "LSP code intelligence tool",
+      "deps": [
+        "wb2-ship"
+      ],
+      "gate": "plan",
+      "steps": [
+        "deferred: per-language servers to install: owner decision (download gate)"
+      ],
+      "done_when": "design accepted by the owner or the blocker removed",
+      "status": "todo",
+      "log": [
+        "2026-11-10 deferred: per-language servers to install: owner decision (download gate)"
+      ]
+    },
+    {
+      "id": "wb2-media",
+      "title": "view_image, image edit, video, audio transcription",
+      "deps": [
+        "wb2-ship"
+      ],
+      "gate": "plan",
+      "steps": [
+        "deferred: needs a multimodal/other model per capability; paid-model gate"
+      ],
+      "done_when": "design accepted by the owner or the blocker removed",
+      "status": "todo",
+      "log": [
+        "2026-11-10 deferred: needs a multimodal/other model per capability; paid-model gate"
+      ]
+    },
+    {
+      "id": "wb2-teams",
+      "title": "Agent teams and A2A",
+      "deps": [
+        "wb2-ship"
+      ],
+      "gate": "plan",
+      "steps": [
+        "deferred: no second agent runtime to talk to yet"
+      ],
+      "done_when": "design accepted by the owner or the blocker removed",
+      "status": "todo",
+      "log": [
+        "2026-11-10 deferred: no second agent runtime to talk to yet"
+      ]
+    },
+    {
+      "id": "wb2-im",
+      "title": "More IM channels (WeCom, Lark, DingTalk, QQ, Discord)",
+      "deps": [
+        "wb2-ship"
+      ],
+      "gate": "plan",
+      "steps": [
+        "deferred: need real accounts to verify: not verifiable here"
+      ],
+      "done_when": "design accepted by the owner or the blocker removed",
+      "status": "todo",
+      "log": [
+        "2026-11-10 deferred: need real accounts to verify: not verifiable here"
+      ]
+    },
+    {
+      "id": "wb2-bash-sandbox",
+      "title": "OS sandbox for the bash tool (sandbox-exec)",
+      "deps": [
+        "wb2-ship"
+      ],
+      "gate": "plan",
+      "steps": [
+        "deferred: ai-digest runs write nvm/pnpm caches; needs a profile proven against the real automation first"
+      ],
+      "done_when": "design accepted by the owner or the blocker removed",
+      "status": "done",
+      "log": [
+        "2026-11-10 deferred: ai-digest runs write nvm/pnpm caches; needs a profile proven against the real automation first",
+        "2026-11-11 superseded by sec2-sandbox (decided: sandbox by default, escape = separate approval)"
+      ]
+    },
+    {
+      "id": "wb3-playbooks",
+      "title": "Playbooks with receipts: deterministic multi-step runs that only count a step as done when its receipt verifies",
+      "deps": [
+        "wb2-ship"
+      ],
+      "gate": "commit",
+      "steps": [
+        "src/receipts.js (file/http/command checks)",
+        "src/playbooks.js (load, validate, run with bounded retries)",
+        "/playbook command, FAIL/PASS lines so automations alert",
+        "tests incl. a failing receipt and a retry that fixes it"
+      ],
+      "done_when": "a playbook run reports verified/failed/unverified per step from checks the engine ran itself",
+      "status": "done",
+      "log": [
+        "2026-11-10 start",
+        "2026-11-10 done"
+      ]
+    },
+    {
+      "id": "wb3-forms",
+      "title": "Structured input: ask_form tool and a form card",
+      "deps": [
+        "wb3-playbooks"
+      ],
+      "gate": "commit",
+      "steps": [
+        "ask_form tool: typed fields, validated answer JSON",
+        "UI card + channel fallback text",
+        "tests"
+      ],
+      "done_when": "the agent can collect several typed answers in one step",
+      "status": "done",
+      "log": [
+        "2026-11-10 done"
+      ]
+    },
+    {
+      "id": "wb3-memory-review",
+      "title": "Memory review: list, search, delete notes in the UI",
+      "deps": [
+        "wb3-forms"
+      ],
+      "gate": "commit",
+      "steps": [
+        "API: list/delete memory notes",
+        "UI list in the memory sheet"
+      ],
+      "done_when": "a note can be deleted from the UI; test",
+      "status": "done",
+      "log": [
+        "2026-11-10 done"
+      ]
+    },
+    {
+      "id": "wb3-ship",
+      "title": "Docs, deploy, live check",
+      "deps": [
+        "wb3-playbooks",
+        "wb3-forms",
+        "wb3-memory-review"
+      ],
+      "gate": "commit",
+      "steps": [
+        "CONTEXT, AGENTS_LEARNING, graph",
+        "deploy, live run of a playbook on the real model"
+      ],
+      "done_when": "deployed and verified",
+      "status": "done",
+      "log": [
+        "2026-11-10 start",
+        "2026-11-10 done"
+      ]
+    },
+    {
+      "id": "wb4-claims",
+      "title": "Claim checker: an answer that says it created a file is checked against the disk; one bounded correction",
+      "deps": [
+        "wb3-ship"
+      ],
+      "gate": "commit",
+      "steps": [
+        "src/claims.js: verbs + path tokens, workspace-confined",
+        "hook at the final answer in runTurn (top level, agent mode), once per message",
+        "tests: unit + through the loop"
+      ],
+      "done_when": "a false 'I created X' is caught and corrected before the turn ends",
+      "status": "done",
+      "log": [
+        "2026-11-10 start",
+        "2026-11-10 done"
+      ]
+    },
+    {
+      "id": "wb4-recall",
+      "title": "recall tool: BM25 over past tasks and memory so the agent remembers earlier work",
+      "deps": [
+        "wb3-ship"
+      ],
+      "gate": "commit",
+      "steps": [
+        "src/recall.js: tokenizer, BM25, mtime-cached index over sessions and memory",
+        "recall tool (read), prompt hint",
+        "tests incl. ranking, scope, caching, untrusted-data framing"
+      ],
+      "done_when": "the agent can find what was decided in an earlier task",
+      "status": "done",
+      "log": [
+        "2026-11-10 start",
+        "2026-11-10 done"
+      ]
+    },
+    {
+      "id": "wb4-ship",
+      "title": "Docs, deploy, live check",
+      "deps": [
+        "wb4-claims",
+        "wb4-recall"
+      ],
+      "gate": "commit",
+      "steps": [
+        "CONTEXT, AGENTS_LEARNING, graph",
+        "deploy; live recall on the real sessions"
+      ],
+      "done_when": "deployed and verified",
+      "status": "done",
+      "log": [
+        "2026-11-10 start",
+        "2026-11-10 done"
+      ]
+    },
+    {
+      "id": "sec-audit-1",
+      "title": "Security and bug audit: attack surfaces, probes, fixes",
+      "deps": [
+        "wb4-ship"
+      ],
+      "gate": "commit",
+      "steps": [
+        "threat model: web page, API, files, network, processes, model-controlled inputs, untrusted folders",
+        "probe scripts scripts/audit-*.mjs (npm run audit:security)",
+        "fix every finding with a regression test",
+        "knowledge/security-audit-2026-11-11.md"
+      ],
+      "done_when": "all probes hold; findings and residual risks written down",
+      "status": "done",
+      "log": [
+        "2026-11-11 start",
+        "2026-11-11 done"
+      ]
+    },
+    {
+      "id": "sec2-sandbox",
+      "title": "Bash and background jobs run in an OS sandbox by default; escaping it is a separate, stronger approval",
+      "deps": [
+        "sec-audit-1"
+      ],
+      "gate": "commit",
+      "steps": [
+        "src/sandbox.js: sandbox-exec profile (writes: workspace, temp, tool caches; reads denied: keys, WorkMate secrets, shell rc, keychain)",
+        "bash/job wrappers, unsandboxed flag with its own approval name, never 'always'",
+        "prove against the real ai-digest harness and tests incl. escape attempts"
+      ],
+      "done_when": "a command cannot write outside the workspace or read WorkMate's keys; the real harness still passes",
+      "status": "done",
+      "log": [
+        "2026-11-11 start",
+        "2026-11-11 done"
+      ]
+    },
+    {
+      "id": "sec2-taint",
+      "title": "Taint gate: after untrusted web content entered a run, unattended bash has no network unless the automation opted in; approval cards say so",
+      "deps": [
+        "sec2-sandbox"
+      ],
+      "gate": "commit",
+      "steps": [
+        "taint flag from untrusted tool results",
+        "network-deny profile variant",
+        "automation option networkAfterWeb",
+        "approval card note",
+        "tests"
+      ],
+      "done_when": "an injected instruction cannot exfiltrate through bash in an unattended run",
+      "status": "done",
+      "log": [
+        "2026-11-11 done"
+      ]
+    },
+    {
+      "id": "sec2-injection",
+      "title": "Injection signals: hidden Unicode stripped, instruction-like text flagged in untrusted content",
+      "deps": [
+        "sec2-taint"
+      ],
+      "gate": "commit",
+      "steps": [
+        "src/injection.js",
+        "apply to web_fetch, search, browser, MCP results",
+        "warn-only (precision): note to the model and a diagnostic for the user",
+        "tests with real attack strings and benign pages"
+      ],
+      "done_when": "a hidden-prompt page is flagged and its invisible text removed; a normal page is untouched",
+      "status": "done",
+      "log": [
+        "2026-11-11 start",
+        "2026-11-11 done"
+      ]
+    },
+    {
+      "id": "sec2-proxy",
+      "title": "Browser traffic through a pinning proxy (closes DNS rebinding)",
+      "deps": [
+        "sec2-injection"
+      ],
+      "gate": "commit",
+      "steps": [
+        "local forward proxy: resolve once, check, connect to the checked address; CONNECT for https",
+        "Chrome --proxy-server with loopback not bypassed",
+        "tests: a host that rebinds between two lookups is refused"
+      ],
+      "done_when": "Chrome cannot reach an address the check did not see",
+      "status": "done",
+      "log": [
+        "2026-11-11 start",
+        "2026-11-11 done"
+      ]
+    },
+    {
+      "id": "sec2-versions",
+      "title": "Runtime patch-level check: Electron and Chrome age against the registry, shown in the session audit",
+      "deps": [
+        "sec2-proxy"
+      ],
+      "gate": "commit",
+      "steps": [
+        "scripts/check-versions.mjs + src/versions.js",
+        "wired into session-audit and the morning brief",
+        "tests with a stub registry"
+      ],
+      "done_when": "an outdated Electron/Chrome is reported, not silent",
+      "status": "done",
+      "log": [
+        "2026-11-11 start",
+        "2026-11-11 done"
+      ]
+    },
+    {
+      "id": "sec2-ship",
+      "title": "Docs, audit scripts extended, deploy, live proof on ai-digest",
+      "deps": [
+        "sec2-sandbox",
+        "sec2-taint",
+        "sec2-injection",
+        "sec2-proxy",
+        "sec2-versions"
+      ],
+      "gate": "commit",
+      "steps": [
+        "knowledge/security-audit update, CONTEXT, AGENTS_LEARNING",
+        "npm run audit:security extended",
+        "deploy; run the ai-digest harness under the sandbox"
+      ],
+      "done_when": "deployed and proven",
+      "status": "done",
+      "log": [
+        "2026-11-11 done",
+        "2026-11-11 start",
+        "2026-11-11 done"
+      ]
+    },
+    {
+      "id": "copilot-engine",
+      "title": "GitHub Copilot CLI as an engine",
+      "deps": [
+        "sec2-ship"
+      ],
+      "gate": "commit",
+      "steps": [
+        "record a real run (events, permissions, auth)",
+        "engine args, translate, sandbox, kill after result, accounts/settings/UI",
+        "tests with a fake that replays the recorded shapes",
+        "live run through WorkMate on the real binary",
+        "docs, deploy"
+      ],
+      "done_when": "a task can run on Copilot, read-only unless approved, in the OS sandbox",
+      "status": "done",
+      "log": [
+        "2026-11-11 start",
+        "2026-11-11 done"
+      ]
+    }
+  ]
 }
