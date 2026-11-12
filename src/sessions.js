@@ -73,10 +73,10 @@ const trashDir = () => path.join(userDir(), "trash", "sessions");
 export const TRASH_DAYS = 30;
 
 /** Rename or pin a saved session. Returns the updated session, or null when there is none. */
-export function updateSessionMeta(id, { title, pinned, engine, account } = {}) {
+export function updateSessionMeta(id, { title, pinned, engine, account, allowedTools } = {}) {
   const s = getSession(id);
   if (!s) return null;
-  applyMeta(s, { title, pinned, engine, account });
+  applyMeta(s, { title, pinned, engine, account, allowedTools });
   // The list is ordered by activity (file time); renaming or pinning is not activity, so keep the old time.
   const f = path.join(dir(), `${id}.json`);
   const before = fs.statSync(f).mtime;
@@ -86,7 +86,15 @@ export function updateSessionMeta(id, { title, pinned, engine, account } = {}) {
 }
 
 /** Validate and apply title/pinned to a session object (also used on a running session's live object). */
-export function applyMeta(s, { title, pinned, engine, account } = {}) {
+export function applyMeta(s, { title, pinned, engine, account, allowedTools } = {}) {
+  // "Always allow" can only be taken back here, never widened: granting stays an answer to an approval card.
+  if (allowedTools !== undefined) {
+    if (!Array.isArray(allowedTools) || allowedTools.some((t) => typeof t !== "string")) throw new Error("allowedTools must be a list of tool names");
+    const now = s.allowedTools || [];
+    const extra = allowedTools.filter((t) => !now.includes(t));
+    if (extra.length) throw new Error(`allowedTools can only be narrowed here (not allowed yet: ${extra.join(", ").slice(0, 200)})`);
+    s.allowedTools = now.filter((t) => allowedTools.includes(t));
+  }
   if (account !== undefined) {
     if (account !== null && !/^[a-z]+(:system|:settings|-[0-9a-f]{6})$/.test(String(account))) throw new Error("unknown account");
     s.account = account || undefined; // the agent session continues only within one account (engines.js)

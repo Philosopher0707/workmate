@@ -20,7 +20,8 @@ export function tempDirs() {
 /**
  * script: an array of steps used in order, or a function (requestBody, index) => step.
  * A step is { content?, toolCalls?: [{ name, args }] }, { status, body } for an HTTP error,
- * or { json } for a non-streaming JSON reply. Requests are recorded in `requests`.
+ * or { json } for a non-streaming JSON reply. Requests are recorded in `requests`. A step may add
+ * { usage } (sent as the provider's usage chunk) and { delayMs } (wait before answering, like a slow model).
  */
 export async function stubModel(script) {
   const requests = [];
@@ -35,6 +36,10 @@ export async function stubModel(script) {
       requests.push({ headers: req.headers, body: parsed });
       const n = i++;
       const step = typeof script === "function" ? script(parsed, n) : script[Math.min(n, script.length - 1)];
+      if (step.delayMs && !step._waited) { setTimeout(() => answer(step), step.delayMs); return; }
+      answer(step);
+      function answer(step) {
+      if (res.destroyed) return; // the client gave up (a stopped run) while this step was waiting
       if (step.status) { res.writeHead(step.status, { "content-type": "application/json" }); return res.end(step.body || "{}"); }
       if (step.json) { res.writeHead(200, { "content-type": "application/json" }); return res.end(JSON.stringify(step.json)); }
       res.writeHead(200, { "content-type": "text/event-stream" });
@@ -52,7 +57,9 @@ export async function stubModel(script) {
         send({ choices: [{ delta: { tool_calls: [{ index: idx, function: { arguments: args.slice(5) } }] } }] });
       });
       send({ choices: [{ delta: {}, finish_reason: step.toolCalls ? "tool_calls" : "stop" }] });
+      if (step.usage) send({ choices: [], usage: step.usage, provider: "StubProvider", model: "stub/served-model" });
       res.end("data: [DONE]\n\n");
+      }
     });
   });
   await new Promise((r) => server.listen(0, "127.0.0.1", r));

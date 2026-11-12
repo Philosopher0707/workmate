@@ -1,0 +1,233 @@
+// Glass box (knowledge/glass-box-design.md): nothing the agent does is hidden. Sub-agents are announced, stream their
+// own steps, can be stopped one by one and leave a record with the task; every model call says what it carried and
+// what it cost; every tool row says who let it run. Drives the real loop and the real server against a stub model.
+import { test, after } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { tempDirs, stubModel, testConfig } from "./helpers.js";
+import { runTurn, capTranscript, keepSubagent, forModel } from "../src/agent.js";
+import { createSession, getSession, saveSession } from "../src/sessions.js";
+import { memoryDir } from "../src/memory.js";
+import { startServer } from "../src/server.js";
+
+const dirs = tempDirs();
+after(() => dirs.cleanup());
+
+const isChild = (body) => body.messages[0].content.includes("<subagent>");
+const childPrompt = (body) => body.messages[1].content;
+
+async function turn(script, opts = {}) {
+  const stub = await stubModel(script);
+  const session = opts.session || createSession(dirs.workspace);
+  const events = [];
+  try {
+    const outcome = await runTurn({ session, text: opts.text || "go", mode: opts.mode || "agent", config: { ...testConfig(stub.apiBase), ...(opts.config || {}) }, emit: (e) => { events.push(e); opts.onEvent?.(e); }, approve: opts.approve, ask: opts.ask, controls: opts.controls });
+    return { outcome, events, requests: stub.requests, session: getSession(session.id), live: session };
+  } finally { await stub.close(); }
+}
+
+test("sub-agents are announced, stream their own steps under their own id, and leave a record with the task", async () => {
+  fs.writeFileSync(path.join(dirs.workspace, "alpha.txt"), "alpha facts");
+  const r = await turn((body) => {
+    if (!isChild(body)) return body.messages.some((m) => m.role === "tool") ? { content: "Combined." } : { toolCalls: [{ name: "task", args: { tasks: [{ description: "alpha", prompt: "find alpha" }, { description: "beta", prompt: "find beta" }] } }] };
+    if (childPrompt(body).includes("alpha")) return body.messages.some((m) => m.role === "tool") ? { content: "report alpha", usage: { prompt_tokens: 50, completion_tokens: 5, cost: 0.001 } } : { toolCalls: [{ name: "read_file", args: { path: "alpha.txt" } }], usage: { prompt_tokens: 40, completion_tokens: 3, cost: 0.002 } };
+    return { content: "report beta" };
+  });
+  assert.equal(r.outcome, "completed");
+  const cards = r.events.filter((e) => e.type === "subagent");
+  const queued = cards.filter((e) => e.status === "queued");
+  assert.deepEqual(queued.map((e) => [e.index, e.description, e.prompt]), [[0, "alpha", "find alpha"], [1, "beta", "find beta"]], "the whole fan-out is shown before anything runs");
+  assert.ok(queued.every((e) => e.parallel === 2 && e.sub.endsWith(`:${e.index}`) && e.call));
+  const alpha = queued[0].sub;
+  const own = r.events.filter((e) => e.type === "sub" && e.sub === alpha).map((e) => e.e.type);
+  for (const t of ["turn", "context", "tool_call", "tool_result", "text", "usage"]) assert.ok(own.includes(t), `alpha's own ${t} is shown`);
+  assert.ok(!r.events.some((e) => e.type === "tool_result" && e.name === "read_file"), "a child's tool step is never shown as the main agent's");
+  const done = cards.find((e) => e.sub === alpha && e.status === "completed");
+  assert.equal(done.turns, 2); assert.equal(done.tools, 1);
+  assert.deepEqual(done.usage, { input: 90, output: 8, cost: 0.003 });
+  assert.match(done.report, /^## alpha \(completed\)\nreport alpha/);
+  assert.equal(typeof done.ms, "number");
+  const kept = r.session.subagents;
+  assert.equal(kept.length, 2);
+  const ka = kept.find((k) => k.sub === alpha);
+  assert.equal(ka.prompt, "find alpha");
+  assert.equal(ka.transcript[0].content, "find alpha");
+  assert.ok(ka.transcript.some((m) => m.role === "tool" && m.content.includes("alpha facts")), "the child's tool output is kept for review");
+  assert.equal(ka.type, undefined);
+});
+
+test("stopping one sub-agent ends only it, and the main agent is told it was stopped", async () => {
+  const controls = new Map();
+  let stopAt = 0;
+  const started = Date.now();
+  const r = await turn((body) => {
+    if (!isChild(body)) return body.messages.some((m) => m.role === "tool") ? { content: "Combined." } : { toolCalls: [{ name: "task", args: { tasks: [{ description: "slow", prompt: "slow one" }, { description: "fast", prompt: "fast one" }] } }] };
+    return childPrompt(body).includes("slow") ? { content: "never seen", delayMs: 8000 } : { content: "fast report" };
+  }, { controls, onEvent: (e) => { if (e.type === "subagent" && e.status === "running" && e.index === 0) setTimeout(() => { stopAt = Date.now(); controls.get(e.sub)(); }, 150); } });
+  assert.equal(r.outcome, "completed");
+  assert.ok(Date.now() - started < 6000, "the slow child was cut short, not waited for");
+  assert.ok(stopAt > 0);
+  const final = r.events.filter((e) => e.type === "subagent" && e.status !== "queued" && e.status !== "running");
+  assert.deepEqual(final.map((e) => [e.description, e.status]).sort(), [["fast", "completed"], ["slow", "stopped"]]);
+  const told = r.requests.at(-1).body.messages.find((m) => m.role === "tool").content;
+  assert.match(told, /## slow \(stopped\)/);
+  assert.match(told, /stopped by the user before it finished/);
+  assert.match(told, /## fast \(completed\)\nfast report/);
+  assert.equal(controls.size, 0, "no stop handle outlives its sub-agent");
+});
+
+test("a queued sub-agent stopped before its turn never runs", async () => {
+  const controls = new Map();
+  const r = await turn((body) => {
+    if (!isChild(body)) return body.messages.some((m) => m.role === "tool") ? { content: "Combined." } : { toolCalls: [{ name: "task", args: { tasks: [{ description: "first", prompt: "first one" }, { description: "second", prompt: "second one" }] } }] };
+    return { content: `${childPrompt(body)} done`, delayMs: 200 };
+  }, { controls, config: { subagentParallel: 1 }, onEvent: (e) => { if (e.type === "subagent" && e.status === "queued" && e.index === 1) controls.get(e.sub)(); } });
+  assert.equal(r.outcome, "completed");
+  assert.ok(!r.requests.some((q) => isChild(q.body) && childPrompt(q.body).includes("second")), "the stopped child never reached the model");
+  const second = r.events.find((e) => e.type === "subagent" && e.index === 1 && e.status === "stopped");
+  assert.match(second.report, /before it started/);
+  assert.ok(!r.events.some((e) => e.type === "subagent" && e.index === 1 && e.status === "running"));
+});
+
+test("each model call is announced with its turn, what it carried, and what it cost", async () => {
+  fs.mkdirSync(memoryDir("project", dirs.workspace), { recursive: true });
+  fs.writeFileSync(path.join(memoryDir("project", dirs.workspace), "MEMORY.md"), "The report goes in out/.\n");
+  const r = await turn([{ content: "Hello.", usage: { prompt_tokens: 120, completion_tokens: 7, cost: 0.0001, prompt_tokens_details: { cached_tokens: 100 } } }]);
+  const t = r.events.find((e) => e.type === "turn");
+  assert.deepEqual([t.n, t.max], [1, testConfig("x").maxTurns]);
+  const c = r.events.find((e) => e.type === "context");
+  assert.ok(["identity", "environment", "mode", "memory"].every((tag) => c.system.some((sec) => sec.tag === tag && sec.chars > 0)));
+  assert.ok(c.memory.some((m) => m.scope === "project" && m.file.endsWith("MEMORY.md") && m.chars > 10), "the memory file that reached the prompt is named");
+  assert.ok(c.tools.includes("read_file") && c.tools.includes("task"));
+  assert.equal(c.messages, 2);
+  assert.equal(c.omitted, 0);
+  const u = r.events.find((e) => e.type === "usage");
+  assert.deepEqual({ ...u, chosen: undefined }, { type: "usage", turn: 1, input: 120, output: 7, cached: 100, cost: 0.0001, provider: "StubProvider", model: "stub/served-model", chosen: undefined });
+  assert.ok(r.events.indexOf(t) < r.events.findIndex((e) => e.type === "text"), "the turn is announced before its text streams");
+  assert.equal(r.session.lastPrompt.system, r.requests[0].body.messages[0].content, "the kept prompt is exactly what was sent");
+  assert.deepEqual(r.session.lastPrompt.tools, r.requests[0].body.tools.map((x) => x.function.name));
+});
+
+test("every tool row says who let it run", async () => {
+  const gates = async (approve, ask, session) => (await turn([
+    { toolCalls: [{ name: "read_file", args: { path: "alpha.txt" } }, { name: "write_file", args: { path: "g.txt", content: "x" } }] },
+    { content: "ok" },
+  ], { approve, ask, session })).events.filter((e) => e.type === "tool_result").map((e) => [e.name, e.gate]);
+  const ask = async () => "";
+  assert.deepEqual(await gates(async () => true, ask), [["read_file", "free"], ["write_file", "you"]]);
+  assert.deepEqual(await gates(async () => true, undefined), [["read_file", "free"], ["write_file", "rule"]], "an automation's list approved it");
+  assert.deepEqual(await gates(async () => false, ask), [["read_file", "free"], ["write_file", "declined"]]);
+  assert.deepEqual(await gates(async () => "Refused: not on this automation's list", undefined), [["read_file", "free"], ["write_file", "refused"]]);
+  assert.deepEqual(await gates(undefined, undefined), [["read_file", "free"], ["write_file", "refused"]]);
+  const s = createSession(dirs.workspace);
+  assert.deepEqual(await gates(async () => "always", ask, s), [["read_file", "free"], ["write_file", "you"]]);
+  assert.deepEqual(await gates(async () => { throw new Error("must not be asked"); }, ask, s), [["read_file", "free"], ["write_file", "always"]]);
+  const r = await turn([{ toolCalls: [{ name: "read_file", args: { path: "alpha.txt" } }] }, { content: "ok" }]);
+  assert.equal(typeof r.events.find((e) => e.type === "tool_result").ms, "number");
+});
+
+test("a command's row says whether it ran in the sandbox and with network", async () => {
+  const r = await turn([{ toolCalls: [{ name: "bash", args: { command: "echo hi" } }] }, { content: "ok" }], { approve: async () => true, ask: async () => "" });
+  const info = r.events.find((e) => e.type === "tool_info");
+  const call = r.events.find((e) => e.type === "tool_call" && e.name === "bash");
+  assert.equal(info.id, call.id);
+  assert.equal(info.network, true);
+  assert.equal(info.sandbox, process.platform === "darwin" && process.env.WORKMATE_BASH_SANDBOX !== "0");
+});
+
+test("requests carry only what the provider needs: WorkMate's own fields never leave the app", async () => {
+  const s = createSession(dirs.workspace);
+  s.messages.push({ role: "user", compacted: true, meta: { by: "workmate", kind: "compaction" }, content: "[Summary of the earlier conversation] facts" }, { role: "assistant", content: "noted" });
+  saveSession(s);
+  const r = await turn([{ content: "ok" }], { session: s, text: "next" });
+  const body = r.requests[0].body;
+  assert.ok(!JSON.stringify(body.messages).includes('"meta"') && !JSON.stringify(body.messages).includes('"compacted"'));
+  assert.deepEqual(Object.keys(body).sort(), ["max_tokens", "messages", "model", "stream", "tools"], "no new request fields for an ordinary turn");
+  assert.ok(r.session.messages[0].meta, "the stored history keeps the mark");
+  const plain = [{ role: "user", content: "a" }];
+  assert.equal(forModel(plain)[0], plain[0], "messages without bookkeeping are passed through untouched");
+});
+
+test("kept transcripts stay inside their bounds", () => {
+  const big = "x".repeat(10000);
+  const t = capTranscript([{ role: "user", content: "task" }, { role: "tool", tool_call_id: "c1", content: big }, { role: "assistant", content: "done" }]);
+  assert.ok(t[1].content.length < 4100 && /more characters not kept/.test(t[1].content));
+  const many = [{ role: "user", content: "task" }, ...Array.from({ length: 50 }, (_, i) => ({ role: "tool", tool_call_id: `c${i}`, content: big })), { role: "assistant", content: "final" }];
+  const capped = capTranscript(many, 30000);
+  assert.ok(JSON.stringify(capped).length < 36000);
+  assert.equal(capped[0].content, "task"); assert.equal(capped.at(-1).content, "final");
+  assert.match(capped[1].content, /earlier steps not kept/);
+  const s = { subagents: [] };
+  keepSubagent(s, { sub: "a", report: "ra", transcript: [{ role: "user", content: "y".repeat(800) }] }, 1000);
+  keepSubagent(s, { sub: "b", report: "rb", transcript: [{ role: "user", content: "z".repeat(800) }] }, 1000);
+  assert.equal(s.subagents[0].transcript, undefined); assert.equal(s.subagents[0].transcriptDropped, true); assert.equal(s.subagents[0].report, "ra");
+  assert.ok(s.subagents[1].transcript, "the newest record keeps its transcript");
+  const eph = { ephemeral: true }; keepSubagent(eph, { sub: "c" }); assert.equal(eph.subagents, undefined);
+});
+
+test("over HTTP: stop one sub-agent of a running task; replay merges its streamed text; always-allow can be taken back, never widened", async () => {
+  const stub = await stubModel((body) => {
+    if (isChild(body)) return childPrompt(body).includes("slow") ? { content: "never", delayMs: 8000 } : { content: "fast report ".repeat(12) };
+    const lastMsg = body.messages.at(-1);
+    if (lastMsg.role === "tool" && lastMsg.content.includes("## fast")) return { content: "Combined.", delayMs: 1500 };
+    if (lastMsg.role === "tool") return { content: "wrote it" };
+    return /write/.test(body.messages.at(-1).content) ? { toolCalls: [{ name: "write_file", args: { path: "w.txt", content: "w" } }] } : { toolCalls: [{ name: "task", args: { tasks: [{ description: "slow", prompt: "slow one" }, { description: "fast", prompt: "fast one" }] } }] };
+  });
+  const srv = await startServer({ workspace: dirs.workspace, config: testConfig(stub.apiBase), port: 0, scheduler: false, mcp: false, channels: false });
+  const call = (p, init = {}) => fetch(new URL(p, srv.url), { ...init, headers: { "content-type": "application/json", "x-workmate-token": srv.token, ...(init.headers || {}) } });
+  try {
+    const s = await (await call("/api/sessions", { method: "POST" })).json();
+    const res = await call(`/api/sessions/${s.id}/messages`, { method: "POST", body: JSON.stringify({ text: "research", mode: "agent" }) });
+    const reader = res.body.getReader(); const dec = new TextDecoder(); let buf = ""; const seen = [];
+    let replay = null;
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buf += dec.decode(value, { stream: true });
+      let i;
+      while ((i = buf.indexOf("\n\n")) >= 0) {
+        const e = JSON.parse(buf.slice(6, i)); buf = buf.slice(i + 2); seen.push(e);
+        if (e.type === "subagent" && e.status === "running" && e.description === "slow") {
+          assert.equal((await call(`/api/sessions/${s.id}/subagents/${encodeURIComponent("nope:9")}/stop`, { method: "POST" })).status, 404);
+          const r = await call(`/api/sessions/${s.id}/subagents/${encodeURIComponent(e.sub)}/stop`, { method: "POST" });
+          assert.deepEqual(await r.json(), { ok: true, stopped: true });
+        }
+        if (e.type === "subagent" && e.description === "fast" && e.status === "completed" && !replay) {
+          // A second page attaching now gets the fast sub-agent's text as one merged event, not token by token.
+          const r2 = await call(`/api/sessions/${s.id}/events`);
+          const rd = r2.body.getReader(); let b2 = ""; replay = [];
+          while (!replay.some((x) => x.type === "subagent" && x.description === "fast" && x.status === "completed")) {
+            const { value: v } = await rd.read(); b2 += dec.decode(v, { stream: true });
+            let j; while ((j = b2.indexOf("\n\n")) >= 0) { replay.push(JSON.parse(b2.slice(6, j))); b2 = b2.slice(j + 2); }
+          }
+          await rd.cancel();
+        }
+      }
+    }
+    assert.ok(seen.filter((e) => e.type === "sub" && e.e.type === "text").length > 3, "the live page saw the text stream in pieces");
+    const fastSub = seen.find((e) => e.type === "subagent" && e.description === "fast").sub;
+    const merged = replay.filter((e) => e.type === "sub" && e.sub === fastSub && e.e.type === "text");
+    assert.equal(merged.length, 1);
+    assert.equal(merged[0].e.delta, "fast report ".repeat(12));
+    assert.deepEqual(seen.filter((e) => e.type === "subagent" && !["queued", "running"].includes(e.status)).map((e) => [e.description, e.status]).sort(), [["fast", "completed"], ["slow", "stopped"]]);
+    assert.equal(seen.at(-1).reason, "completed");
+    const kept = (await (await call(`/api/sessions/${s.id}`)).json()).subagents;
+    assert.deepEqual(kept.map((k) => k.status).sort(), ["completed", "stopped"], "both records are kept with the task");
+
+    // Always-allow: granted on a card, shown in the session, revocable, never widened by PATCH.
+    const w = await call(`/api/sessions/${s.id}/messages`, { method: "POST", body: JSON.stringify({ text: "write it", mode: "agent" }) });
+    const rd = w.body.getReader(); let b3 = "";
+    for (;;) {
+      const { value, done } = await rd.read(); if (done) break; b3 += dec.decode(value, { stream: true });
+      let j; while ((j = b3.indexOf("\n\n")) >= 0) { const e = JSON.parse(b3.slice(6, j)); b3 = b3.slice(j + 2); if (e.type === "approval") await call("/api/approvals", { method: "POST", body: JSON.stringify({ pendingId: e.pendingId, value: "always" }) }); }
+    }
+    assert.deepEqual((await (await call(`/api/sessions/${s.id}`)).json()).allowedTools, ["write_file"]);
+    const widen = await call(`/api/sessions/${s.id}`, { method: "PATCH", body: JSON.stringify({ allowedTools: ["write_file", "bash"] }) });
+    assert.equal(widen.status, 400);
+    assert.match((await widen.json()).error, /only be narrowed/);
+    const narrow = await call(`/api/sessions/${s.id}`, { method: "PATCH", body: JSON.stringify({ allowedTools: [] }) });
+    assert.equal(narrow.status, 200);
+    assert.deepEqual((await (await call(`/api/sessions/${s.id}`)).json()).allowedTools, []);
+  } finally { await srv.close(); await stub.close(); }
+});

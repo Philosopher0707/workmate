@@ -1,7 +1,7 @@
 // The agent loop: model -> tool calls -> observations -> model, until the model
 // answers without calling a tool, the turn budget runs out, or the run is aborted.
 import { streamChat } from "./llm.js";
-import { buildSystemPrompt } from "./prompt.js";
+import { buildSystemPromptParts } from "./prompt.js";
 import { compactSession, contextSize, COMPACT_TRIGGER } from "./compact.js";
 import { parseCommand, runCommand } from "./commands.js";
 import { missingClaims } from "./claims.js";
@@ -10,7 +10,7 @@ import { BUILTIN_TOOLS, ToolError, toSchema, describeError } from "./tools.js";
 import { saveSession } from "./sessions.js";
 import { schemaProblem } from "./schema.js";
 import { noteUrls } from "./provenance.js";
-import { chatWithFallback } from "./models.js";
+import { chatWithFallback, modelChain } from "./models.js";
 import { createRecorder } from "./checkpoints.js";
 import { resolveInWorkspace } from "./tools.js";
 import { runEngineTurn } from "./engines.js";
@@ -20,6 +20,14 @@ export const MODES = ["agent", "plan", "ask"];
 const KEEP_IMAGES = 2; // only the newest screenshots are sent back to the model
 const SUBAGENT_MAX_TURNS = 15;
 const SUBAGENT_STAGGER_MS = 400; // spread sub-agent starts so free-tier providers are not hit all at once
+// What is kept of a sub-agent's work with the task, so it can be reviewed after the run (bounded: a research child
+// can fetch many large pages).
+const SUB_PROMPT_CHARS = 4000; // the delegated prompt as shown on its card
+const SUB_REPORT_CHARS = 20000; // the report the main agent received
+const SUB_TOOL_CHARS = 4000; // each tool output in the kept transcript
+const SUB_TEXT_CHARS = 20000; // each assistant message in the kept transcript
+const SUB_TRANSCRIPT_CHARS = 300000; // one transcript
+const SUB_RECORDS_CHARS = 3000000; // all transcripts of one task; past it the oldest keep their report and numbers only
 const FINAL_TURN_NOTE = "[WorkMate: this is your last model turn for this message. Do not call tools. Give your best final answer now from what you already have, and say plainly what is missing or unverified.]";
 
 /** Which tools a mode offers. Ask and Plan get read-only tools; Plan may also keep a task list. */
@@ -49,7 +57,11 @@ export function mcpToTools(clients) {
   return out;
 }
 
-/** The sub-agent tool. Children read and research only: they have no approver and cannot spawn. */
+/**
+ * The sub-agent tool. Children read and research only: they have no approver and cannot spawn. Nothing they do is
+ * hidden: every task is announced (queued), each child's own events reach the page wrapped as `sub` events, each can be
+ * stopped on its own (parent.controls, keyed by its sub id), and its transcript and report are kept with the task.
+ */
 function taskTool(parent) {
   return {
     name: "task",
@@ -63,37 +75,105 @@ function taskTool(parent) {
     run: async ({ tasks }, ctx) => {
       const results = new Array(tasks.length);
       const parallel = Math.max(1, Math.min(8, Number(parent.config.subagentParallel) || 3));
+      const subOf = (i) => `${ctx.callId || "task"}:${i}`;
+      const card = (i) => ({ type: "subagent", sub: subOf(i), call: ctx.callId, index: i, description: String(tasks[i].description).slice(0, 300) });
+      // A stop can come before a child starts (it is then never run) or while it runs (its own signal is aborted).
+      const stopAsked = new Set();
+      const running = new Map(); // index -> AbortController
+      tasks.forEach((t, i) => {
+        parent.controls?.set(subOf(i), () => { stopAsked.add(i); running.get(i)?.abort(); return true; });
+        ctx.emit({ ...card(i), status: "queued", prompt: String(t.prompt).slice(0, SUB_PROMPT_CHARS), parallel: Math.min(parallel, tasks.length) });
+      });
       let next = 0;
       const worker = async (w) => {
         if (w) await new Promise((r) => setTimeout(r, w * SUBAGENT_STAGGER_MS));
         while (next < tasks.length) {
           const i = next++;
+          const sub = subOf(i);
           const child = { id: `${ctx.session.id}-sub${i}`, workspace: ctx.workspace, title: tasks[i].description, messages: [], todos: [], ephemeral: true, knownUrls: [...(ctx.session.knownUrls || [])] };
-          ctx.emit({ type: "subagent", index: i, description: tasks[i].description, status: "running" });
+          const stats = { turns: 0, tools: 0, input: 0, output: 0, cost: null };
+          const started = Date.now();
           let answer = "";
           const errors = [];
-          const outcome = await runTurn({
-            session: child, text: tasks[i].prompt, mode: "ask", depth: (parent.depth || 0) + 1,
-            config: { ...parent.config, maxTurns: Math.min(parent.config.maxTurns, SUBAGENT_MAX_TURNS) },
-            extraTools: (parent.extraTools || []).filter((t) => t.access === "read" && !t.name.startsWith("browser_") && !t.name.startsWith("computer_")),
-            chat: parent.chat, signal: ctx.signal,
-            emit: (e) => {
-              if (e.type === "text") answer += e.delta;
-              if (e.type === "assistant_done") answer += "\n";
-              if (e.type === "error") errors.push(e.message);
-              if (e.type === "notice") ctx.emit({ ...e, message: `sub-agent ${i + 1}: ${e.message}` });
-            },
-          });
+          let outcome = "stopped";
+          if (!stopAsked.has(i)) {
+            const ac = new AbortController();
+            const onParentAbort = () => ac.abort();
+            ctx.signal?.addEventListener("abort", onParentAbort, { once: true });
+            if (ctx.signal?.aborted) ac.abort();
+            running.set(i, ac);
+            ctx.emit({ ...card(i), status: "running", startedAt: new Date(started).toISOString() });
+            try {
+              outcome = await runTurn({
+                session: child, text: tasks[i].prompt, mode: "ask", depth: (parent.depth || 0) + 1,
+                config: { ...parent.config, maxTurns: Math.min(parent.config.maxTurns, SUBAGENT_MAX_TURNS) },
+                extraTools: (parent.extraTools || []).filter((t) => t.access === "read" && !t.name.startsWith("browser_") && !t.name.startsWith("computer_")),
+                chat: parent.chat, signal: ac.signal,
+                emit: (e) => {
+                  if (e.type === "text") answer += e.delta;
+                  if (e.type === "assistant_done") answer += "\n";
+                  if (e.type === "error") errors.push(e.message);
+                  if (e.type === "turn") stats.turns++;
+                  if (e.type === "tool_call") stats.tools++;
+                  if (e.type === "usage") { stats.input += e.input || 0; stats.output += e.output || 0; if (typeof e.cost === "number") stats.cost = (stats.cost || 0) + e.cost; }
+                  if (e.type === "notice" && /retrying/.test(e.message)) ctx.emit({ ...e, message: `sub-agent ${i + 1}: ${e.message}` }); // the daemon logs model retries
+                  if (e.type !== "done") ctx.emit({ type: "sub", sub, e });
+                },
+              });
+            } finally {
+              ctx.signal?.removeEventListener("abort", onParentAbort);
+              running.delete(i);
+            }
+          }
+          parent.controls?.delete(sub);
+          const status = stopAsked.has(i) ? "stopped" : outcome;
           const final = child.messages.filter((m) => m.role === "assistant" && m.content).at(-1)?.content || answer.trim();
-          const why = errors.length ? `\n(${outcome}: ${errors.at(-1)})` : "";
-          results[i] = `## ${tasks[i].description} (${outcome})\n${final || "(no answer)"}${why}`;
-          ctx.emit({ type: "subagent", index: i, description: tasks[i].description, status: outcome, ...(errors.length ? { error: errors.at(-1) } : {}) });
+          const why = status === "stopped" ? `\n(stopped by the user ${stats.turns ? "before it finished" : "before it started"})` : errors.length ? `\n(${outcome}: ${errors.at(-1)})` : "";
+          results[i] = `## ${tasks[i].description} (${status})\n${final || "(no answer)"}${why}`;
+          const ended = Date.now();
+          const record = {
+            ...card(i), status, startedAt: new Date(started).toISOString(), endedAt: new Date(ended).toISOString(), ms: ended - started,
+            turns: stats.turns, tools: stats.tools, usage: { input: stats.input, output: stats.output, ...(stats.cost !== null ? { cost: stats.cost } : {}) },
+            ...(errors.length ? { error: errors.at(-1) } : {}), report: results[i].slice(0, SUB_REPORT_CHARS),
+          };
+          keepSubagent(ctx.session, { ...record, type: undefined, prompt: String(tasks[i].prompt).slice(0, SUB_PROMPT_CHARS), transcript: capTranscript(child.messages) });
+          ctx.emit(record);
         }
       };
-      await Promise.all(Array.from({ length: Math.min(parallel, tasks.length) }, (_, w) => worker(w)));
+      try { await Promise.all(Array.from({ length: Math.min(parallel, tasks.length) }, (_, w) => worker(w))); }
+      finally { tasks.forEach((_, i) => parent.controls?.delete(subOf(i))); }
       return results.join("\n\n");
     },
   };
+}
+
+/** A sub-agent's messages, bounded for keeping: long outputs are cut, images dropped, and the middle goes first. */
+export function capTranscript(messages, limit = SUB_TRANSCRIPT_CHARS) {
+  const cut = (c, n) => (typeof c === "string" && c.length > n ? `${c.slice(0, n)}\n[… ${c.length - n} more characters not kept]` : c);
+  const out = messages.map((m) => {
+    const content = Array.isArray(m.content) ? m.content.map((p) => (p.type === "image_url" ? { type: "text", text: "[image not kept]" } : p)) : cut(m.content, m.role === "tool" ? SUB_TOOL_CHARS : SUB_TEXT_CHARS);
+    return { role: m.role, content, ...(m.tool_calls ? { tool_calls: m.tool_calls } : {}), ...(m.tool_call_id ? { tool_call_id: m.tool_call_id } : {}) };
+  });
+  let total = out.reduce((n, m) => n + JSON.stringify(m).length, 0);
+  let dropped = 0;
+  while (total > limit && out.length > 2) { total -= JSON.stringify(out.splice(1, 1)[0]).length; dropped++; }
+  if (dropped) out.splice(1, 0, { role: "note", content: `[${dropped} earlier steps not kept: a sub-agent's transcript is capped at ${limit} characters]` });
+  return out;
+}
+
+/** Keep a sub-agent's record with its task. Past the total cap the oldest records keep their report and numbers only. */
+export function keepSubagent(session, record, limit = SUB_RECORDS_CHARS) {
+  if (!session || session.ephemeral) return;
+  const list = [...(session.subagents || []), record];
+  let total = list.reduce((n, r) => n + (r.transcript ? JSON.stringify(r.transcript).length : 0), 0);
+  for (const r of list) {
+    if (total <= limit) break;
+    if (!r.transcript || r === record) continue;
+    total -= JSON.stringify(r.transcript).length;
+    delete r.transcript;
+    r.transcriptDropped = true;
+  }
+  session.subagents = list;
 }
 
 /**
@@ -166,6 +246,18 @@ function toolSearchTool(deferred, loaded, session) {
   };
 }
 
+/** How many messages a context step replaced (each step returns the same object for a message it left alone). */
+const changedCount = (before, after) => before.reduce((n, m, i) => n + (m !== after[i] ? 1 : 0), 0);
+
+/** The messages as a provider gets them: WorkMate's own bookkeeping fields (meta, compacted) never leave the app. */
+export function forModel(messages) {
+  return messages.map((m) => {
+    if (m.meta === undefined && m.compacted === undefined) return m;
+    const { meta, compacted, ...rest } = m;
+    return rest;
+  });
+}
+
 export function fitContext(messages, budget = CONTEXT_CHARS) {
   let total = messages.reduce((n, m) => n + sizeOf(m), 0);
   if (total <= budget) return messages;
@@ -212,7 +304,7 @@ export async function runTurn(o) {
   if (depth === 0 && !o.playbookStep) {
     const cmd = parseCommand(rawText);
     if (cmd) {
-      const r = await runCommand(cmd, { session, config, emit, chat, signal, persist, approve, ask, runTurn });
+      const r = await runCommand(cmd, { session, config, emit, chat, signal, persist, approve, ask, runTurn: (x) => runTurn({ controls: o.controls, ...x }) });
       if (r.done) return r.outcome;
       text = r.prompt;
     }
@@ -263,14 +355,24 @@ export async function runTurn(o) {
         emit({ type: "diagnostic", kind: "compact_failed", message: String(err.message).slice(0, 200) }); // fitContext still applies
       }
     }
-    const system = buildSystemPrompt({ workspace, mode, config, style: session.style || config.outputStyle, extraToolNames: extraTools.map((t) => t.name), deferredTools: deferOn, subagent: depth > 0, unattended: depth === 0 && !ask });
+    const built = buildSystemPromptParts({ workspace, mode, config, style: session.style || config.outputStyle, extraToolNames: extraTools.map((t) => t.name), deferredTools: deferOn, subagent: depth > 0, unattended: depth === 0 && !ask });
+    const system = built.text;
     // On the last allowed turn, ask for an answer instead of more tool calls, so a budget
     // stop still yields what was found.
     const last = turn === config.maxTurns && turn > 1;
+    // What this call carries, as the page shows it: the request itself is built from exactly these pieces.
+    const budget = config.contextChars || CONTEXT_CHARS;
+    const withImages = withRecentImages(session.messages);
+    const validArgs = withValidToolArgs(withImages);
+    const history = fitContext(validArgs, budget);
+    const model = modelChain(config)[0] || config.model;
+    emit({ type: "turn", n: turn, max: config.maxTurns, model, ...(last ? { last: true } : {}) });
+    emit({ type: "context", turn, model, system: built.sections, memory: built.memory, skills: built.skills, tools: [...offered], deferred: [...deferred.keys()].filter((n) => !loaded.has(n)), messages: history.length + 1, omitted: changedCount(validArgs, history), imagesDropped: changedCount(session.messages, withImages), chars: system.length + history.reduce((n, m) => n + sizeOf(m), 0), budget });
+    if (depth === 0) session.lastPrompt = { at: new Date().toISOString(), turn, model, mode, system, tools: [...offered] };
     let reply;
     try {
       reply = await chatWithFallback(chat, config, {
-        messages: [{ role: "system", content: system }, ...fitContext(withValidToolArgs(withRecentImages(session.messages)), config.contextChars || CONTEXT_CHARS), ...(last ? [{ role: "user", content: FINAL_TURN_NOTE }] : [])],
+        messages: [{ role: "system", content: system }, ...forModel(history), ...(last ? [{ role: "user", content: FINAL_TURN_NOTE }] : [])],
         tools: schemas,
         toolChoice: last ? "none" : undefined,
         signal,
@@ -291,6 +393,7 @@ export async function runTurn(o) {
       return "error";
     }
 
+    if (reply.usage) emit({ type: "usage", turn, ...reply.usage, chosen: reply.model });
     if (last) {
       // Tool calls on the final turn are not run; keep only the text.
       session.messages.push({ role: "assistant", content: reply.content || "" });
@@ -385,22 +488,29 @@ async function executeCall(call, { byName, offered, deferred, taint, mode, works
   // for a particular call (an unseen URL, see provenance.js).
   const gated = (tool.access === "write" && !(tool.readOnly && tool.readOnly(args))) || Boolean(tool.needsApproval?.(args, { session, config }));
   const sticky = !tool.alwaysAsk?.(args); // some calls are asked every time, whatever was "always" allowed
-  if (gated && !(sticky && (session.allowedTools || []).includes(name))) {
+  // Who let this call run, shown on its row: free (nothing to approve), you, always (allowed for this task),
+  // rule (an automation's permission list); or why not: declined, refused.
+  let gate = "free";
+  if (gated && sticky && (session.allowedTools || []).includes(name)) gate = "always";
+  else if (gated) {
     // No approver is not an approval: unattended runs cannot use gated tools. An approver may answer
     // with a string, which is the reason it refused (an automation's permission list, for example).
     const answer = approve ? await approve({ id: call.id, name: tool.approvalName?.(args) || name, args, ...(taint?.on && name === "bash" ? { note: "Web content was read earlier in this run. Check this command is what you asked for, not something a page suggested." } : {}) }) : false;
     if (answer === "always" && sticky) {
       session.allowedTools = [...new Set([...(session.allowedTools || []), name])];
+      gate = "you";
     } else if (answer !== true && answer !== "always") {
       const why = typeof answer === "string" ? answer : approve ? "The user declined this action." : (tool.refusedText?.(args) || "Refused: this run has no one to approve actions that change things.");
-      return result(emit, call, name, false, why);
-    }
+      return result(emit, call, name, false, why, [], { gate: approve && typeof answer !== "string" ? "declined" : "refused" });
+    } else gate = ask ? "you" : "rule";
   }
   // Files this call will write: keep their current content first (the tool itself checks the boundary).
   const touched = [];
   if (recorder && tool.touches) for (const p of tool.touches(args) || []) { try { const abs = resolveInWorkspace(workspace, p); recorder.before(abs); touched.push(abs); } catch { /* the tool reports it */ } }
+  const t0 = Date.now();
+  const timing = () => ({ gate, ms: Date.now() - t0 });
   try {
-    const out = await tool.run(args, { workspace, session, emit, signal, ask, config, tainted: Boolean(taint?.on) });
+    const out = await tool.run(args, { workspace, session, emit, signal, ask, config, tainted: Boolean(taint?.on), callId: call.id });
     if (isUntrustedSource(name)) { if (taint) taint.on = true; }
     for (const abs of touched) recorder.after(abs, name);
     if (recorder && name === "bash") recorder.command(args.command);
@@ -414,15 +524,15 @@ async function executeCall(call, { byName, offered, deferred, taint, mode, works
         emit({ type: "notice", message: `Heads up: content from ${name} ${screened.signals.join("; ")}. WorkMate treated it as data and told the assistant not to follow it.` });
       }
     }
-    if (out && typeof out === "object" && !Array.isArray(out)) return result(emit, call, name, true, text, out.images || []);
-    return result(emit, call, name, true, text);
+    if (out && typeof out === "object" && !Array.isArray(out)) return result(emit, call, name, true, text, out.images || [], timing());
+    return result(emit, call, name, true, text, [], timing());
   } catch (err) {
     const msg = err instanceof ToolError ? err.message : describeError(err);
-    return result(emit, call, name, false, `Error: ${msg}`);
+    return result(emit, call, name, false, `Error: ${msg}`, [], timing());
   }
 }
 
-function result(emit, call, name, ok, text, images = []) {
-  emit({ type: "tool_result", id: call.id, name, ok, output: text.slice(0, 4000), images: images.length });
+function result(emit, call, name, ok, text, images = [], extra = {}) {
+  emit({ type: "tool_result", id: call.id, name, ok, output: text.slice(0, 4000), images: images.length, ...extra });
   return { text, images };
 }

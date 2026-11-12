@@ -79,7 +79,9 @@ export async function startServer({ workspace, config, port = 4317, host = "127.
   // Runs belong to the daemon, not to an HTTP response: closing or reloading the page leaves the run going,
   // and any page can attach to it again (GET /api/sessions/:id/events) and replay what it missed.
   function startRun(session, text, mode, { attended = true, approver } = {}) {
-    const run = { ac: new AbortController(), events: [], listeners: new Set(), done: false, session };
+    // controls: stop functions for this run's sub-agents, keyed by their sub id (POST .../subagents/:sub/stop).
+    const run = { ac: new AbortController(), events: [], listeners: new Set(), done: false, session, controls: new Map() };
+    const subTail = new Map(); // sub id -> that sub-agent's newest kept event, so its streamed text is merged too
     const push = (evt) => {
       if (evt.type === "error") {
         session.lastError = { at: new Date().toISOString(), message: evt.message };
@@ -95,9 +97,13 @@ export async function startServer({ workspace, config, port = 4317, host = "127.
         logEvent("warn", evt.kind, { session: session.id, title: session.title, ...evt, type: undefined, kind: undefined });
       } else if (evt.type === "done" && evt.reason === "completed") session.lastError = null;
       const last = run.events.at(-1);
+      const tail = evt.type === "sub" ? subTail.get(evt.sub) : null;
       if (evt.type === "text" && last?.type === "text") last.delta += evt.delta; // replay needs no token-by-token history
+      else if (evt.type === "sub" && evt.e?.type === "text" && tail?.e.type === "text") tail.e.delta += evt.e.delta; // sub-agents stream side by side
       else {
-        run.events.push({ ...evt });
+        const kept = evt.type === "sub" ? { ...evt, e: { ...evt.e } } : { ...evt };
+        if (evt.type === "sub") subTail.set(evt.sub, kept);
+        run.events.push(kept);
         if (run.events.length > EVENT_LIMIT) run.events.splice(1, run.events.length - EVENT_LIMIT); // keep the opening event
       }
       for (const l of run.listeners) l(evt);
@@ -127,7 +133,7 @@ export async function startServer({ workspace, config, port = 4317, host = "127.
     push({ type: "user", text, mode, messageIndex: session.messages.length });
     runs.set(session.id, run);
     // Unattended runs (automations) get no approver and nobody to ask, so anything that changes things is refused.
-    run.promise = app.runTurn({ session, text, mode, emit: push, signal: run.ac.signal, ...(attended ? { approve, ask } : approver ? { approve: approver } : {}) })
+    run.promise = app.runTurn({ session, text, mode, emit: push, signal: run.ac.signal, controls: run.controls, ...(attended ? { approve, ask } : approver ? { approve: approver } : {}) })
       .catch((err) => { push({ type: "error", message: err.message }); push({ type: "done", reason: "error" }); return "error"; })
       .finally(() => { run.done = true; runs.delete(session.id); for (const l of run.listeners) l(null); });
     return run;
@@ -323,7 +329,7 @@ export async function startServer({ workspace, config, port = 4317, host = "127.
         if (req.method === "PATCH" && !action) {
           if (app.busy.has(id) && !runs.has(id)) return json(res, 409, { error: "this task is running in a channel; try again when it finishes" });
           const body = await readBody(req);
-          const meta = { title: body.title, pinned: body.pinned, engine: body.engine, account: body.account };
+          const meta = { title: body.title, pinned: body.pinned, engine: body.engine, account: body.account, allowedTools: body.allowedTools };
           const live = runs.get(id)?.session;
           if (live) applyMeta(live, meta);
           return json(res, 200, updateSessionMeta(id, meta));
@@ -356,6 +362,13 @@ export async function startServer({ workspace, config, port = 4317, host = "127.
           return res.end(sessionMarkdown(session));
         }
         if (req.method === "POST" && action === "stop") { runs.get(id)?.ac.abort(); return json(res, 200, { ok: true }); }
+        // Stop one sub-agent of the running task (queued ones never start); the main agent is told it was stopped.
+        if (req.method === "POST" && action === "subagents" && parts[5] === "stop" && parts.length === 6) {
+          let sub = "";
+          try { sub = decodeURIComponent(parts[4] || ""); } catch { /* bad escape */ }
+          const stop = sub.length <= 200 ? runs.get(id)?.controls.get(sub) : null;
+          return stop ? json(res, 200, { ok: true, stopped: stop() }) : json(res, 404, { error: "no such sub-agent is running in this task" });
+        }
         if (req.method === "GET" && action === "events") {
           const run = runs.get(id);
           if (run) return attach(res, run);

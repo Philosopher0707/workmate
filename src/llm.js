@@ -52,7 +52,7 @@ function retryAfterMs(res, fallback) {
 
 /**
  * Stream one completion. Calls onDelta(text) for content as it arrives and
- * returns { content, toolCalls, finishReason }. Transient failures are retried
+ * returns { content, toolCalls, finishReason, usage }; usage is null when the provider reports none. Transient failures are retried
  * with backoff, but only while nothing has been streamed to the caller yet.
  */
 export async function streamChat(config, { messages, tools, toolChoice, signal, onDelta = () => {}, onRetry = () => {} }) {
@@ -122,6 +122,7 @@ export async function streamChat(config, { messages, tools, toolChoice, signal, 
 async function readStream(res, onDelta, onBytes = () => {}) {
   let content = "";
   let finishReason = null;
+  let usage = null; // OpenRouter sends it (tokens, cost, the upstream provider) on the last chunk without being asked
   const calls = []; // indexed by tool_call index
   const decoder = new TextDecoder();
   let buf = "";
@@ -141,6 +142,7 @@ async function readStream(res, onDelta, onBytes = () => {}) {
         const msg = evt.error.message || JSON.stringify(evt.error);
         throw new LLMError(`Provider error: ${msg}`, { status: evt.error.code, retryable: TRANSIENT_RE.test(`${msg} ${evt.error.code ?? ""}`) });
       }
+      if (evt.usage && typeof evt.usage === "object") usage = readUsage(evt);
       const choice = evt.choices?.[0];
       if (!choice) continue;
       const d = choice.delta || {};
@@ -156,7 +158,18 @@ async function readStream(res, onDelta, onBytes = () => {}) {
     }
   }
   const toolCalls = calls.filter(Boolean).map((c, i) => ({ ...c, id: c.id || `call_${i}` }));
-  return { content, toolCalls, finishReason };
+  return { content, toolCalls, finishReason, usage };
+}
+
+const num = (v) => (Number.isFinite(Number(v)) && v !== null && v !== "" ? Number(v) : undefined);
+/** The usage block in WorkMate's words: tokens in and out, cost in USD when reported, and who served the call. */
+export function readUsage(evt) {
+  const u = evt.usage;
+  const out = { input: num(u.prompt_tokens), output: num(u.completion_tokens), cached: num(u.prompt_tokens_details?.cached_tokens), cost: num(u.cost) };
+  if (typeof evt.provider === "string") out.provider = evt.provider.slice(0, 60);
+  if (typeof evt.model === "string") out.model = evt.model.slice(0, 120);
+  for (const k of Object.keys(out)) if (out[k] === undefined) delete out[k];
+  return out;
 }
 
 /**

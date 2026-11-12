@@ -26,7 +26,13 @@ export const STYLES = {
   learning: "Teach while you work: explain each step in plain words, define terms the first time, and where it fits, hand the user a small piece to try themselves before moving on.",
 };
 
-export function buildSystemPrompt({ workspace, mode, config, extraToolNames = [], deferredTools = false, subagent = false, unattended = false, style, now = new Date() }) {
+export function buildSystemPrompt(o) { return buildSystemPromptParts(o).text; }
+
+/**
+ * The system prompt and what it is made of, for the page's "what the assistant sees" view: each section (its tag and
+ * size), the memory files that reached it and the skills it lists. The text is exactly what the model is sent.
+ */
+export function buildSystemPromptParts({ workspace, mode, config, extraToolNames = [], deferredTools = false, subagent = false, unattended = false, style, now = new Date() }) {
   const memory = loadMemory(workspace, now);
   const skills = listSkills(workspace);
   const parts = [];
@@ -109,7 +115,12 @@ To add an MCP connector the user asks for, use mcp_config with the provider's do
 </connector_setup>`);
 
   parts.push(`<response_language>Reply in ${config.language}.</response_language>`);
-  return parts.join("\n\n");
+  return {
+    text: parts.join("\n\n"),
+    sections: parts.map((t, i) => ({ tag: i === 0 ? "identity" : (/^<([a-z_]+)>/.exec(t)?.[1] || "text"), chars: t.length })),
+    memory: memory.map((m) => ({ scope: m.scope, kind: m.kind, file: m.file, chars: m.text.length })),
+    skills: skills.map((sk) => sk.name),
+  };
 }
 
 /**

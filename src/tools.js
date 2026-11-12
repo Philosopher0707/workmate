@@ -5,7 +5,7 @@
 import { spawn } from "node:child_process";
 import fs from "node:fs";
 import { safeRegExp } from "./safere.js";
-import { sandboxedBash, wallHint } from "./sandbox.js";
+import { sandboxedBash, sandboxAvailable, wallHint } from "./sandbox.js";
 import path from "node:path";
 import { writeMemory } from "./memory.js";
 import { listSkills, listAllSkills, loadSkill, installSkill, setSkillEnabled, removeSkill } from "./skills.js";
@@ -278,6 +278,8 @@ export const BUILTIN_TOOLS = [
     run: async ({ command, background = false, unsandboxed = false }, ctx) => {
       // After untrusted web content was read in an unattended run, commands get no network (an injected instruction cannot send anything out) unless the automation opted in.
       const network = !(ctx.tainted && !ctx.ask && !ctx.session?.networkAfterWeb);
+      // Shown on the command's row: whether it runs in the sandbox and with network.
+      if (ctx.callId) ctx.emit?.({ type: "tool_info", id: ctx.callId, sandbox: !unsandboxed && sandboxAvailable(ctx.config || {}), network });
       if (!background) return runShell(command, ctx.workspace, ctx.signal, undefined, { config: ctx.config, network, unsandboxed });
       const { startJob } = await import("./jobs.js");
       const j = startJob(command, ctx.workspace, { config: ctx.config, network, unsandboxed });

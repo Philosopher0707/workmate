@@ -1,6 +1,6 @@
 {
   "about": "The work plan for workmate as a dependency graph. Each session: check the checkout is at the head of the work (git branch --show-current; git worktree list), run `python3 scripts/workflow.py next`, take the first ready node, do its steps, run its done_when and the common checks, then mark it done. Stop only at a node whose gate is not approved, and ask the owner once. Owner decisions are recorded under gates.",
-  "goal": "2026-11-09, owner: 'now continue the required work end to end' after the recon (knowledge/recon-2026-11-09.md): close the confirmed gaps with tests, and get the user running a verified, current WorkMate.app.",
+  "goal": "2026-11-12, owner: 'take the authority and build this workmate as you think it should be ... nothing should be behind the curtain, whether it is the working of the subagents, user should be able to see what the subagents are doing ... design the UI and all the system according to it.' Design: knowledge/glass-box-design.md (Claude decides, owner-level delegation).",
   "common_checks": [
     "npm test passes (node --test via package.json glob); record count",
     "new behaviour has a test that fails without it",
@@ -36,6 +36,10 @@
     "owner-launch": {
       "approved": true,
       "note": "Owner opens desktop/dist/next/WorkMate.app from Finder (macOS AMFI kills fresh ad-hoc copies when launched by Claude) and approves in Privacy & Security if asked. 2026-11-09: decided by Claude under the owner's delegation: deploy the new daemon code in place into the running dist/WorkMate.app (executable cdhash unchanged) instead of launching a new bundle."
+    },
+    "glass-box": {
+      "approved": true,
+      "note": "2026-11-12: owner delegated the design ('take the authority ... as you think it should be'). Claude approves its own design and gates, records them in knowledge/glass-box-design.md and reports. Live runs use the owner's free model (nvidia/nemotron-3.5-super-vl:free): no spend, so paid-model is not needed."
     }
   },
   "nodes": [
@@ -1164,6 +1168,186 @@
         "2026-11-11 start",
         "2026-11-11 done"
       ]
+    },
+    {
+      "id": "gb-design",
+      "title": "Glass box: design what the user sees (sub-agents, run status, journal, context, usage)",
+      "deps": [
+        "copilot-engine"
+      ],
+      "gate": "glass-box",
+      "steps": [
+        "audit what is hidden today (code, real sessions)",
+        "decisions D1-D8, limits, acceptance list in knowledge/glass-box-design.md",
+        "graph nodes and gates"
+      ],
+      "done_when": "knowledge/glass-box-design.md has decisions D1-D8, limits and a 9-item acceptance list; nodes gb-* exist in this graph",
+      "status": "done",
+      "log": [
+        "2026-11-12 start",
+        "2026-11-12 done"
+      ]
+    },
+    {
+      "id": "gb-events",
+      "title": "Event stream v2: turn, usage, context, gate, ms; sub-agent lifecycle, live child events, stop one sub-agent",
+      "deps": [
+        "gb-design"
+      ],
+      "gate": "commit",
+      "steps": [
+        "usage from the stream (llm.js)",
+        "turn/context/usage events; tool_result ms and gate",
+        "sub-agents: queued, own AbortController, sub-wrapped child events, final stats and report",
+        "server: text merge keyed by sub; stop endpoint; automation problems ignore sub events"
+      ],
+      "done_when": "test/glassbox.test.js covers each new event, stop-one-sub-agent, and that automation problem lists ignore sub events; npm test green",
+      "status": "done",
+      "log": [
+        "2026-11-12 start",
+        "2026-11-12 done"
+      ]
+    },
+    {
+      "id": "gb-journal",
+      "title": "Journal and transcripts kept with the task; WorkMate's own messages marked; revoke always-allow",
+      "deps": [
+        "gb-events"
+      ],
+      "gate": "commit",
+      "steps": [
+        "recorder in app.runTurn (window, channels, automations)",
+        "session.subagents[] capped transcripts",
+        "meta on claim check, compaction, observations; stripped before every request",
+        "PATCH allowedTools revoke"
+      ],
+      "done_when": "tests: journal survives reload; caps hold; requests carry no meta and an ordinary turn's request is unchanged; revoke makes the next call ask",
+      "status": "todo",
+      "log": []
+    },
+    {
+      "id": "gb-context",
+      "title": "Context inspector: what the assistant was sent",
+      "deps": [
+        "gb-events"
+      ],
+      "gate": "commit",
+      "steps": [
+        "manifest per call",
+        "session.lastPrompt",
+        "GET /api/sessions/:id/context"
+      ],
+      "done_when": "test: the endpoint returns the system prompt with the memory file that reached it",
+      "status": "todo",
+      "log": []
+    },
+    {
+      "id": "gb-engine-subs",
+      "title": "Engines' sub-agents attributed (Claude Code parent_tool_use_id; check the others)",
+      "deps": [
+        "gb-events"
+      ],
+      "gate": "commit",
+      "steps": [
+        "record a real Claude Code run with a Task sub-agent",
+        "fixture + translate parent_tool_use_id into sub events",
+        "Codex/Copilot/agy/CodeBuddy: record or document what their CLI exposes"
+      ],
+      "done_when": "fake replays the recorded shape and the test sees sub events under the Task call; knowledge note on each engine",
+      "status": "todo",
+      "log": []
+    },
+    {
+      "id": "gb-ui-run",
+      "title": "Page: run status bar, tool rows, gate chips, WorkMate notes, history from the journal, permissions chip",
+      "deps": [
+        "gb-journal",
+        "gb-context"
+      ],
+      "gate": "commit",
+      "steps": [
+        "status bar with phrase, elapsed, turn, tokens",
+        "tool rows (summary, spinner/ok/fail, ms, chips)",
+        "history renders journal",
+        "notes for meta messages",
+        "always-allow chip with revoke"
+      ],
+      "done_when": "scripts/ui-check-run.mjs passes in a real browser (thinking shown during a slow call; notes not user bubbles; chip revokes)",
+      "status": "todo",
+      "log": []
+    },
+    {
+      "id": "gb-ui-subagents",
+      "title": "Page: sub-agent cards (live, watch, stop, report), activity drawer",
+      "deps": [
+        "gb-ui-run",
+        "gb-engine-subs"
+      ],
+      "gate": "commit",
+      "steps": [
+        "card per delegation, row per sub-agent",
+        "watch inline transcript live",
+        "stop one",
+        "report view",
+        "after reload the same",
+        "activity drawer with filters"
+      ],
+      "done_when": "scripts/ui-check-subagents.mjs passes: two live sub-agents, stop one, report shown, reload shows the same",
+      "status": "todo",
+      "log": []
+    },
+    {
+      "id": "gb-ui-context",
+      "title": "Page: context sheet and usage",
+      "deps": [
+        "gb-ui-run"
+      ],
+      "gate": "commit",
+      "steps": [
+        "sheet with sections, memory, tools, omitted",
+        "usage in status bar and journal"
+      ],
+      "done_when": "scripts/ui-check-context.mjs passes: the sheet lists the memory file",
+      "status": "todo",
+      "log": []
+    },
+    {
+      "id": "gb-verify",
+      "title": "Verify: suite, browser checks, security probes, live run on the real model, review",
+      "deps": [
+        "gb-ui-subagents",
+        "gb-ui-context"
+      ],
+      "gate": "commit",
+      "steps": [
+        "npm test; every ui-check",
+        "npm run audit:security with a hostile sub-agent probe",
+        "live run with sub-agents on the owner's model",
+        "self-review against the acceptance list; mutation checks"
+      ],
+      "done_when": "all green, acceptance 1-9 each shown by a named check",
+      "status": "todo",
+      "log": []
+    },
+    {
+      "id": "gb-ship",
+      "title": "Ship: deploy, knowledge base, report to the owner",
+      "deps": [
+        "gb-verify"
+      ],
+      "gate": "commit",
+      "steps": [
+        "scripts/deploy-local.sh",
+        "running daemon serves the new page",
+        "CONTEXT, AGENTS_LEARNING, history, README",
+        "report"
+      ],
+      "done_when": "deployed; the running app shows the new UI; docs updated",
+      "status": "todo",
+      "log": []
     }
+  ],
+  "goal_history": [
+    "2026-11-09, owner: 'now continue the required work end to end' after the recon (knowledge/recon-2026-11-09.md): close the confirmed gaps with tests, and get the user running a verified, current WorkMate.app."
   ]
 }

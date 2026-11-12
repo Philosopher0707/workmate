@@ -64,7 +64,8 @@ test("closing the page leaves the run going; a new page replays it, answers the 
         if (e.type === "approval") await call("/api/approvals", { method: "POST", body: JSON.stringify({ pendingId: e.pendingId, value: true }) });
       }
     }
-    assert.deepEqual(seen.slice(0, 2).map((e) => e.type), ["user", "text"]);
+    // Each model call is announced (turn, then what it carries) before its text: the page shows "thinking" meanwhile.
+    assert.deepEqual(seen.slice(0, 4).map((e) => e.type), ["user", "turn", "context", "text"]);
     assert.equal(seen[0].messageIndex, 0);
     assert.equal(seen.filter((e) => e.type === "approval").length, 1);
     assert.equal(seen.at(-1).type, "done");
