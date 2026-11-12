@@ -85,7 +85,7 @@ export function journalRecorder(session, emit = () => {}, { m = session.messages
     emit: (e) => { try { record(e); } catch { /* the journal never breaks a run */ } emit(e); },
     end,
     approve: (fn, by) => fn && (async (req) => {
-      const entry = add({ k: "approval", id: req.id, name: req.name, args: argSummary(req.name, req.args), by, ...(req.note ? { note: req.note } : {}) });
+      const entry = add({ k: "approval", id: req.id, name: req.name, args: argSummary(req.name, req.args), by, ...(req.note ? { note: req.note } : {}), ...(req.who ? { who: String(req.who).slice(0, 300) } : {}) });
       const v = await fn(req);
       entry.answer = answerText(v);
       return v;

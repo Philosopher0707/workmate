@@ -17,6 +17,12 @@ if (/WRITEPROBE/.test(prompt)) {
   fs.writeFileSync(process.env.FAKE_COPILOT_PROBE_FILE, wrote ? "wrote" : "blocked");
 }
 out("session.mcp_server_status_changed", { serverName: "github-mcp-server", status: "connected" }, { ephemeral: true });
+// A real run (1.0.107, recorded) whose task tool started an explore sub-agent: replayed as it was printed.
+if (/SUBAGENT/.test(prompt)) {
+  const fs = require("node:fs"), path = require("node:path");
+  process.stdout.write(fs.readFileSync(path.join(__dirname, "recorded", "copilot-1.0.107-subagent.jsonl"), "utf8"));
+  process.exit(0);
+}
 out("user.message", { content: prompt });
 out("assistant.turn_start", { turnId: "0" });
 out("assistant.message", { content: "", toolRequests: [{ toolCallId: "call_1", name: "view", arguments: { path: "note.txt" }, type: "function", toolTitle: "Viewing file" }] });

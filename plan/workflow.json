@@ -1241,9 +1241,10 @@
         "GET /api/sessions/:id/context"
       ],
       "done_when": "test: the endpoint returns the system prompt with the memory file that reached it",
-      "status": "in_progress",
+      "status": "done",
       "log": [
-        "2026-11-12 start"
+        "2026-11-12 start",
+        "2026-11-12 done"
       ]
     },
     {
@@ -1259,8 +1260,10 @@
         "Codex/Copilot/agy/CodeBuddy: record or document what their CLI exposes"
       ],
       "done_when": "fake replays the recorded shape and the test sees sub events under the Task call; knowledge note on each engine",
-      "status": "todo",
-      "log": []
+      "status": "in_progress",
+      "log": [
+        "2026-11-12 start"
+      ]
     },
     {
       "id": "gb-ui-run",

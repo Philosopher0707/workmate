@@ -126,8 +126,8 @@ export async function startServer({ workspace, config, port = 4317, host = "127.
       run.ac.signal.addEventListener("abort", () => done(null), { once: true });
       push({ ...event, pendingId: pid });
     });
-    const approve = async ({ id: callId, name, args, note }) => {
-      const v = await wait(callId, { type: "approval", name, args, ...(note ? { note } : {}) });
+    const approve = async ({ id: callId, name, args, note, who }) => {
+      const v = await wait(callId, { type: "approval", name, args, ...(note ? { note } : {}), ...(who ? { who: String(who).slice(0, 300) } : {}) });
       return v === "always" ? "always" : v === true;
     };
     const ask = async ({ question, options, form }) => (await wait(crypto.randomBytes(4).toString("hex"), { type: "question", question, options, ...(form ? { form } : {}) })) || "";

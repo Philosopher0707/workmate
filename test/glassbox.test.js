@@ -353,3 +353,83 @@ test("the Markdown export labels WorkMate's own messages and includes what each 
   assert.match(md, /## WorkMate \(automatic: claim_check\)\n\n\[Automatic check\] x/);
   assert.match(md, /### look \(completed\)[\s\S]*Asked:\n\nlook around[\s\S]*found it/);
 });
+
+// Engines' sub-agents, from real recordings (test/fixtures/recorded): Claude Code 2.1.311 in WorkMate's stream mode and
+// GitHub Copilot CLI 1.0.107. A child's steps were shown as the main agent's before; now they sit under its card.
+const FIXDIR = path.join(path.dirname(new URL(import.meta.url).pathname), "fixtures");
+const engineRun = async (engine, text, approve) => {
+  const s = Object.assign(createSession(dirs.workspace), { engine });
+  const events = [];
+  const outcome = await runTurn({ session: s, text, mode: "agent", config: { ...testConfig("http://127.0.0.1:9/v1"), claudeBin: path.join(FIXDIR, "fake-claude.cjs"), copilotBin: path.join(FIXDIR, "fake-copilot.cjs"), bashSandbox: "off" }, emit: (e) => events.push(e), approve });
+  return { outcome, events, session: getSession(s.id) };
+};
+
+test("Claude Code's sub-agent: its steps sit under its card, its question names it, its record is kept", async () => {
+  const asked = [];
+  const r = await engineRun("claude", "SUBAGENT read b.txt", async (a) => { asked.push(a); return true; });
+  assert.equal(r.outcome, "completed");
+  const top = r.events.filter((e) => e.type === "tool_call").map((e) => e.name);
+  assert.deepEqual(top, ["Agent"], "only the delegation itself is the main agent's step");
+  const cards = r.events.filter((e) => e.type === "subagent");
+  const sub = cards[0].sub;
+  assert.ok(cards.every((c) => c.sub === sub && c.engine === "Claude Code" && c.stoppable === false));
+  assert.equal(cards[0].description, "Read b.txt and report contents");
+  assert.match(cards.find((c) => c.prompt).prompt, /Read the file named b\.txt/);
+  assert.ok(cards.some((c) => c.status === "running" && /^Running /.test(c.now || "")), "Claude's own progress phrase is shown");
+  const own = r.events.filter((e) => e.type === "sub" && e.sub === sub).map((e) => [e.e.type, e.e.name]);
+  assert.deepEqual(own.filter(([t]) => t === "tool_call").map(([, n]) => n), ["Bash", "Bash"]);
+  assert.equal(own.filter(([t]) => t === "tool_result").length, 2, "its results too (this run's report came in the notification, not as child text)");
+  const done = cards.at(-1);
+  assert.equal(done.status, "completed");
+  assert.match(done.report, /beta-fact-77/);
+  assert.equal(done.tools, 2); assert.ok(done.usage.total > 0); assert.ok(done.ms > 0);
+  assert.equal(cards.filter((c) => !["running", "queued"].includes(c.status)).length, 1, "finished once, though both the notification and the tool result report it");
+  assert.equal(asked.length, 1);
+  assert.match(asked[0].who, /Claude Code's sub-agent “Read b\.txt and report contents”/);
+  const kept = r.session.subagents[0];
+  assert.deepEqual(kept.steps.map((x) => [x.name, x.ok]), [["Bash", true], ["Bash", true]]);
+  assert.match(kept.transcript[0].content, /Read the file named b\.txt/);
+  assert.ok(kept.transcript.some((m) => m.role === "tool"));
+  assert.match(r.session.messages.at(-1).content, /^The sub-agent reported that `b\.txt` contains exactly/, "the main answer is the main agent's, not the child's");
+});
+
+test("GitHub Copilot's sub-agent: the same view from its own events", async () => {
+  const r = await engineRun("copilot", "SUBAGENT", async () => true);
+  assert.equal(r.outcome, "completed");
+  assert.deepEqual(r.events.filter((e) => e.type === "tool_call").map((e) => e.name), ["task"]);
+  const cards = r.events.filter((e) => e.type === "subagent");
+  const done = cards.at(-1);
+  assert.deepEqual([done.status, done.engine, done.description, done.kind, done.tools], ["completed", "GitHub Copilot", "Read c.txt contents", "explore", 1]);
+  assert.ok(done.usage.total > 0 && done.ms > 0);
+  assert.match(done.report, /gamma-fact-19/);
+  const own = r.events.filter((e) => e.type === "sub" && e.sub === done.sub).map((e) => e.e);
+  assert.deepEqual(own.filter((x) => x.type === "tool_call").map((x) => [x.name, x.args.path]), [["read_file", "/WS/c.txt"]]);
+  const mainText = r.events.filter((e) => e.type === "text").map((e) => e.delta).join("");
+  assert.ok(!mainText.includes("/WS/c.txt\n\ngamma"), "the child's message is not shown as the main agent's text");
+  assert.match(r.session.messages.at(-1).content, /^The sub-agent reported the exact content of `c\.txt`/);
+  assert.equal(r.session.subagents.length, 1);
+});
+
+test("a sub-agent the engine never reports on ends with the task, said plainly", async () => {
+  const { engineSubagents } = await import("../src/subagents.js");
+  const out = []; const kept = [];
+  const st = { onSubDone: (x) => kept.push(x) };
+  const t = engineSubagents(st, (e) => out.push(e), { engine: "Claude Code" });
+  t.start("tu9", { description: "orphan", prompt: "p" });
+  t.endAll("unknown");
+  assert.deepEqual([out.at(-1).status, out.at(-1).error], ["unknown", "Claude Code ended without reporting this sub-agent's result"]);
+  t.endAll("unknown");
+  assert.equal(out.filter((e) => e.status === "unknown").length, 1);
+  assert.equal(kept.length, 1);
+});
+
+test("Codex: an item WorkMate has no view for is still shown, never dropped", async () => {
+  const { translate } = await import("../src/engines.js");
+  const out = [];
+  translate("codex", { type: "item.completed", item: { id: "i9", type: "collab_tool_call", tool: "spawn_agent", status: "completed", prompt: "look" } }, { tools: new Map() }, (e) => out.push(e));
+  assert.deepEqual(out.map((e) => [e.type, e.name]), [["tool_call", "codex collab_tool_call"], ["tool_result", "codex collab_tool_call"]]);
+  assert.match(out[1].output, /spawn_agent/);
+  const th = [];
+  translate("codex", { type: "item.completed", item: { id: "r1", type: "reasoning", text: "Checking the tests first." } }, { tools: new Map() }, (e) => th.push(e));
+  assert.deepEqual(th, [{ type: "thinking", text: "Checking the tests first." }]);
+});

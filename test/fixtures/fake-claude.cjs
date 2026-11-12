@@ -40,6 +40,16 @@ async function run() {
   fs.writeFileSync("fake-claude-call.json", JSON.stringify({ args, prompt, cwd: process.cwd(), appendSystemPrompt: opt("--append-system-prompt"), env: { OPENROUTER_API_KEY: process.env.OPENROUTER_API_KEY ?? null, CLAUDE_CONFIG_DIR: process.env.CLAUDE_CONFIG_DIR ?? null } }));
   if (/LOGIN/.test(prompt)) { out({ type: "result", subtype: "error_during_execution", is_error: true, result: "Invalid API key · Please run /login", session_id: sid }); return; }
   if (/HANG/.test(prompt)) { setInterval(() => {}, 1000); return; }
+  // A real run (2.1.311, recorded in WorkMate's mode) whose Agent tool started a sub-agent: replayed line by line; the
+  // sub-agent's permission question waits for WorkMate's answer like the real one did.
+  if (/SUBAGENT/.test(prompt)) {
+    const lines = fs.readFileSync(path.join(__dirname, "recorded", "claude-2.1.311-subagent.jsonl"), "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l));
+    for (const e of lines) {
+      if (e.type === "control_request") { pending = null; const answer = await new Promise((resolve) => { pending = resolve; out(e); }); fs.writeFileSync("fake-claude-subagent-answer.json", JSON.stringify(answer)); continue; }
+      out(e);
+    }
+    return;
+  }
   out({ type: "system", subtype: "init", session_id: sid, model: "claude-sonnet-5-5", permissionMode: perm });
   out({ type: "assistant", message: { content: [{ type: "tool_use", id: "tu1", name: "Read", input: { file_path: "note.txt" } }] }, session_id: sid });
   out({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: "tu1", content: "1\thello" }] }, session_id: sid });

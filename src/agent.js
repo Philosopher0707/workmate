@@ -16,19 +16,15 @@ import { resolveInWorkspace } from "./tools.js";
 import { runEngineTurn } from "./engines.js";
 import { accountFor, envFor, configFor } from "./accounts.js";
 import { argSummary } from "./journal.js";
+import { capTranscript, keepSubagent } from "./subagents.js";
+export { capTranscript, keepSubagent } from "./subagents.js";
 
 export const MODES = ["agent", "plan", "ask"];
 const KEEP_IMAGES = 2; // only the newest screenshots are sent back to the model
 const SUBAGENT_MAX_TURNS = 15;
 const SUBAGENT_STAGGER_MS = 400; // spread sub-agent starts so free-tier providers are not hit all at once
-// What is kept of a sub-agent's work with the task, so it can be reviewed after the run (bounded: a research child
-// can fetch many large pages).
 const SUB_PROMPT_CHARS = 4000; // the delegated prompt as shown on its card
 const SUB_REPORT_CHARS = 20000; // the report the main agent received
-const SUB_TOOL_CHARS = 4000; // each tool output in the kept transcript
-const SUB_TEXT_CHARS = 20000; // each assistant message in the kept transcript
-const SUB_TRANSCRIPT_CHARS = 300000; // one transcript
-const SUB_RECORDS_CHARS = 3000000; // all transcripts of one task; past it the oldest keep their report and numbers only
 const FINAL_TURN_NOTE = "[WorkMate: this is your last model turn for this message. Do not call tools. Give your best final answer now from what you already have, and say plainly what is missing or unverified.]";
 
 /** Which tools a mode offers. Ask and Plan get read-only tools; Plan may also keep a task list. */
@@ -148,35 +144,6 @@ function taskTool(parent) {
       return results.join("\n\n");
     },
   };
-}
-
-/** A sub-agent's messages, bounded for keeping: long outputs are cut, images dropped, and the middle goes first. */
-export function capTranscript(messages, limit = SUB_TRANSCRIPT_CHARS) {
-  const cut = (c, n) => (typeof c === "string" && c.length > n ? `${c.slice(0, n)}\n[… ${c.length - n} more characters not kept]` : c);
-  const out = messages.map((m) => {
-    const content = Array.isArray(m.content) ? m.content.map((p) => (p.type === "image_url" ? { type: "text", text: "[image not kept]" } : p)) : cut(m.content, m.role === "tool" ? SUB_TOOL_CHARS : SUB_TEXT_CHARS);
-    return { role: m.role, content, ...(m.tool_calls ? { tool_calls: m.tool_calls } : {}), ...(m.tool_call_id ? { tool_call_id: m.tool_call_id } : {}) };
-  });
-  let total = out.reduce((n, m) => n + JSON.stringify(m).length, 0);
-  let dropped = 0;
-  while (total > limit && out.length > 2) { total -= JSON.stringify(out.splice(1, 1)[0]).length; dropped++; }
-  if (dropped) out.splice(1, 0, { role: "note", content: `[${dropped} earlier steps not kept: a sub-agent's transcript is capped at ${limit} characters]` });
-  return out;
-}
-
-/** Keep a sub-agent's record with its task. Past the total cap the oldest records keep their report and numbers only. */
-export function keepSubagent(session, record, limit = SUB_RECORDS_CHARS) {
-  if (!session || session.ephemeral) return;
-  const list = [...(session.subagents || []), record];
-  let total = list.reduce((n, r) => n + (r.transcript ? JSON.stringify(r.transcript).length : 0), 0);
-  for (const r of list) {
-    if (total <= limit) break;
-    if (!r.transcript || r === record) continue;
-    total -= JSON.stringify(r.transcript).length;
-    delete r.transcript;
-    r.transcriptDropped = true;
-  }
-  session.subagents = list;
 }
 
 /**

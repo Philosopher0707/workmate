@@ -8,6 +8,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { engineGuidelinesParts, contextHandoff } from "./prompt.js";
+import { engineSubagents, keepSubagent } from "./subagents.js";
+import { argSummary } from "./journal.js";
 import { sandboxedCommand, sandboxAvailable } from "./sandbox.js";
 
 const HOME = os.homedir();
@@ -188,21 +190,47 @@ const pick = (o, ...names) => { for (const n of names) if (o && o[n] !== undefin
  * (tool names by id, the session id, the final text, the outcome).
  */
 export function translate(id, e, st, emit) {
-  if (id === "claude" || ENGINES[id]?.shape === "claude") {
+  const claudeShape = id === "claude" || ENGINES[id]?.shape === "claude";
+  // A sub-agent's own events (Claude Code: parent_tool_use_id; Copilot: data.parentToolCallId) are shown under the
+  // call that started it, never as the main agent's: the same translation runs with that sub-agent's own state.
+  const parent = claudeShape ? e.parent_tool_use_id : id === "copilot" ? e.data?.parentToolCallId : null;
+  if (parent && e.type !== "system") {
+    const subs = engineSubagents(st, emit, { engine: ENGINES[id]?.label, argSummary });
+    if (id === "copilot" && e.type === "assistant.turn_start") subs.turn(parent);
+    const c = subs.child(parent);
+    return translate(id, claudeShape ? { ...e, parent_tool_use_id: null } : { ...e, data: { ...e.data, parentToolCallId: undefined } }, c.st, c.emit);
+  }
+  if (claudeShape) {
     if (e.type === "system" && e.subtype === "init") { st.sessionId = e.session_id; st.model = e.model; return; }
+    // Sub-agent lifecycle as the CLI reports it (2.1.311): started, progress (a plain phrase and counts), notification.
+    if (e.type === "system" && e.tool_use_id && /^task_/.test(e.subtype || "")) {
+      const subs = engineSubagents(st, emit, { engine: ENGINES[id]?.label, argSummary });
+      if (e.task_id) (st.agentSubs ||= new Map()).set(e.task_id, e.tool_use_id);
+      if (e.subtype === "task_started") subs.start(e.tool_use_id, { description: e.description, prompt: e.prompt, kind: e.subagent_type });
+      else if (e.subtype === "task_progress") subs.progress(e.tool_use_id, { now: e.description, tools: e.usage?.tool_uses, total: e.usage?.total_tokens, ms: e.usage?.duration_ms });
+      else if (e.subtype === "task_notification") subs.finish(e.tool_use_id, { status: e.status, report: e.summary, tools: e.usage?.tool_uses, total: e.usage?.total_tokens, ms: e.usage?.duration_ms });
+      return;
+    }
     if (e.type === "assistant") {
       for (const c of e.message?.content || []) {
         if (c.type === "text" && c.text) { emit({ type: "text", delta: c.text }); emit({ type: "assistant_done" }); st.final = c.text; }
+        if (c.type === "thinking" && c.thinking) emit({ type: "thinking", text: String(c.thinking).slice(0, 8000) });
         if (c.type === "tool_use") {
           st.tools.set(c.id, c.name);
           emit({ type: "tool_call", id: c.id, name: c.name, args: c.input || {} });
           if (c.name === "TodoWrite" && Array.isArray(c.input?.todos)) emit({ type: "todos", todos: c.input.todos.map((t) => ({ content: t.content, status: t.status })) });
+          if (c.name === "Agent" || c.name === "Task") engineSubagents(st, emit, { engine: ENGINES[id]?.label, argSummary }).start(c.id, { description: c.input?.description, prompt: c.input?.prompt, kind: c.input?.subagent_type });
         }
       }
       return;
     }
     if (e.type === "user") {
-      for (const c of e.message?.content || []) if (c?.type === "tool_result") emit({ type: "tool_result", id: c.tool_use_id, name: st.tools.get(c.tool_use_id) || "tool", ok: !c.is_error, output: text(c.content).slice(0, 4000), images: 0 });
+      for (const c of e.message?.content || []) {
+        if (c?.type !== "tool_result") continue;
+        emit({ type: "tool_result", id: c.tool_use_id, name: st.tools.get(c.tool_use_id) || "tool", ok: !c.is_error, output: text(c.content).slice(0, 4000), images: 0 });
+        // A sub-agent that runs in the background answers "launched" at once; its result comes later (notification).
+        if (st.subtrack?.has(c.tool_use_id) && !e.tool_use_result?.isAsync) st.subtrack.finish(c.tool_use_id, { status: c.is_error ? "error" : "completed", report: text(c.content) });
+      }
       return;
     }
     if (e.type === "result") {
@@ -265,13 +293,20 @@ export function translate(id, e, st, emit) {
       st.tools.set(d.toolCallId, nice[d.toolName] || d.toolName);
       const args = d.arguments && typeof d.arguments === "object" ? d.arguments : { input: String(d.arguments ?? "").slice(0, 4000) };
       emit({ type: "tool_call", id: d.toolCallId, name: st.tools.get(d.toolCallId), args });
+      if (d.toolName === "task") engineSubagents(st, emit, { engine: ENGINES[id]?.label, argSummary }).start(d.toolCallId, { description: args.description, prompt: args.prompt, kind: args.agent_type });
       return;
     }
     if (e.type === "tool.execution_complete") {
       const out = d.success ? (d.result?.content ?? "") : (d.error?.message ?? d.result?.content ?? "failed");
-      emit({ type: "tool_result", id: d.toolCallId, name: st.tools.get(d.toolCallId) || "tool", ok: Boolean(d.success), output: (typeof out === "string" ? out : JSON.stringify(out)).slice(0, 4000), images: 0 });
+      const shown = (typeof out === "string" ? out : JSON.stringify(out)).slice(0, 4000);
+      emit({ type: "tool_result", id: d.toolCallId, name: st.tools.get(d.toolCallId) || "tool", ok: Boolean(d.success), output: shown, images: 0 });
+      if (st.subtrack?.has(d.toolCallId)) st.subtrack.finish(d.toolCallId, { status: d.success ? "completed" : "error", report: shown });
       return;
     }
+    // Sub-agent lifecycle (1.0.107): started (which agent), completed (tool calls, tokens, time) or failed.
+    if (e.type === "subagent.started") { engineSubagents(st, emit, { engine: ENGINES[id]?.label, argSummary }).start(d.toolCallId, { kind: d.agentName, description: st.subtrack?.has(d.toolCallId) ? undefined : d.agentDisplayName }); return; }
+    if (e.type === "subagent.completed") { engineSubagents(st, emit, { engine: ENGINES[id]?.label, argSummary }).finish(d.toolCallId, { status: "completed", tools: d.totalToolCalls, total: d.totalTokens, ms: d.durationMs }); return; }
+    if (e.type === "subagent.failed") { engineSubagents(st, emit, { engine: ENGINES[id]?.label, argSummary }).finish(d.toolCallId, { status: "error", error: d.error?.message || d.error || "the sub-agent failed" }); return; }
     if (e.type === "result") {
       if (e.sessionId) st.sessionId = e.sessionId;
       if (e.exitCode === 0) st.outcome = "completed"; else { st.outcome = "error"; st.error = st.error || `GitHub Copilot ended with exit code ${e.exitCode}`; }
@@ -293,6 +328,13 @@ export function translate(id, e, st, emit) {
       else if (it.type === "mcp_tool_call" || it.type === "web_search") {
         emit({ type: "tool_call", id: it.id, name: it.type === "web_search" ? "web_search" : `${it.server}.${it.tool}`, args: it.query ? { query: it.query } : it.arguments || {} });
         emit({ type: "tool_result", id: it.id, name: it.type, ok: it.status !== "failed", output: text(it.result ?? it.error ?? "").slice(0, 4000), images: 0 });
+      } else if (it.type === "reasoning" && it.text) emit({ type: "thinking", text: String(it.text).slice(0, 8000) });
+      else if (it.type) {
+        // Nothing Codex reports is dropped: an item WorkMate has no special view for (its experimental sub-agents,
+        // collab_tool_call, for example) is still shown as a step, with what Codex said about it.
+        const { id: _id, type, ...rest } = it;
+        emit({ type: "tool_call", id: it.id, name: `codex ${type}`, args: rest.tool ? { tool: rest.tool } : {} });
+        emit({ type: "tool_result", id: it.id, name: `codex ${type}`, ok: it.status !== "failed", output: JSON.stringify(rest).slice(0, 4000), images: 0 });
       }
       return;
     }
@@ -344,7 +386,7 @@ export async function runEngineTurn({ engine, session, text: prompt, mode = "age
   session.lastPrompt = { at: new Date().toISOString(), engine: label, mode, system: guidelines, memory: built.memory, handoff, prompt: String(prompt).slice(0, 4000), readOnly: !runApproved && mode === "agent" ? (enforce ? "enforced" : "asked") : mode !== "agent" ? "mode" : false };
   emit({ type: "context", engine: label, system: [{ tag: "workmate_guidelines", chars: guidelines.length }, ...(handoff ? [{ tag: "workmate_context", chars: handoff.length }] : [])], memory: built.memory, skills: [], tools: [], deferred: [], messages: 1, omitted: 0, imagesDropped: 0, chars: guidelines.length + handoff.length + prompt.length });
   const { args, stdin, keepStdinOpen } = engineArgs(engine, { mode, config, resumeId, prompt: handoff + prompt, workspace: session.workspace, guidelines, runApproved });
-  const st = { tools: new Map(), sessionId: null, final: "", outcome: null, error: null };
+  const st = { tools: new Map(), sessionId: null, final: "", outcome: null, error: null, onSubDone: (rec) => keepSubagent(session, rec) };
   let launch = enforce ? sandboxed(run, session.workspace) : run;
   // Copilot always runs in the OS sandbox: writes only in the workspace (none when read-only) and its own state folder; it signs in through
   // GitHub CLI's credentials and the keychain, so those stay readable for it and nothing else changes.
@@ -362,7 +404,10 @@ export async function runEngineTurn({ engine, session, text: prompt, mode = "age
     const key = `${engine}:${r.tool_name}`;
     if (allowed.has(key)) return reply({ behavior: "allow", updatedInput: r.input });
     if (!approve) return reply({ behavior: "deny", message: "Nobody is here to approve this action in WorkMate." });
-    const answer = await approve({ id: e.request_id, name: `${label} · ${r.display_name || r.tool_name}`, args: r.input || {} });
+    // A question a sub-agent asks says so: the card names it (the request carries the sub-agent's id).
+    const sub = r.agent_id && st.agentSubs?.get(r.agent_id);
+    const who = (sub && st.subtrack?.label(sub)) || (r.agent_id ? `${label}'s sub-agent` : null);
+    const answer = await approve({ id: e.request_id, name: `${label} · ${r.display_name || r.tool_name}`, args: r.input || {}, ...(who ? { who } : {}) });
     if (answer === "always") remember(key);
     reply(answer === true || answer === "always" ? { behavior: "allow", updatedInput: r.input } : { behavior: "deny", message: "The user declined this action in WorkMate. Adapt rather than retrying it unchanged." });
   };
@@ -390,6 +435,7 @@ export async function runEngineTurn({ engine, session, text: prompt, mode = "age
   const exitCode = await new Promise((resolve) => { child.on("error", (err) => { st.error = err.message; resolve(-1); }); child.on("close", (code, sig) => resolve(code ?? (sig === "SIGKILL" ? 137 : sig))); });
   clearTimeout(limit);
   signal?.removeEventListener("abort", stop);
+  st.subtrack?.endAll(signal?.aborted ? "aborted" : "unknown");
   if (st.final) session.messages.push({ role: "assistant", content: st.final });
   // upto: how much of the conversation this engine has seen, so its next turn gets only what came after.
   if (st.sessionId) session.engineSession = { engine, account: account?.id || null, id: st.sessionId, upto: session.messages.length };
