@@ -70,6 +70,9 @@ export function journalRecorder(session, emit = () => {}, { m = session.messages
       case "error": add({ k: "error", message: String(e.message).slice(0, 500) }); break;
       case "diagnostic": { const { type, ...rest } = e; add({ k: "decision", ...rest }); break; }
       case "changes": add({ k: "changes", files: (e.files || []).length, commands: (e.commands || []).length }); break;
+      case "sub": // a sub-agent's model calls count toward what the run used (its record has its own numbers)
+        if (e.e?.type === "usage") { totals.input += e.e.input || 0; totals.output += e.e.output || 0; if (typeof e.e.cost === "number") totals.cost = (totals.cost || 0) + e.e.cost; }
+        break;
       case "done": end(e.reason); break;
       default: break; // text, assistant_done, todos, present_files, sub: in the messages or the sub-agent records
     }

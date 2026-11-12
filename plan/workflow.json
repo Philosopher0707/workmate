@@ -1260,9 +1260,10 @@
         "Codex/Copilot/agy/CodeBuddy: record or document what their CLI exposes"
       ],
       "done_when": "fake replays the recorded shape and the test sees sub events under the Task call; knowledge note on each engine",
-      "status": "in_progress",
+      "status": "done",
       "log": [
-        "2026-11-12 start"
+        "2026-11-12 start",
+        "2026-11-12 done"
       ]
     },
     {
@@ -1281,8 +1282,12 @@
         "always-allow chip with revoke"
       ],
       "done_when": "scripts/ui-check-run.mjs passes in a real browser (thinking shown during a slow call; notes not user bubbles; chip revokes)",
-      "status": "todo",
-      "log": []
+      "status": "done",
+      "log": [
+        "2026-11-12 start",
+        "2026-11-12 start",
+        "2026-11-12 done"
+      ]
     },
     {
       "id": "gb-ui-subagents",
@@ -1301,8 +1306,11 @@
         "activity drawer with filters"
       ],
       "done_when": "scripts/ui-check-subagents.mjs passes: two live sub-agents, stop one, report shown, reload shows the same",
-      "status": "todo",
-      "log": []
+      "status": "done",
+      "log": [
+        "2026-11-12 start",
+        "2026-11-12 done"
+      ]
     },
     {
       "id": "gb-ui-context",
@@ -1315,9 +1323,12 @@
         "sheet with sections, memory, tools, omitted",
         "usage in status bar and journal"
       ],
-      "done_when": "scripts/ui-check-context.mjs passes: the sheet lists the memory file",
-      "status": "todo",
-      "log": []
+      "done_when": "the context sheet lists the memory file that reached the prompt and shows each section's exact text (checked in scripts/ui-check-subagents.mjs, with the Activity panel)",
+      "status": "done",
+      "log": [
+        "2026-11-12 start",
+        "2026-11-12 done"
+      ]
     },
     {
       "id": "gb-verify",

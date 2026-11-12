@@ -139,6 +139,68 @@ dialog fieldset { border: 1px solid var(--line); border-radius: 8px; margin: 12p
 dialog legend { font-size: 12px; font-weight: 600; padding: 0 4px; }
 .check { display: flex; gap: 8px; align-items: center; margin: 8px 0 2px; font-size: 13px; color: var(--ink); }
 pre.mem { white-space: pre-wrap; background: var(--code); padding: 10px; border-radius: 8px; max-height: 60vh; overflow: auto; font-size: 12.5px; }
+/* Glass box: run status, tool rows, sub-agent cards, WorkMate notes, Activity panel, context sheet */
+#topbar .tb-right { display: flex; align-items: center; gap: 10px; flex-shrink: 0; }
+#meta { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.srow [data-stop] { color: var(--bad); }
+#perms { display: none; gap: 4px; align-items: center; font-size: 12px; }
+#perms .pchip { border: 1px solid var(--line); border-radius: 999px; padding: 0 2px 0 8px; display: inline-flex; align-items: center; gap: 2px; color: var(--ink); background: var(--warn-bg); }
+#perms .pchip button { border: 0; background: none; padding: 0 6px; color: var(--muted); }
+#runbar { display: none; align-items: center; gap: 10px; margin: 0 max(16px, calc(50% - 380px)) 6px; padding: 6px 12px; border: 1px solid var(--line); border-radius: 999px; background: var(--panel); font-size: 12.5px; color: var(--muted); }
+#runbar.on { display: flex; }
+#runbar .ph { color: var(--ink); flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#runbar.wait { border-color: #d68a00; } #runbar.wait .ph { color: #b26b00; font-weight: 600; }
+.spin { width: 10px; height: 10px; border-radius: 50%; border: 2px solid var(--accent); border-right-color: transparent; animation: spin .9s linear infinite; flex-shrink: 0; }
+#runbar.wait .spin { border-color: #d68a00; border-right-color: transparent; animation-duration: 2.4s; }
+@keyframes spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .spin, .sdot.st-running { animation: none !important; } }
+.tool .st { display: inline-block; width: 1.1em; text-align: center; }
+.tool .st.run { color: var(--accent); } .tool .st.ok { color: var(--ok); } .tool .st.bad { color: var(--bad); }
+.tool .what code { font-size: 12px; }
+.tool .ms { color: var(--muted); font-size: 11.5px; margin-left: 4px; }
+.chip { font-size: 10.5px; border: 1px solid var(--line); border-radius: 999px; padding: 0 6px; margin-left: 4px; white-space: nowrap; color: var(--muted); }
+.chip.you { color: var(--accent); } .chip.always, .chip.rule { color: #b26b00; } .chip.declined, .chip.refused, .chip.nosandbox { color: var(--bad); }
+.tool .lbl { font-size: 11px; color: var(--muted); margin-top: 4px; }
+.thinking { font-size: 12.5px; color: var(--muted); margin: 4px 0; } .thinking pre { white-space: pre-wrap; font-size: 12px; max-height: 200px; overflow: auto; }
+.subcard { background: var(--panel); }
+.subcard .schead { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; margin-bottom: 4px; }
+.srow { border-top: 1px solid var(--line); padding: 6px 0; } .srow:first-child { border-top: 0; }
+.shead { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; font-size: 13px; }
+.sdot { width: 9px; height: 9px; border-radius: 50%; flex-shrink: 0; background: var(--muted); }
+.sdot.st-queued { background: transparent; border: 2px solid var(--muted); width: 10px; height: 10px; }
+.sdot.st-running { background: var(--accent); animation: pulse 1.2s ease-in-out infinite; }
+.sdot.st-completed { background: var(--ok); } .sdot.st-error { background: var(--bad); } .sdot.st-stopped, .sdot.st-turn_limit { background: #d68a00; }
+@keyframes pulse { 50% { opacity: .35; } }
+.shead .sdesc { font-weight: 600; } .shead .sstat { font-size: 12px; color: var(--muted); }
+.shead .snow { flex: 1 1 200px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 12px; }
+.shead .snums { font-size: 11.5px; color: var(--muted); white-space: nowrap; }
+.sbody { margin: 6px 0 2px 17px; padding-left: 10px; border-left: 2px solid var(--line); }
+.sbody .slog .msg { font-size: 13px; margin-bottom: 8px; }
+.sbody pre { white-space: pre-wrap; max-height: 240px; overflow: auto; background: var(--code); padding: 8px; border-radius: 6px; font-size: 12px; }
+.wmnote { font-size: 12.5px; color: var(--muted); border: 1px dashed var(--line); border-radius: 10px; padding: 6px 10px; margin: 6px 0 12px; }
+.wmnote pre { white-space: pre-wrap; font-size: 12px; max-height: 260px; overflow: auto; }
+.runsum { font-size: 12px; color: var(--muted); margin: -6px 0 16px; display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+.runsum .bad { color: var(--bad); } .runsum .warn { color: #b26b00; }
+#activity { width: 360px; border-left: 1px solid var(--line); display: none; flex-direction: column; flex-shrink: 0; background: var(--bg); }
+#activity.open { display: flex; }
+#activity .ahead { padding: 10px 12px; border-bottom: 1px solid var(--line); display: flex; flex-direction: column; gap: 6px; }
+#activity .ahead .row { justify-content: space-between; }
+#activity .filters { display: flex; gap: 2px; background: var(--code); border-radius: 8px; padding: 2px; }
+#activity .filters { overflow-x: auto; }
+#activity .filters button { border: 0; background: transparent; padding: 2px 8px; font-size: 12px; white-space: nowrap; flex-shrink: 0; }
+#activity .filters button.on { background: var(--panel); box-shadow: 0 1px 2px rgba(0,0,0,.12); }
+#activity .abody { overflow-y: auto; padding: 8px 12px 16px; font-size: 12.5px; }
+#activity .arun { font-size: 11px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); margin: 12px 0 4px; }
+#activity .aent { padding: 3px 0; border-bottom: 1px solid color-mix(in srgb, var(--line) 50%, transparent); overflow-wrap: anywhere; }
+#activity .aent .t { color: var(--muted); font-size: 11px; margin-right: 4px; }
+#activity .aent.bad { color: var(--bad); }
+.ctx-sec { border-top: 1px solid var(--line); padding: 6px 0; }
+.ctx-sec summary { display: flex; gap: 8px; align-items: center; cursor: pointer; font-size: 13px; }
+.ctx-sec summary .n { margin-left: auto; color: var(--muted); font-size: 12px; }
+.ctx-sec .bar { height: 4px; background: var(--accent); border-radius: 4px; opacity: .6; }
+.ctx-sec pre { white-space: pre-wrap; font-size: 12px; max-height: 320px; overflow: auto; background: var(--code); padding: 8px; border-radius: 6px; }
+.tchips { display: flex; flex-wrap: wrap; gap: 4px; } .tchips span { font-size: 11.5px; border: 1px solid var(--line); border-radius: 6px; padding: 1px 6px; font-family: ui-monospace, Menlo, monospace; }
+@media (max-width: 1100px) { #activity.open { position: fixed; right: 0; top: 0; bottom: 0; z-index: 25; box-shadow: -8px 0 24px rgba(0,0,0,.18); width: min(360px, 92vw); } }
 @media (max-width: 720px) { aside { display: none; } }
 </style>
 </head>
@@ -156,8 +218,9 @@ pre.mem { white-space: pre-wrap; background: var(--code); padding: 10px; border-
 </aside>
 <main>
   <div id="banner"></div>
-  <div id="topbar"><span id="meta"></span><span id="desktopBar"></span></div>
+  <div id="topbar"><span id="meta"></span><span class="tb-right"><span id="perms" title="Actions you allowed for this whole task; ✕ takes one back"></span><button class="link" id="openContext" title="Exactly what the assistant was sent on its last call: instructions, your memory, tools">What it sees</button><button class="link" id="openActivity" title="Everything this task did: model calls, steps, approvals, sub-agents, WorkMate's own decisions">Activity</button><span id="desktopBar"></span></span></div>
   <div id="logwrap"><div id="log"></div><button id="jump" class="primary" title="Jump to the newest message">↓ Latest</button></div>
+  <div id="runbar" role="status" aria-live="polite"><span class="spin"></span><span class="ph">Starting…</span><span class="stats"></span><button class="link" data-rb="ctx" title="What the assistant was sent">What it sees</button><button class="link" data-rb="act">Activity</button></div>
   <div id="todos"></div>
   <footer>
     <div class="composer">
@@ -176,6 +239,11 @@ pre.mem { white-space: pre-wrap; background: var(--code); padding: 10px; border-
     </div>
   </footer>
 </main>
+<aside id="activity" aria-label="Activity of this task">
+  <div class="ahead"><div class="row"><strong>Activity</strong><button class="link" id="actClose" aria-label="Close">✕</button></div>
+    <div class="filters" id="actFilters"><button data-f="all" class="on">All</button><button data-f="decisions" title="Approvals, questions and WorkMate's own decisions">Decisions</button><button data-f="subs">Sub-agents</button><button data-f="calls" title="Each model call: what it carried and cost">Calls</button><button data-f="problems">Problems</button></div></div>
+  <div class="abody" id="actBody"></div>
+</aside>
 
 <dialog id="autoDialog">
   <form method="dialog" id="autoForm">
@@ -248,6 +316,11 @@ pre.mem { white-space: pre-wrap; background: var(--code); padding: 10px; border-
 </dialog>
 <dialog id="memDialog"><h3 style="margin-top:0" id="memTitle">Memory</h3><div class="small" id="memNote"></div><pre class="mem" id="memText"></pre><textarea id="memEdit" style="display:none;width:100%;min-height:260px;box-sizing:border-box"></textarea><div class="row"><span class="small" id="memFile"></span><span><button id="memEditBtn">Edit</button> <button id="memSave" class="primary" style="display:none">Save</button> <button id="memTrash" title="Moves the file to memory/.trash; nothing is erased">Delete</button> <button onclick="this.closest('dialog').close()">Close</button></span></div></dialog>
 
+<dialog id="ctxDialog" class="sheet" aria-labelledby="ctxTitle">
+  <div class="sheet-head"><div><h3 id="ctxTitle">What the assistant sees</h3><div class="small" id="ctxSub">Exactly what was sent on the last call of this task.</div></div><button id="ctxClose" aria-label="Close">✕</button></div>
+  <div class="sheet-body" id="ctxBody"></div>
+</dialog>
+
 <script>
 const TOKEN = "__WORKMATE_TOKEN__";
 const FILE_KEY = "__WORKMATE_FILE_KEY__"; // read-only key for file links; the API token never goes in a URL
@@ -296,6 +369,331 @@ function add(html, cls = "") {
   const d = document.createElement("div"); d.className = cls; d.innerHTML = html; $("#log").appendChild(d);
   toBottom(/^msg user|^card (approval|question)/.test(cls)); return d;
 }
+
+// ---- Glass box (knowledge/glass-box-design.md): every step attributed and visible, the same live and from history ----
+// Numbers shown in the page come from the journal on disk or from engines: always coerced, never interpolated as given.
+const num = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
+const secs = (ms) => { ms = Math.max(0, Math.round(num(ms))); return ms < 1000 ? `${ms} ms` : ms < 60000 ? `${(ms / 1000).toFixed(ms < 10000 ? 1 : 0)} s` : `${Math.floor(ms / 60000)} min ${Math.round((ms % 60000) / 1000)} s`; };
+const ktok = (v) => { const n = num(v); return n >= 1000 ? `${(n / 1000).toFixed(n >= 10000 ? 0 : 1)}k` : String(n); };
+const money = (c) => (typeof c !== "number" ? "" : c === 0 ? "$0" : c < 0.01 ? `$${c.toFixed(4)}` : `$${c.toFixed(2)}`);
+const clip = (s, n = 80) => { s = String(s ?? ""); return s.length > n ? `${s.slice(0, n - 1)}…` : s; };
+const shortUrl = (u) => { try { const x = new URL(u); return x.host + (x.pathname.length > 1 ? clip(x.pathname, 40) : ""); } catch { return clip(u, 60); } };
+const plain = (html) => { const d = document.createElement("div"); d.innerHTML = html; return d.textContent; };
+/** The journal keeps one line per call; describeTool picks the field each tool uses from it. */
+const summaryArgs = (s) => (s ? { command: s, path: s, query: s, url: s, pattern: s, description: s, __summary: s } : {});
+const parseArgs = (a) => { if (a && typeof a === "object") return a; try { const v = JSON.parse(a || "{}"); return v && typeof v === "object" ? v : {}; } catch { return {}; } };
+
+/** What a tool call does, in plain words (HTML, escaped), for WorkMate's tools and the engines' alike. */
+function describeTool(name, a = {}) {
+  const n = String(name || "tool"), k = n.toLowerCase();
+  const p = a.path ?? a.file_path ?? a.filePath ?? a.notebook_path;
+  const code = (t, m = 90) => `<code>${esc(clip(t, m))}</code>`;
+  if (k === "bash" || k === "shell") return `Ran ${code(a.command ?? a.cmd ?? a.input ?? "")}${a.background ? " in the background" : ""}${a.unsandboxed ? " outside the sandbox" : ""}`;
+  if (["read_file", "read", "view"].includes(k)) return `Read ${code(p ?? "")}`;
+  if (["write_file", "write", "create"].includes(k)) return `Wrote ${code(p ?? "")}${a.append ? " (appended)" : ""}`;
+  if (["edit_file", "edit", "multiedit", "apply_patch", "str_replace"].includes(k)) return p ? `Edited ${code(p)}` : Array.isArray(a.files) ? `Edited ${esc(a.files.length)} file(s)` : "Edited files";
+  if (["list_files", "ls", "glob"].includes(k)) return `Listed ${code(a.pattern ?? p ?? ".")}`;
+  if (k === "grep") return `Searched files for “${esc(clip(a.pattern ?? a.query ?? "", 60))}”`;
+  if (k === "web_search" || k === "websearch") return `Searched the web for “${esc(clip(a.query ?? "", 70))}”`;
+  if (k === "web_fetch" || k === "webfetch") return `Opened ${esc(shortUrl(a.url ?? ""))}`;
+  if (k === "task" && a.__summary) return `Delegated to sub-agents: ${esc(clip(a.__summary, 90))}`;
+  if (k === "task" && Array.isArray(a.tasks)) return `Delegated ${a.tasks.length} task${a.tasks.length === 1 ? "" : "s"} to sub-agents`;
+  if (k === "task" || k === "agent") return `Delegated to a sub-agent: ${esc(clip(a.description ?? a.prompt ?? "", 70))}`;
+  if (k === "todo_write" || k === "todowrite") return "Updated the task list";
+  if (k === "memory_write") return `Saved to ${esc(a.scope || "")} memory${a.file ? ` (${esc(a.file)})` : ""}`;
+  if (k === "present_files") return `Presented ${esc((a.paths || []).length)} file(s)`;
+  if (k === "ask_user" || k === "ask_form") return "Asked you";
+  if (k === "recall") return `Searched earlier tasks for “${esc(clip(a.query ?? "", 60))}”`;
+  if (k === "skill") return `Used the skill ${code(a.name ?? "", 40)}`;
+  if (k === "tool_search") return `Loaded connector tools for “${esc(clip(a.query ?? "", 50))}”`;
+  if (k === "automation_update") return "Changed automations";
+  if (k.startsWith("browser_")) return k === "browser_navigate" ? `Opened ${esc(shortUrl(a.url ?? ""))} in the browser` : `Browser: ${esc(k.slice(8).replace(/_/g, " "))}${a.ref ? ` ${esc(a.ref)}` : ""}`;
+  if (k.startsWith("computer_")) return `Computer: ${esc(k.slice(9).replace(/_/g, " "))}`;
+  if (k.startsWith("job_")) return `Background job: ${esc(k.slice(4))}${a.id ? ` ${esc(a.id)}` : ""}`;
+  if (k.startsWith("mcp__")) { const [, srv, t] = n.split("__"); return `${esc(srv)} · ${esc(t || "")}`; }
+  if (k.startsWith("codex ")) return `Codex: ${esc(n.slice(6).replace(/_/g, " "))}`;
+  const brief = a.__summary ?? JSON.stringify(a); return `${esc(n)}${brief && brief !== "{}" ? ` <span class="small">${esc(clip(brief, 80))}</span>` : ""}`;
+}
+const GATE = { you: ["you", "approved by you"], always: ["always", "always allowed in this task"], rule: ["rule", "allowed by the automation's permission list"], declined: ["declined", "declined"], refused: ["refused", "refused: nobody could approve it"] };
+const gateChip = (g) => (GATE[g] ? `<span class="chip ${GATE[g][0]}" title="Who let this step run">${esc(GATE[g][1])}</span>` : "");
+const infoChips = (x) => (x.sandbox === undefined ? "" : `<span class="chip ${x.sandbox ? "" : "nosandbox"}" title="${x.sandbox ? "Ran in the OS sandbox: writes only inside the folder, no access to keys" : "Ran without the sandbox"}">${x.sandbox ? "sandbox" : "no sandbox"}</span>${x.network === false ? '<span class="chip" title="Web content was read earlier in this unattended run, so the command had no network">no network</span>' : ""}`);
+
+/** A tool row: live (status "run" until its result) or from history (status known). */
+function toolRow(host, { id, name, args, status = "run", output, gate, ms, info = {}, error }) {
+  const el = document.createElement("div");
+  el.className = "tool"; el.dataset.id = id || "";
+  el.innerHTML = `<details><summary><span class="st ${status}">${status === "run" ? "◐" : status === "ok" ? "✓" : status === "bad" ? "✗" : "•"}</span> <span class="what">${describeTool(name, args)}</span><span class="tags">${gateChip(gate)}${infoChips(info)}</span><span class="ms">${ms !== undefined ? secs(ms) : ""}</span></summary><div class="lbl">${esc(name)} · arguments</div><pre>${esc(JSON.stringify(args ?? {}, null, 1))}</pre>${output !== undefined ? `<div class="lbl">result</div><pre>${esc(output)}</pre>` : ""}${error ? `<div class="error small">${esc(error)}</div>` : ""}</details>`;
+  el.title = plain(describeTool(name, args));
+  host.appendChild(el);
+  return el;
+}
+function toolDone(el, e) {
+  const st = el.querySelector(".st"); st.className = `st ${e.ok ? "ok" : "bad"}`; st.textContent = e.ok ? "✓" : "✗";
+  el.querySelector(".tags").insertAdjacentHTML("afterbegin", gateChip(e.gate));
+  if (e.ms !== undefined) el.querySelector(".ms").textContent = secs(e.ms);
+  el.querySelector("details").insertAdjacentHTML("beforeend", `<div class="lbl">result${e.images ? ` · ${esc(e.images)} image(s)` : ""}</div><pre>${esc(e.output)}</pre>`);
+}
+
+// The run status bar: what is happening now, for how long, at which turn, at what cost.
+const rb = { t0: 0, timer: null, phrase: "", wait: false, turn: null, max: null, model: "", tokens: 0, cost: null, steps: 0, subs: new Map() };
+function runbarStart(t0 = Date.now()) {
+  Object.assign(rb, { t0, phrase: "Starting…", wait: false, turn: null, max: null, model: "", tokens: 0, cost: null, steps: 0, subs: new Map() });
+  $("#runbar").classList.add("on");
+  clearInterval(rb.timer); rb.timer = setInterval(drawRunbar, 1000);
+  drawRunbar();
+}
+function runbarStop() { clearInterval(rb.timer); rb.timer = null; $("#runbar").classList.remove("on", "wait"); }
+function subsPhrase() {
+  const v = [...rb.subs.values()];
+  const running = v.filter((s) => s === "running").length, queued = v.filter((s) => s === "queued").length, done = v.length - running - queued;
+  return running || queued ? `${running} sub-agent${running === 1 ? "" : "s"} working${queued ? `, ${queued} waiting` : ""}${done ? `, ${done} done` : ""}` : "";
+}
+function drawRunbar() {
+  const bar = $("#runbar");
+  bar.classList.toggle("wait", rb.wait);
+  bar.querySelector(".ph").textContent = (!rb.wait && subsPhrase()) || rb.phrase;
+  bar.querySelector(".ph").title = rb.model ? `Model: ${rb.model}` : "";
+  const el = Math.max(0, Math.floor((Date.now() - rb.t0) / 1000));
+  bar.querySelector(".stats").textContent = [el < 60 ? `${el} s` : `${Math.floor(el / 60)}:${String(el % 60).padStart(2, "0")}`, rb.turn ? `turn ${rb.turn}${rb.max ? ` of ${rb.max}` : ""}` : "", rb.tokens ? `${ktok(rb.tokens)} tokens` : "", money(rb.cost)].filter(Boolean).join(" · ");
+}
+function runbarEvent(e) {
+  const t = e.type;
+  if (t === "turn") Object.assign(rb, { turn: e.n, max: e.max, model: e.model || rb.model, phrase: e.last ? "Writing the final answer (last allowed turn)…" : "Thinking…", wait: false });
+  else if (t === "text") rb.phrase = "Writing the answer…";
+  else if (t === "tool_call") { rb.steps++; rb.phrase = `${plain(describeTool(e.name, e.args))}…`; }
+  else if (t === "tool_result") rb.phrase = "Thinking about the result…";
+  else if (t === "approval") { rb.wait = true; rb.phrase = `Waiting for you: allow ${e.name}?`; }
+  else if (t === "question") { rb.wait = true; rb.phrase = "Waiting for your answer"; }
+  else if (t === "usage") { rb.tokens += (e.input || 0) + (e.output || 0); if (typeof e.cost === "number") rb.cost = (rb.cost || 0) + e.cost; }
+  else if (t === "sub" && e.e?.type === "usage") { rb.tokens += (e.e.input || 0) + (e.e.output || 0); if (typeof e.e.cost === "number") rb.cost = (rb.cost || 0) + e.e.cost; }
+  else if (t === "subagent") rb.subs.set(e.sub, e.status);
+  else if (t === "notice" && /retrying/.test(e.message)) rb.phrase = "The model is busy; retrying…";
+  else if (t === "notice" && /summarized/.test(e.message)) rb.phrase = "Summarized the earlier conversation; continuing…";
+  drawRunbar();
+}
+function answered() { rb.wait = false; rb.phrase = "Continuing…"; drawRunbar(); }
+
+// Sub-agent cards: one per delegation, one row per sub-agent; live rows stream the child's own steps.
+const subcards = new Map(); // call id -> { el, rows: Map(sub -> row), engine }
+const STATUS_TEXT = { queued: "waiting", running: "working", completed: "done", error: "failed", turn_limit: "hit its turn limit", aborted: "stopped with the task", stopped: "stopped by you", unknown: "ended without a report" };
+function subCard(call, { engine, parallel, host } = {}) {
+  let c = subcards.get(call);
+  if (c) return c;
+  const el = document.createElement("div");
+  el.className = "card subcard"; el.dataset.call = call;
+  el.innerHTML = `<div class="schead"><strong>🤖 ${engine ? `${esc(engine)}'s sub-agent` : "Sub-agents"}</strong><span class="small sprog"></span></div><div class="srows"></div>${engine ? `<div class="small">${esc(engine)} runs its sub-agents itself: what it reports is shown here; to stop one, stop the whole task.</div>` : ""}`;
+  const anchor = [...document.querySelectorAll("#log .tool")].find((t) => t.dataset.id === call);
+  if (anchor) anchor.after(el); else (host || $("#log")).appendChild(el);
+  c = { el, rows: new Map(), engine, parallel };
+  subcards.set(call, c);
+  toBottom();
+  return c;
+}
+function drawSubProgress(c) {
+  const rows = [...c.rows.values()];
+  const done = rows.filter((r) => !["queued", "running"].includes(r.d.status)).length;
+  c.el.querySelector(".sprog").textContent = `${done} of ${rows.length} done${c.parallel ? ` · up to ${c.parallel} at a time` : ""}`;
+}
+function subRow(c, d, { live } = {}) {
+  let r = c.rows.get(d.sub);
+  if (!r) {
+    const el = document.createElement("div");
+    el.className = "srow"; el.dataset.sub = d.sub;
+    el.innerHTML = `<div class="shead"><span class="sdot"></span><span class="sdesc"></span><span class="sstat"></span><span class="snow"></span><span class="snums"></span><span><button class="link" data-watch>Watch</button><button class="link" data-stop hidden title="Stop this sub-agent only; the others and the main agent go on"> · Stop</button></span></div><div class="sbody" hidden><details class="sprompt"><summary class="small">What it was asked</summary><pre></pre></details><div class="slog"></div><details class="sreport" hidden><summary class="small">Report: exactly what the main agent received</summary><div class="msg"></div></details><div class="small snote"></div></div>`;
+    c.el.querySelector(".srows").appendChild(el);
+    r = { el, d: {}, tools: new Map(), cur: null, buf: "", live: false, loaded: false };
+    c.rows.set(d.sub, r);
+    el.querySelector("[data-watch]").onclick = () => watchSub(c, r);
+    el.querySelector("[data-stop]").onclick = () => stopSub(r);
+  }
+  Object.assign(r.d, Object.fromEntries(Object.entries(d).filter(([, v]) => v !== undefined && v !== null)));
+  if (live !== undefined) r.live = live;
+  const x = r.d, el = r.el;
+  if (!r.live && !r.loaded && el.querySelector(".sbody").hidden) el.querySelector("[data-watch]").textContent = "Show its work";
+  el.querySelector(".sdot").className = `sdot st-${x.status || "queued"}`;
+  el.querySelector(".sdesc").textContent = x.description || "sub-agent";
+  el.querySelector(".sstat").textContent = STATUS_TEXT[x.status] || x.status || "";
+  if (["queued", "running"].includes(x.status)) { if (x.now) el.querySelector(".snow").textContent = x.now; }
+  else el.querySelector(".snow").textContent = x.error ? `${x.error}` : "";
+  const tokens = x.usage ? num(x.usage.total ?? num(x.usage.input) + num(x.usage.output)) : 0;
+  el.querySelector(".snums").textContent = [x.turns ? `${x.turns} turn${x.turns === 1 ? "" : "s"}` : "", x.tools !== undefined ? `${x.tools} step${x.tools === 1 ? "" : "s"}` : "", x.ms ? secs(x.ms) : "", tokens ? `${ktok(tokens)} tokens` : "", money(x.usage?.cost)].filter(Boolean).join(" · ");
+  el.querySelector(".sprompt pre").textContent = x.prompt || "(not reported)";
+  el.querySelector("[data-stop]").hidden = !(r.live && x.stoppable !== false && !c.engine && ["queued", "running"].includes(x.status));
+  if (x.report && !["queued", "running"].includes(x.status)) { const rep = el.querySelector(".sreport"); rep.hidden = false; rep.querySelector(".msg").innerHTML = md(x.report); }
+  if (!["queued", "running"].includes(x.status)) el.querySelector(".snote").textContent = "";
+  drawSubProgress(c);
+  return r;
+}
+async function watchSub(c, r) {
+  const body = r.el.querySelector(".sbody");
+  body.hidden = !body.hidden;
+  r.el.querySelector("[data-watch]").textContent = body.hidden ? (r.live ? "Watch" : "Show its work") : "Hide";
+  if (body.hidden || r.live || r.loaded || !state.session) return;
+  r.loaded = true;
+  const log = r.el.querySelector(".slog");
+  log.innerHTML = '<div class="small">Loading…</div>';
+  try { renderTranscript(log, await getJson(`/api/sessions/${state.session.id}/subagents/${encodeURIComponent(r.d.sub)}`)); }
+  catch (err) { log.innerHTML = `<div class="error small">${esc(err.message)}</div>`; }
+}
+async function stopSub(r) {
+  const btn = r.el.querySelector("[data-stop]"); btn.disabled = true;
+  r.el.querySelector(".snote").textContent = "Stopping…";
+  try { await api(`/api/sessions/${state.session.id}/subagents/${encodeURIComponent(r.d.sub)}/stop`, { method: "POST" }); }
+  catch (err) { r.el.querySelector(".snote").textContent = `Could not stop it: ${err.message}`; btn.disabled = false; }
+}
+/** A sub-agent's own event, live: it goes into its row's log, whether the row is open or not. */
+function subEvent(e) {
+  const c = [...subcards.values()].find((x) => x.rows.has(e.sub));
+  if (!c) return;
+  const r = c.rows.get(e.sub), x = e.e, log = r.el.querySelector(".slog");
+  if (x.type === "text") { if (!r.cur) { r.cur = document.createElement("div"); r.cur.className = "msg assistant"; log.appendChild(r.cur); r.buf = ""; } r.buf += x.delta; r.cur.innerHTML = md(r.buf); subRow(c, { sub: e.sub, now: "Writing its report…" }); }
+  else if (x.type === "assistant_done") r.cur = null;
+  else if (x.type === "turn") subRow(c, { sub: e.sub, turns: x.n, now: "Thinking…" });
+  else if (x.type === "tool_call") { r.tools.set(x.id, toolRow(log, { id: x.id, name: x.name, args: x.args })); subRow(c, { sub: e.sub, tools: r.tools.size, now: plain(describeTool(x.name, x.args)) }); }
+  else if (x.type === "tool_result") { const t = r.tools.get(x.id); if (t) toolDone(t, x); }
+  else if (x.type === "usage") { const u = r.d.usage || {}; subRow(c, { sub: e.sub, usage: { input: (u.input || 0) + (x.input || 0), output: (u.output || 0) + (x.output || 0), ...(typeof x.cost === "number" || u.cost !== undefined ? { cost: (u.cost || 0) + (x.cost || 0) } : {}) } }); }
+  else if (x.type === "thinking") log.insertAdjacentHTML("beforeend", `<details class="thinking"><summary>💭 Thinking</summary><pre>${esc(x.text)}</pre></details>`);
+  else if (x.type === "notice") log.insertAdjacentHTML("beforeend", `<div class="small">ⓘ ${esc(x.message)}</div>`);
+  else if (x.type === "error") log.insertAdjacentHTML("beforeend", `<div class="error small">${esc(x.message)}</div>`);
+}
+/** A kept transcript (from history): its messages as rows, the same way they were shown live. */
+function renderTranscript(log, rec) {
+  log.innerHTML = "";
+  const results = new Map((rec.transcript || []).filter((m) => m.role === "tool").map((m) => [m.tool_call_id, m.content]));
+  const steps = new Map((rec.steps || []).map((s) => [s.id, s]));
+  (rec.transcript || []).forEach((m, i) => {
+    if (m.role === "user" && i === 0) return; // the prompt, shown above
+    if (m.role === "note") log.insertAdjacentHTML("beforeend", `<div class="small"><i>${esc(m.content)}</i></div>`);
+    if (m.role === "assistant") {
+      if (m.content) log.insertAdjacentHTML("beforeend", `<div class="msg assistant">${md(m.content)}</div>`);
+      for (const tc of m.tool_calls || []) { const st = steps.get(tc.id); toolRow(log, { id: tc.id, name: tc.function.name, args: parseArgs(tc.function.arguments), status: st ? (st.ok ? "ok" : st.ok === false ? "bad" : "dot") : "dot", output: results.get(tc.id), ms: st?.ms }); }
+    }
+  });
+  if (rec.transcriptDropped) log.insertAdjacentHTML("beforeend", '<div class="small"><i>This transcript was not kept (the task holds the newest ones in full); the report and numbers above are.</i></div>');
+  if (!log.children.length) log.innerHTML = '<div class="small">No steps were recorded.</div>';
+}
+
+// WorkMate's own messages (claim check, summary, screenshot hand-over, playbook step, command) shown as WorkMate's.
+function wmKind(m) {
+  if (m.meta?.by === "workmate") return m.meta.kind;
+  if (m.compacted) return "compaction";
+  if (typeof m.content === "string" && m.content.startsWith("[Automatic check, not from the user]")) return "claim_check";
+  if (Array.isArray(m.content) && String(m.content[0]?.text || "").startsWith("[Observation")) return "observation";
+  return null;
+}
+function wmNote(m, kind) {
+  const text = Array.isArray(m.content) ? m.content.filter((p) => p.type === "text").map((p) => p.text).join("\n") : String(m.content || "");
+  if (kind === "command") return add(`${esc(m.meta.typed)}<details class="small" style="margin-top:4px"><summary>expanded by WorkMate into this prompt</summary><pre style="white-space:pre-wrap">${esc(text)}</pre></details>`, "msg user");
+  const head = { claim_check: `🔎 WorkMate checked the answer: it named ${m.meta?.files ? `<code>${esc(m.meta.files)}</code>` : "files"}, which did not exist here, and asked the assistant to fix that.`, compaction: `📦 WorkMate summarized ${m.meta?.replaced ? `${esc(m.meta.replaced)} earlier messages` : "the earlier conversation"} to save room; the originals are archived${m.meta?.archive ? ` (${esc(m.meta.archive)})` : ""}.`, observation: `🖼 WorkMate passed ${Array.isArray(m.content) ? m.content.filter((p) => p.type === "image_url").length : 0} screenshot(s) from a tool to the assistant.`, playbook_step: "▶ Playbook step, sent by WorkMate:" }[kind] || "⚙ Sent by WorkMate:";
+  return add(`${head}<details><summary>Show what the assistant was sent</summary><pre>${esc(text)}</pre></details>`, "wmnote");
+}
+
+// One line under each run: how it ended, how long, how many calls and steps, tokens and cost.
+function runSummary(x, { host } = {}) {
+  const how = { completed: ["✓", "Finished", ""], error: ["✗", "Ended with an error", "bad"], aborted: ["■", "Stopped", "warn"], turn_limit: ["⏱", "Stopped at the turn limit", "warn"] }[x.reason] || ["•", esc(x.reason || "Ended"), ""];
+  const tokens = num(x.input) + num(x.output) || num(x.tokens);
+  x = { ...x, turns: num(x.turns), tools: num(x.tools), notes: num(x.notes) };
+  const el = document.createElement("div");
+  el.className = "runsum";
+  el.innerHTML = `<span class="${how[2]}">${how[0]} ${how[1]}${x.ms !== undefined ? ` in ${secs(x.ms)}` : ""}</span>${x.turns ? `<span>· ${x.turns} model call${x.turns === 1 ? "" : "s"}</span>` : ""}${x.tools ? `<span>· ${x.tools} step${x.tools === 1 ? "" : "s"}</span>` : ""}${tokens ? `<span>· ${ktok(tokens)} tokens</span>` : ""}${typeof x.cost === "number" ? `<span>· ${money(x.cost)}</span>` : ""}${x.notes ? `<span>· ${x.notes} note${x.notes === 1 ? "" : "s"}</span>` : ""}<button class="link" data-activity="${esc(x.m ?? "")}">details</button>`;
+  (host || $("#log")).appendChild(el);
+  toBottom();
+  return el;
+}
+
+// "Always allowed in this task", shown and revocable.
+function renderPerms(s) {
+  const p = $("#perms"), list = s?.allowedTools || [];
+  p.style.display = list.length ? "inline-flex" : "none";
+  p.innerHTML = list.length ? `<span class="small">Always allowed here:</span>${list.map((t) => `<span class="pchip">${esc(t.replace(/:run$/, " (whole run)"))}<button data-revoke="${esc(t)}" aria-label="Take back ${esc(t)}" title="Take back: ask again next time">✕</button></span>`).join("")}` : "";
+}
+$("#perms").addEventListener("click", async (e) => {
+  const t = e.target.dataset?.revoke; if (!t || !state.session) return;
+  try { state.session = { ...state.session, ...(await patchSession(state.session.id, { allowedTools: (state.session.allowedTools || []).filter((x) => x !== t) })) }; toast(`Taken back: ${t} will ask again`); }
+  catch (err) { alert(err.message); }
+  renderPerms(state.session);
+});
+
+// The Activity panel: the task's journal, grouped by run, filterable; follows a running task.
+let actFilter = "all", actTimer = null;
+const ACT_FILTERS = { all: () => true, decisions: (x) => ["approval", "question", "decision", "notice"].includes(x.k), subs: (x) => x.k === "sub", calls: (x) => x.k === "turn", problems: (x) => x.k === "error" || (x.k === "tool" && x.ok === false) || (x.k === "decision" && /injection|unverified|failed|switch/.test(x.kind)) || (x.k === "end" && x.reason !== "completed") };
+function actLine(x) {
+  const t = `<span class="t">${esc(new Date(x.at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" }))}</span>`;
+  const tok = (a) => (a.input !== undefined ? ` · ${ktok(a.input)} in, ${ktok(a.output || 0)} out` : "");
+  if (x.k === "turn") return `${t}🧠 Model call ${esc(x.n)}${x.max ? ` of ${esc(x.max)}` : ""} · ${esc(x.model || "")}${x.served && x.served !== x.model ? ` (served as ${esc(x.served)})` : ""}${x.provider ? ` by ${esc(x.provider)}` : ""}${tok(x)}${x.cost !== undefined ? ` · ${money(x.cost)}` : ""}${x.ctx ? ` · carried ${ktok(x.ctx.chars)} of ${ktok(x.ctx.budget)} characters${x.ctx.omitted ? `, ${esc(x.ctx.omitted)} old output(s) left out` : ""}${x.ctx.memory?.length ? `, memory: ${esc(x.ctx.memory.join(", "))}` : ""}` : ""}${x.last ? " · asked for a final answer (last turn)" : ""}`;
+  if (x.k === "tool") return `${t}${x.ok === false ? "✗" : x.ok ? "✓" : "◐"} ${describeTool(x.name, summaryArgs(x.args))}${gateChip(x.gate)}${infoChips(x)}${x.ms !== undefined ? ` <span class="small">${secs(x.ms)}</span>` : ""}${x.error ? `<div class="small">${esc(x.error)}</div>` : ""}`;
+  if (x.k === "approval") return `${t}🔐 Asked ${x.by === "rule" ? "the automation's permission list" : "you"} to allow <b>${esc(x.name)}</b>${x.args ? ` <code>${esc(clip(x.args, 80))}</code>` : ""}${x.who ? ` <span class="small">(asked by ${esc(x.who)})</span>` : ""} → ${esc(x.answer || "waiting")}`;
+  if (x.k === "question") return `${t}❓ Asked: ${esc(x.question)} → ${esc(x.answer ?? "waiting")}`;
+  if (x.k === "sub") return `${t}🤖 Sub-agent “${esc(x.description)}” · ${esc(STATUS_TEXT[x.status] || x.status)}${num(x.turns) ? ` · ${num(x.turns)} turn${num(x.turns) === 1 ? "" : "s"}` : ""}${x.tools !== undefined ? ` · ${num(x.tools)} step${num(x.tools) === 1 ? "" : "s"}` : ""}${x.ms ? ` · ${secs(x.ms)}` : ""}${x.usage && (x.usage.total || x.usage.input) ? ` · ${ktok(x.usage.total ?? num(x.usage.input) + num(x.usage.output))} tokens` : ""}${x.error ? ` · ${esc(x.error)}` : ""}`;
+  if (x.k === "notice") return `${t}ⓘ ${esc(x.message)}`;
+  if (x.k === "error") return `${t}✗ ${esc(x.message)}`;
+  if (x.k === "changes") return `${t}📝 Changed ${esc(x.files)} file(s)${x.commands ? `, ran ${esc(x.commands)} command(s)` : ""}`;
+  if (x.k === "decision") {
+    const d = { model_switch: () => `↪ WorkMate switched model: ${esc(x.from)} → ${esc(x.to)} (${esc(x.reason)})`, injection_signal: () => `🛡 WorkMate warned the assistant: output of ${esc(x.tool)} ${esc(x.signals)}`, unverified_claim: () => `🔎 WorkMate checked the answer: ${esc(x.files)} did not exist; asked for a fix`, compact_failed: () => `📦 Summarizing the earlier conversation failed: ${esc(x.message)}`, empty_tool_args: () => `⚠ The model sent ${esc(x.tools)} with no arguments (finish: ${esc(x.finishReason)})` }[x.kind];
+    return `${t}${d ? d() : `⚙ ${esc(x.kind)} ${esc(clip(JSON.stringify({ ...x, at: undefined, m: undefined, k: undefined, kind: undefined }), 160))}`}`;
+  }
+  if (x.k === "end") return `${t}■ Run ${esc(x.reason)} · ${secs(x.ms)} · ${esc(x.turns)} model calls · ${esc(x.tools)} steps${x.input ? ` · ${ktok(num(x.input) + num(x.output))} tokens` : ""}${typeof x.cost === "number" ? ` · ${money(x.cost)}` : ""}`;
+  return `${t}${esc(x.k)}`;
+}
+async function loadActivity(focusM) {
+  const body = $("#actBody");
+  if (!state.session) { body.innerHTML = '<div class="small">Open a task to see what it did.</div>'; return; }
+  let data;
+  try { data = await getJson(`/api/sessions/${state.session.id}/activity`); } catch (err) { body.innerHTML = `<div class="error small">${esc(err.message)}</div>`; return; }
+  const keep = ACT_FILTERS[actFilter] || ACT_FILTERS.all;
+  const out = [];
+  if (data.dropped) out.push(`<div class="small">The oldest ${esc(data.dropped)} entries were not kept (a task keeps its newest 3000).</div>`);
+  let run = 0;
+  for (const x of data.activity) {
+    if (x.k === "run") { run++; out.push(`<div class="arun" data-m="${esc(x.m)}">Run ${run} · ${esc(new Date(x.at).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }))} · ${esc(x.mode || "")}${x.engine && x.engine !== "workmate" ? ` · on ${esc(ENGINE_META[x.engine]?.name || x.engine)}` : ""}</div>`); continue; }
+    if (!keep(x)) continue;
+    out.push(`<div class="aent ${x.k === "error" || x.ok === false ? "bad" : ""}">${actLine(x)}</div>`);
+  }
+  body.innerHTML = out.join("") || '<div class="small">Nothing recorded yet. Tasks keep their activity from now on.</div>';
+  const focus = focusM !== undefined && focusM !== "" ? body.querySelector(`.arun[data-m="${CSS.escape(String(focusM))}"]`) : null;
+  if (focus) focus.scrollIntoView({ block: "start" }); else if (data.running) body.scrollTop = body.scrollHeight;
+  clearTimeout(actTimer);
+  if (data.running && $("#activity").classList.contains("open")) actTimer = setTimeout(() => loadActivity(), 2000); // follows a live run while open
+}
+function openActivity(focusM) { $("#activity").classList.add("open"); loadActivity(focusM); }
+$("#openActivity").onclick = () => ($("#activity").classList.contains("open") ? ($("#activity").classList.remove("open"), clearTimeout(actTimer)) : openActivity());
+$("#actClose").onclick = () => { $("#activity").classList.remove("open"); clearTimeout(actTimer); };
+$("#actFilters").onclick = (e) => { const f = e.target.dataset.f; if (!f) return; actFilter = f; document.querySelectorAll("#actFilters button").forEach((b) => b.classList.toggle("on", b.dataset.f === f)); loadActivity(); };
+
+// What the assistant sees: the exact last prompt, section by section, with the memory files and tools it carried.
+const SECTION_NAMES = { identity: "Who it is and how it works", environment: "Time, folder, system, model", mode: "Mode rules", style: "Answer style", working_rules: "Working rules", memory_rules: "How to use memory", memory: "Your memory files", asking_and_delegating: "Asking, sub-agents, web", automations: "Automations", available_skills: "Skills it can load", connectors: "Connectors", browser_use: "Browser use", computer_use: "Computer use", unattended_run: "Unattended-run rules", subagent: "Sub-agent rules", connector_setup: "Adding connectors", response_language: "Reply language" };
+async function openContext() {
+  const body = $("#ctxBody");
+  $("#ctxDialog").showModal();
+  if (!state.session) { body.innerHTML = '<div class="small">Open a task first.</div>'; return; }
+  body.innerHTML = '<div class="small">Loading…</div>';
+  let c;
+  try { c = await getJson(`/api/sessions/${state.session.id}/context`); } catch (err) { body.innerHTML = `<div class="error small">${esc(err.message)}</div>`; return; }
+  const lp = c.lastPrompt;
+  if (!lp) { body.innerHTML = '<div class="small">Nothing has been sent in this task yet (or it ran before WorkMate kept this).</div>'; return; }
+  const sec = (title, n, text, open = false, pct) => `<details class="ctx-sec" ${open ? "open" : ""}><summary><span>${title}</span><span class="n">${n}</span></summary>${pct !== undefined ? `<div class="bar" style="width:${Math.max(1, pct)}%"></div>` : ""}${text !== undefined ? `<pre>${esc(text)}</pre>` : ""}</details>`;
+  const mem = (lp.memory || []).map((m) => `<div class="row-item"><span>${esc(m.scope)} · ${esc(String(m.file).split("/").pop())} <span class="small">${ktok(m.chars)} chars${m.kind ? ` · ${esc(m.kind)}` : ""}</span></span><button class="link" data-mem-open="${esc(m.scope)}|${esc(String(m.file).split("/").pop())}">open</button></div>`).join("") || '<div class="small">No memory files reached it.</div>';
+  $("#ctxSub").textContent = `${lp.engine ? `Handed to ${lp.engine}` : `Model call ${lp.turn} · ${lp.model}`} · ${lp.mode || ""} mode · ${new Date(lp.at).toLocaleString()}`;
+  if (lp.engine) {
+    body.innerHTML = `<div class="small">${esc(lp.engine)} gets WorkMate's guidelines with your message; it keeps its own tools and instructions, which WorkMate cannot see.${lp.readOnly === "enforced" ? " This run was read-only, enforced by the macOS sandbox." : lp.readOnly === "asked" ? " This run was read-only (the engine was told so)." : ""}</div>
+      ${sec("WorkMate's guidelines", `${ktok(lp.system.length)} chars`, lp.system)}${lp.handoff ? sec("Earlier conversation handed over", `${ktok(lp.handoff.length)} chars`, lp.handoff) : ""}${sec("Your message", `${ktok(lp.prompt.length)} chars`, lp.prompt, true)}<div><strong>Memory that reached it</strong>${mem}</div>`;
+  } else {
+    const total = lp.system.length;
+    let at = 0;
+    const parts = (lp.sections || []).map((s) => { const text = lp.system.slice(at, at + s.chars); at += s.chars + 2; return sec(esc(SECTION_NAMES[s.tag] || s.tag), `${ktok(s.chars)} chars`, text, false, (s.chars / total) * 100); }).join("");
+    const t = c.lastTurn?.ctx;
+    body.innerHTML = `${t ? `<div>This call carried <b>${ktok(t.chars)}</b> of a ${ktok(t.budget)}-character budget: the instructions below and ${esc(t.messages - 1)} conversation message(s)${t.omitted ? `; <b>${esc(t.omitted)}</b> old tool output(s) were left out to fit` : ""}${t.imagesDropped ? `; ${esc(t.imagesDropped)} older screenshot(s) were replaced by a note` : ""}.<div class="meter ${t.chars / t.budget > 0.8 ? "warn" : ""}" style="margin-top:6px"><i style="width:${Math.min(100, Math.round((t.chars / t.budget) * 100))}%"></i></div></div>` : ""}
+      <div><strong>Instructions</strong> <span class="small">${ktok(total)} characters, in ${esc((lp.sections || []).length)} sections; open one to read it exactly</span>${parts}</div>
+      <div><strong>Memory that reached it</strong>${mem}</div>
+      <div><strong>Tools it could use</strong> <span class="small">${esc((lp.tools || []).length)}</span><div class="tchips" style="margin-top:4px">${(lp.tools || []).map((n) => `<span>${esc(n)}</span>`).join("")}</div>${lp.deferred?.length ? `<div class="small" style="margin-top:4px">Listed by name only, loaded when needed: ${esc(lp.deferred.join(", "))}</div>` : ""}</div>
+      ${lp.skills?.length ? `<div><strong>Skills listed</strong> <span class="small">${esc(lp.skills.join(", "))}</span></div>` : ""}`;
+  }
+}
+$("#openContext").onclick = openContext;
+$("#ctxClose").onclick = () => $("#ctxDialog").close();
+$("#ctxBody").addEventListener("click", (e) => { const v = e.target.dataset?.memOpen; if (!v) return; const [scope, name] = v.split("|"); $("#ctxDialog").close(); openMemory(scope, name).catch((err) => alert(err.message)); });
+$("#runbar").addEventListener("click", (e) => { const k = e.target.dataset?.rb; if (k === "ctx") openContext(); if (k === "act") openActivity(); });
+$("#log").addEventListener("click", (e) => { const m = e.target.dataset?.activity; if (m !== undefined && e.target.closest(".runsum")) openActivity(m); });
 // The agent's task list above the message box. It folds down to one line (progress and the step in progress);
 // the choice is remembered.
 function renderTodos(todos) {
@@ -323,21 +721,65 @@ function emptyState() {
 }
 
 function renderSession(s) {
+  renderPerms(s);
+  subcards.clear();
   if (!s.messages.length) { emptyState(); renderTodos([]); return; }
   $("#log").innerHTML = ""; pinned = true;
   const results = new Map();
   for (const m of s.messages) if (m.role === "tool") results.set(m.tool_call_id, m.content);
-  for (const m of s.messages) {
-    if (m.role === "user" && typeof m.content === "string") add(esc(m.content).replace(/\n/g, "<br>"), "msg user");
-    if (m.role === "assistant") {
-      if (m.content) add(md(m.content), "msg assistant");
-      for (const c of m.tool_calls || []) {
-        const out = results.get(c.id) || "";
-        add(`<details><summary>${esc(c.function.name)}</summary><pre>${esc(c.function.arguments)}</pre><pre>${esc(out.slice(0, 4000))}</pre></details>`, "tool");
-        if (c.function.name === "present_files") { try { add(JSON.parse(c.function.arguments).paths.map(fileLink).join(""), "files"); } catch {} }
+  // The journal (src/journal.js) gives each step who allowed it, how long it took and whether it worked, each run its
+  // end line, and an engine's steps (its messages hold only the answer). Tasks from before the journal show less.
+  const act = s.activity || [];
+  const tmeta = new Map();
+  const runs = new Map();
+  let open = null;
+  for (const x of act) {
+    if (x.k === "run") { open = { m: x.m, engine: x.engine, entries: [] }; runs.set(x.m, open); continue; }
+    if (open) open.entries.push(x);
+    if (x.k === "tool" && x.id) tmeta.set(x.id, x);
+  }
+  const starts = [...runs.keys()].sort((a, b) => a - b);
+  const runFor = (i) => { let r = null; for (const m of starts) if (m <= i) r = runs.get(m); return r; };
+  const cardFor = (callId, engine) => {
+    const mine = (s.subagents || []).filter((r) => r.call === callId).sort((a, b) => (a.index ?? 0) - (b.index ?? 0));
+    if (!mine.length) return;
+    const c = subCard(callId, { engine: engine ? mine[0].engine || engine : undefined });
+    for (const r of mine) subRow(c, { ...r }, { live: false });
+  };
+  const endRun = (run) => {
+    if (!run || run.closed) return;
+    run.closed = true;
+    const end = run.entries.find((x) => x.k === "end");
+    if (end) runSummary({ ...end, m: run.m, notes: run.entries.filter((x) => x.k === "notice" || x.k === "decision").length });
+  };
+  let prev = null;
+  const enginesShown = new Set();
+  s.messages.forEach((m, i) => {
+    const run = runFor(i);
+    if (run !== prev) { endRun(prev); prev = run; }
+    if (m.role === "user") {
+      const kind = wmKind(m);
+      if (kind) wmNote(m, kind);
+      else if (typeof m.content === "string") add(esc(m.content).replace(/\n/g, "<br>"), "msg user");
+      return;
+    }
+    if (m.role !== "assistant") return;
+    if (run && run.engine && run.engine !== "workmate" && !m.tool_calls?.length && !enginesShown.has(run)) {
+      enginesShown.add(run);
+      for (const x of run.entries.filter((y) => y.k === "tool")) {
+        toolRow($("#log"), { id: x.id, name: x.name, args: summaryArgs(x.args), status: x.ok ? "ok" : x.ok === false ? "bad" : "dot", gate: x.gate, ms: x.ms, info: x, error: x.error });
+        cardFor(x.id, ENGINE_META[run.engine]?.name || run.engine);
       }
     }
-  }
+    if (m.content) add(md(m.content), "msg assistant");
+    for (const c of m.tool_calls || []) {
+      const x = tmeta.get(c.id) || {};
+      toolRow($("#log"), { id: c.id, name: c.function.name, args: parseArgs(c.function.arguments), status: x.ok ? "ok" : x.ok === false ? "bad" : "dot", output: String(results.get(c.id) || "").slice(0, 4000), gate: x.gate, ms: x.ms, info: x });
+      cardFor(c.id);
+      if (c.function.name === "present_files") { try { add(JSON.parse(c.function.arguments).paths.map(fileLink).join(""), "files"); } catch {} }
+    }
+  });
+  endRun(prev);
   renderTodos(s.todos); toBottom(true);
 }
 
@@ -651,6 +1093,7 @@ async function openSession(id) {
     if (state.session?.id !== id) return;
     for (const c of changes) if (c.files.some((f) => !f.undone) || c.commands.length) renderChanges(id, c);
   }).catch(() => {});
+  if ($("#activity").classList.contains("open")) loadActivity();
   const le = state.session.lastError;
   if (le) add(`Last run ended with an error (${esc(new Date(le.at).toLocaleString())}): ${esc(le.message)}`, "msg error");
 }
@@ -672,6 +1115,8 @@ async function attachRun(id) {
 async function follow(res, { onUser } = {}) {
   let cur = null, buf = "", completed = false, mode = state.mode, reason = null;
   const tools = new Map();
+  const live = { turns: 0, steps: 0, input: 0, output: 0, cost: null, t0: Date.now(), m: undefined };
+  runbarStart();
   try {
     const reader = res.body.getReader(); const dec = new TextDecoder(); let pending = "";
     for (;;) {
@@ -683,14 +1128,22 @@ async function follow(res, { onUser } = {}) {
         const line = pending.slice(0, i); pending = pending.slice(i + 2);
         if (!line.startsWith("data: ")) continue;
         const e = JSON.parse(line.slice(6));
-        if (e.type === "user") { mode = e.mode || mode; onUser?.(e); }
+        if (e.type === "user" && e.at) { live.t0 = Date.parse(e.at) || live.t0; rb.t0 = live.t0; }
+        runbarEvent(e);
+        if (e.type === "user") { mode = e.mode || mode; live.m = e.messageIndex; onUser?.(e); }
         else if (e.type === "text") { if (!cur) { cur = add("", "msg assistant"); buf = ""; } buf += e.delta; cur.innerHTML = md(buf); toBottom(); }
         else if (e.type === "assistant_done") cur = null;
-        else if (e.type === "tool_call") tools.set(e.id, add(`<details><summary>${esc(e.name)} …</summary><pre>${esc(JSON.stringify(e.args, null, 1))}</pre></details>`, "tool"));
-        else if (e.type === "tool_result") { const el = tools.get(e.id); if (el) { el.querySelector("summary").innerHTML = `<span class="${e.ok ? "ok" : "bad"}">${e.ok ? "✓" : "✗"}</span> ${esc(e.name)}${e.images ? " 🖼" : ""}`; el.querySelector("details").insertAdjacentHTML("beforeend", `<pre>${esc(e.output)}</pre>`); } }
+        else if (e.type === "turn") live.turns++;
+        else if (e.type === "usage") { live.input += e.input || 0; live.output += e.output || 0; if (typeof e.cost === "number") live.cost = (live.cost || 0) + e.cost; }
+        else if (e.type === "sub" && e.e?.type === "usage") { live.input += e.e.input || 0; live.output += e.e.output || 0; if (typeof e.e.cost === "number") live.cost = (live.cost || 0) + e.e.cost; }
+        else if (e.type === "tool_call") { live.steps++; cur = null; tools.set(e.id, toolRow($("#log"), { id: e.id, name: e.name, args: e.args })); toBottom(); }
+        else if (e.type === "tool_info") { const el = tools.get(e.id); if (el) el.querySelector(".tags").insertAdjacentHTML("beforeend", infoChips(e)); }
+        else if (e.type === "tool_result") { const el = tools.get(e.id); if (el) toolDone(el, e); }
+        else if (e.type === "thinking") add(`<details class="thinking"><summary>💭 Thinking</summary><pre>${esc(e.text)}</pre></details>`, "");
         else if (e.type === "approval") showApproval(e);
         else if (e.type === "question") showQuestion(e);
-        else if (e.type === "subagent") add(`↳ sub-agent ${e.index + 1}: ${esc(e.description)} <span class="small">(${esc(e.status)})</span>${e.error ? ` <span class="error small">${esc(e.error.slice(0, 200))}</span>` : ""}`, "sub");
+        else if (e.type === "subagent") subRow(subCard(e.call, { engine: e.engine, parallel: e.parallel }), { ...e, type: undefined }, { live: true });
+        else if (e.type === "sub") subEvent(e);
         else if (e.type === "notice") add(`ⓘ ${esc(e.message)}`, "sub");
         else if (e.type === "todos") renderTodos(e.todos);
         else if (e.type === "present_files") add(e.paths.map(fileLink).join(""), "files");
@@ -700,6 +1153,9 @@ async function follow(res, { onUser } = {}) {
       }
     }
   } catch (err) { add(esc(err.message), "msg error"); }
+  runbarStop();
+  for (const c of subcards.values()) for (const r of c.rows.values()) if (r.live) subRow(c, { sub: r.d.sub }, { live: false });
+  if (reason && reason !== "not_running") runSummary({ reason, ms: Date.now() - live.t0, turns: live.turns, tools: live.steps, input: live.input, output: live.output, cost: live.cost, m: live.m });
   return { mode, completed, reason };
 }
 
@@ -711,6 +1167,8 @@ async function finishRun({ mode, completed, reason }) {
   }
   if (desktop && document.hidden && reason !== "not_running") desktop.notify("WorkMate", completed ? "Task finished" : "Task stopped");
   state.session = await getJson(`/api/sessions/${state.session.id}`);
+  renderPerms(state.session);
+  if ($("#activity").classList.contains("open")) loadActivity();
   refresh();
 }
 
@@ -746,12 +1204,14 @@ function showApproval(e) {
     : a.command ? String(a.command)
     : (a.path || a.file_path) ? `${a.path || a.file_path}${a.old_string !== undefined ? `\n\nreplace:\n${String(a.old_string).slice(0, 700)}\n\nwith:\n${String(a.new_string ?? "").slice(0, 700)}` : (a.content ?? a.new_string) !== undefined ? `\n\n${String(a.content ?? a.new_string).slice(0, 1500)}` : ""}`
     : JSON.stringify(a, null, 1);
-  const el = add(`<div><strong>Allow ${esc(e.name)}?</strong></div>${e.name === "bash_unsandboxed" ? `<div class="error">⚠ Runs OUTSIDE the sandbox: it can change files anywhere you can and read your keys. Asked every time.</div>` : ""}${e.note ? `<div class="error">⚠ ${esc(e.note)}</div>` : ""}<pre>${esc(visible(detail))}</pre><div class="actions"><button class="primary" data-v="1">Allow</button>${e.name === "bash_unsandboxed" ? "" : `<button data-v="always">Always allow ${esc(e.name)} in this task</button>`}<button data-v="0">Deny</button></div>`, "card approval");
+  const el = add(`<div><strong>Allow ${esc(e.name)}?</strong></div>${e.name === "bash_unsandboxed" ? `<div class="error">⚠ Runs OUTSIDE the sandbox: it can change files anywhere you can and read your keys. Asked every time.</div>` : ""}${e.who ? `<div class="small">Asked by ${esc(e.who)}</div>` : ""}${e.note ? `<div class="error">⚠ ${esc(e.note)}</div>` : ""}<pre>${esc(visible(detail))}</pre><div class="actions"><button class="primary" data-v="1">Allow</button>${e.name === "bash_unsandboxed" ? "" : `<button data-v="always">Always allow ${esc(e.name)} in this task</button>`}<button data-v="0">Deny</button></div>`, "card approval");
   if (desktop && document.hidden) desktop.notify("WorkMate needs approval", `Allow ${e.name}?`);
   el.querySelectorAll("button").forEach((b) => b.onclick = async () => {
     const v = b.dataset.v === "always" ? "always" : b.dataset.v === "1";
-    el.querySelector(".actions").innerHTML = `<span class="small">${v === "always" ? "Allowed for this task" : v ? "Allowed" : "Denied"}</span>`;
+    el.querySelector(".actions").innerHTML = `<span class="small">${v === "always" ? "Allowed for this task (shown at the top; ✕ there takes it back)" : v ? "Allowed" : "Denied"}</span>`;
+    answered();
     await answer("approvals", e.pendingId, v);
+    if (v === "always" && state.session) { state.session.allowedTools = [...new Set([...(state.session.allowedTools || []), e.name])]; renderPerms(state.session); }
   });
 }
 function showForm(e) {
@@ -776,6 +1236,7 @@ function showForm(e) {
     if (missing.length) { el.querySelector(".err").textContent = `Needed: ${missing.map((f) => f.label).join(", ")}`; return; }
     el.querySelectorAll("input,select,button").forEach((x) => (x.disabled = true));
     el.querySelector(".err").textContent = "Sent.";
+    answered();
     await answer("answers", e.pendingId, JSON.stringify(out));
   };
   el.querySelector("input,select")?.focus();
@@ -784,7 +1245,7 @@ function showQuestion(e) {
   if (e.form) return showForm(e);
   const el = add(`<div><strong>❓ ${esc(e.question)}</strong></div><div class="actions">${(e.options || []).map((o) => `<button data-o="${esc(o)}">${esc(o)}</button>`).join("")}</div><div class="row" style="margin-top:6px"><input style="flex:1;padding:6px;border-radius:6px;border:1px solid var(--line);background:var(--bg);color:var(--ink)" placeholder="Or type an answer…"><button class="primary">Answer</button></div>`, "card question");
   if (desktop && document.hidden) desktop.notify("WorkMate has a question", e.question);
-  const done = async (v) => { el.querySelector(".actions").innerHTML = ""; el.querySelector(".row").innerHTML = `<span class="small">Answered: ${esc(v)}</span>`; await answer("answers", e.pendingId, v); };
+  const done = async (v) => { el.querySelector(".actions").innerHTML = ""; el.querySelector(".row").innerHTML = `<span class="small">Answered: ${esc(v)}</span>`; answered(); await answer("answers", e.pendingId, v); };
   el.querySelectorAll("[data-o]").forEach((b) => b.onclick = () => done(b.dataset.o));
   const inp = el.querySelector("input");
   el.querySelector(".row button").onclick = () => inp.value.trim() && done(inp.value.trim());
@@ -838,7 +1299,7 @@ $("#input").addEventListener("input", () => {
 $("#cmdhint").addEventListener("click", (e) => { const n = e.target.dataset?.cmd; if (n) { $("#input").value = `/${n} `; $("#cmdhint").style.display = "none"; $("#input").focus(); } });
 $("#input").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); } });
 $("#modes").onclick = (e) => e.target.dataset.mode && setMode(e.target.dataset.mode);
-$("#newTask").onclick = () => { if (state.busy) return; state.session = null; emptyState(); renderTodos([]); refresh(); $("#input").focus(); };
+$("#newTask").onclick = () => { if (state.busy) return; state.session = null; emptyState(); renderTodos([]); renderPerms(null); if ($("#activity").classList.contains("open")) loadActivity(); refresh(); $("#input").focus(); };
 $("#openSettings").onclick = openSettings;
 $("#log").addEventListener("click", (e) => {
   const chip = e.target.dataset.chip;

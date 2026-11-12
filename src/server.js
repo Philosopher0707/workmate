@@ -140,7 +140,7 @@ export async function startServer({ workspace, config, port = 4317, host = "127.
       logEvent("info", "session_rebound", { session: session.id, from, to: app.workspace });
       push({ type: "notice", message: `This task was started in ${from}. It now works in the folder you chose, ${app.workspace}.` });
     }
-    push({ type: "user", text, mode, messageIndex: session.messages.length });
+    push({ type: "user", text, mode, messageIndex: session.messages.length, at: new Date().toISOString() });
     runs.set(session.id, run);
     // Unattended runs (automations) get no approver and nobody to ask, so anything that changes things is refused.
     run.promise = app.runTurn({ session, text, mode, emit: push, signal: run.ac.signal, controls: run.controls, ...(attended ? { approve, ask } : approver ? { approve: approver } : {}) })
@@ -336,6 +336,11 @@ export async function startServer({ workspace, config, port = 4317, host = "127.
         // The task as the page reads it: sub-agent transcripts and the full last prompt are fetched on demand
         // (GET .../subagents/:sub, GET .../context), so opening a task stays fast.
         if (req.method === "GET" && !action) return json(res, 200, lightSession(session));
+        // The task's journal (src/journal.js); a running task's live copy, so the Activity panel follows the run.
+        if (req.method === "GET" && action === "activity") {
+          const live = runs.get(id)?.session || session;
+          return json(res, 200, { activity: live.activity || [], dropped: live.activityDropped || 0, running: runs.has(id) });
+        }
         if (req.method === "GET" && action === "context") {
           const live = runs.get(id)?.session || session;
           return json(res, 200, { lastPrompt: live.lastPrompt || null, lastTurn: (live.activity || []).filter((x) => x.k === "turn").at(-1) || null });

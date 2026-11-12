@@ -22,6 +22,17 @@ s.messages.push({ role: "assistant", content: `${P("asst")} [x](https://a.com/x&
 s.messages.push({ role: "tool", tool_call_id: "c1", content: P("toolresult") });
 s.todos = [{ content: P("todo"), status: "pending" }];
 s.lastError = { at: new Date().toISOString(), message: P("lasterror") };
+// Glass box: the journal, sub-agent records and transcripts, the kept prompt, WorkMate's notes and the permission chips.
+s.messages.push({ role: "user", meta: { by: "workmate", kind: "claim_check", files: P("claimfiles") }, content: P("claimtext") });
+s.messages.push({ role: "user", compacted: true, meta: { by: "workmate", kind: "compaction", replaced: P("replaced"), archive: P("archive") }, content: P("summary") });
+s.messages.push({ role: "user", meta: { by: "workmate", kind: "command", typed: P("typed") }, content: P("expanded") });
+s.messages.push({ role: "assistant", content: "", tool_calls: [{ id: "c2", type: "function", function: { name: "task", arguments: JSON.stringify({ tasks: [{ description: P("taskdesc"), prompt: P("taskprompt") }] }) } }] });
+s.messages.push({ role: "tool", tool_call_id: "c2", content: P("taskresult") });
+s.subagents = [{ sub: "c2:0", call: "c2", index: 0, description: P("subdesc"), prompt: P("subprompt"), status: P("substatus"), error: P("suberror"), report: P("subreport"), turns: 1, tools: 1, ms: 5, usage: { input: 1, output: 1 }, engine: P("subengine"), steps: [{ id: "t1", name: P("stepname"), args: P("stepargs"), ok: true }], transcript: [{ role: "user", content: P("tprompt") }, { role: "assistant", content: P("tasst"), tool_calls: [{ id: "t1", type: "function", function: { name: P("tname"), arguments: JSON.stringify({ path: P("tpath") }) } }] }, { role: "tool", tool_call_id: "t1", content: P("tout") }, { role: "note", content: P("tnote") }] }];
+s.allowedTools = [P("allowed")];
+const H = P("act");
+s.activity = [{ k: "run", m: 0, at: new Date().toISOString(), mode: H, engine: H }, ...["turn", "tool", "approval", "question", "sub", "notice", "error", "changes", "decision", "end", H].map((k) => ({ k, m: 0, at: new Date().toISOString(), n: H, max: H, model: H, served: H, provider: H, input: 1, output: 1, cost: 0.1, ctx: { chars: 1, budget: 2, omitted: H, memory: [H] }, name: H, args: H, gate: H, ms: 3, ok: false, error: H, sandbox: true, network: false, by: H, who: H, answer: H, note: H, question: H, description: H, status: H, turns: H, tools: H, usage: { total: H }, message: H, files: H, commands: H, kind: H, from: H, to: H, reason: H, tool: H, signals: H, finishReason: H }))];
+s.lastPrompt = { at: new Date().toISOString(), turn: H, model: H, mode: H, system: `${P("sys1")}\n\n${P("sys2")}`, sections: [{ tag: H, chars: P("sys1").length }, { tag: "memory", chars: P("sys2").length }], memory: [{ scope: H, kind: H, file: H, chars: 3 }], skills: [H], tools: [H], deferred: [H] };
 saveSession(s);
 const a = automationUpdate({ mode: "create", title: P("autotitle"), prompt: P("autoprompt"), scheduleType: "recurring", rrule: "FREQ=DAILY" }, ws);
 recordRun(a.id, new Date(), "completed", [P("problem")], `FAIL ${P("summary")}`);
@@ -51,7 +62,30 @@ try {
   await b.navigate(srv.url); await sleep(1800);
   await report("list, automations, memory, skills, problems (initial render)");
   await ev(`document.querySelector('#sessions .sess').click()`); await sleep(1200);
-  await report("open the hostile task (messages, tool call, tool result, todos)");
+  await report("open the hostile task (messages, tool call, tool result, todos, notes, sub-agent card, chips)");
+  await ev(`document.querySelector('.srow [data-watch]')?.click()`); await sleep(800);
+  await report("sub-agent transcript from history");
+  // The views really rendered the hostile text (as text), so the checks above are not vacuous.
+  const seen = await ev(`[document.querySelector('.srow .sdesc')?.textContent.includes('<img src=x'), document.querySelector('.srow .slog')?.textContent.includes("tout,'"), [...document.querySelectorAll('.wmnote')].length, document.querySelector('#perms')?.textContent.includes('<img src=x')]`);
+  const allSeen = seen[0] && seen[1] && seen[2] >= 2 && seen[3];
+  console.log(allSeen ? "ok   sub-agent card, its transcript, WorkMate notes and chips rendered the payloads as text" : "FAIL glass-box views did not render: " + JSON.stringify(seen));
+  if (!allSeen) bad++;
+  for (const f of ["all", "decisions", "subs", "calls", "problems"]) { await ev(`document.querySelector('#openActivity').click(); document.querySelector('#actFilters [data-f=${f}]')?.click()`); await sleep(500); }
+  await ev(`document.querySelector('#actFilters [data-f=all]').click()`); await sleep(500);
+  await report("Activity panel, every filter");
+  const actSeen = await ev(`document.querySelectorAll('#actBody .aent').length > 5 && document.querySelector('#actBody').textContent.includes("act,'")`);
+  console.log(actSeen ? "ok   Activity panel rendered the payloads as text" : "FAIL Activity panel did not render");
+  if (!actSeen) bad++;
+  await ev(`document.querySelector('#actClose').click(); document.querySelector('#openContext').click()`); await sleep(800);
+  await ev(`document.querySelectorAll('#ctxBody details').forEach((d) => (d.open = true))`); await sleep(300);
+  await report("context sheet, every section open");
+  const ctxSeen = await ev(`document.querySelector('#ctxBody').textContent.includes("sys1,'")`);
+  console.log(ctxSeen ? "ok   context sheet rendered the payloads as text" : "FAIL context sheet did not render");
+  if (!ctxSeen) bad++;
+  await ev(`document.querySelector('#ctxDialog').close()`);
+  // Live renderers fed hostile events directly: a sub-agent card from an engine, its steps, the status bar.
+  await ev(`(() => { const c = subCard(${JSON.stringify(P("livecall"))}, { engine: ${JSON.stringify(P("liveeng"))}, parallel: 2 }); subRow(c, { sub: "L1", description: ${JSON.stringify(P("livedesc"))}, prompt: ${JSON.stringify(P("liveprompt"))}, status: "running", now: ${JSON.stringify(P("livenow"))} }, { live: true }); subEvent({ sub: "L1", e: { type: "tool_call", id: "x1", name: ${JSON.stringify(P("livetool"))}, args: { command: ${JSON.stringify(P("livecmd"))} } } }); subEvent({ sub: "L1", e: { type: "tool_result", id: "x1", ok: true, output: ${JSON.stringify(P("liveout"))}, gate: ${JSON.stringify(P("livegate"))} } }); subEvent({ sub: "L1", e: { type: "text", delta: ${JSON.stringify(P("livetext"))} } }); subEvent({ sub: "L1", e: { type: "thinking", text: ${JSON.stringify(P("livethink"))} } }); subRow(c, { sub: "L1", status: "completed", report: ${JSON.stringify(P("liverep"))}, error: ${JSON.stringify(P("liveerr"))} }); runbarStart(); runbarEvent({ type: "tool_call", name: ${JSON.stringify(P("rbtool"))}, args: { command: ${JSON.stringify(P("rbcmd"))} } }); runbarEvent({ type: "approval", name: ${JSON.stringify(P("rbappr"))} }); runbarStop(); runSummary({ reason: ${JSON.stringify(P("sumreason"))}, ms: 1, m: ${JSON.stringify(P("summ"))} }); wmNote({ role: "user", meta: { by: "workmate", kind: ${JSON.stringify(P("wmkind"))} }, content: ${JSON.stringify(P("wmtext"))} }, ${JSON.stringify(P("wmkind"))}); })()`); await sleep(500);
+  await report("live renderers: engine sub-agent card, its steps, thinking, status bar, run summary, notes");
   await ev(`document.querySelector('#input').value = 'go'; document.querySelector('#send').click()`); await sleep(2500);
   await report("live run: ask_user question and options");
   const asked = await ev(`document.querySelector('.card.question') ? 'question card shown' : 'no card'`);

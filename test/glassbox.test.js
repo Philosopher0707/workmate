@@ -267,7 +267,8 @@ test("a run's journal is kept with the task: each call, each tool step and who a
     const sub = a.find((x) => x.k === "sub");
     assert.deepEqual([sub.description, sub.status, sub.turns], ["look", "completed", 1]);
     const end = a.at(-1);
-    assert.deepEqual([end.k, end.reason, end.turns, end.tools, end.input, end.output], ["end", "completed", 3, 2, 600, 60]);
+    // What the run used: the main agent's 600 in / 60 out plus its sub-agent's 10 / 2 (the live summary counts the same).
+    assert.deepEqual([end.k, end.reason, end.turns, end.tools, end.input, end.output], ["end", "completed", 3, 2, 610, 62]);
     assert.ok(Math.abs(end.cost - 0.006) < 1e-9);
     assert.ok(a.some((x) => x.k === "changes" && x.files === 1));
   } finally { await srv.close(); await stub.close(); }
