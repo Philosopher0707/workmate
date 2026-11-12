@@ -1222,9 +1222,10 @@
         "PATCH allowedTools revoke"
       ],
       "done_when": "tests: journal survives reload; caps hold; requests carry no meta and an ordinary turn's request is unchanged; revoke makes the next call ask",
-      "status": "in_progress",
+      "status": "done",
       "log": [
-        "2026-11-12 start"
+        "2026-11-12 start",
+        "2026-11-12 done"
       ]
     },
     {
@@ -1240,8 +1241,10 @@
         "GET /api/sessions/:id/context"
       ],
       "done_when": "test: the endpoint returns the system prompt with the memory file that reached it",
-      "status": "todo",
-      "log": []
+      "status": "in_progress",
+      "log": [
+        "2026-11-12 start"
+      ]
     },
     {
       "id": "gb-engine-subs",

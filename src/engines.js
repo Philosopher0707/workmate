@@ -7,7 +7,7 @@ import { spawn, execFile } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { engineGuidelines, contextHandoff } from "./prompt.js";
+import { engineGuidelinesParts, contextHandoff } from "./prompt.js";
 import { sandboxedCommand, sandboxAvailable } from "./sandbox.js";
 
 const HOME = os.homedir();
@@ -324,7 +324,8 @@ export async function runEngineTurn({ engine, session, text: prompt, mode = "age
   const fromIndex = resumeId ? (session.engineSession.upto ?? session.messages.length - 1) : 0;
   const handoff = contextHandoff(session.messages, { fromIndex, engineLabel: label });
   if (handoff) emit({ type: "notice", message: `${label} receives this task's earlier conversation${resumeId ? " since its last turn" : ""}.` });
-  const guidelines = engineGuidelines({ workspace: session.workspace, mode, config, engineLabel: label });
+  const built = engineGuidelinesParts({ workspace: session.workspace, mode, config, engineLabel: label });
+  const guidelines = built.text;
   const allowed = new Set(session.allowedTools || []);
   const remember = (key) => { allowed.add(key); session.allowedTools = [...allowed]; };
   // One approval per run for engines that cannot ask per action.
@@ -339,6 +340,9 @@ export async function runEngineTurn({ engine, session, text: prompt, mode = "age
     } else emit({ type: "notice", message: `Nobody is here to approve, so ${label} runs read-only.${soft(engine, config)}` });
   }
   const enforce = !runApproved && canEnforceReadOnly(engine, config);
+  // What the engine is handed, as the page shows it: WorkMate's guidelines, the conversation it had not seen, the message.
+  session.lastPrompt = { at: new Date().toISOString(), engine: label, mode, system: guidelines, memory: built.memory, handoff, prompt: String(prompt).slice(0, 4000), readOnly: !runApproved && mode === "agent" ? (enforce ? "enforced" : "asked") : mode !== "agent" ? "mode" : false };
+  emit({ type: "context", engine: label, system: [{ tag: "workmate_guidelines", chars: guidelines.length }, ...(handoff ? [{ tag: "workmate_context", chars: handoff.length }] : [])], memory: built.memory, skills: [], tools: [], deferred: [], messages: 1, omitted: 0, imagesDropped: 0, chars: guidelines.length + handoff.length + prompt.length });
   const { args, stdin, keepStdinOpen } = engineArgs(engine, { mode, config, resumeId, prompt: handoff + prompt, workspace: session.workspace, guidelines, runApproved });
   const st = { tools: new Map(), sessionId: null, final: "", outcome: null, error: null };
   let launch = enforce ? sandboxed(run, session.workspace) : run;

@@ -297,3 +297,59 @@ test("the journal stays inside its cap and never breaks a run", async () => {
   k.emit({ type: "tool_result", id: "x", name: "t", ok: false, output: null });
   assert.equal(seen.length, 1, "events still reach the page when recording fails or finds odd input");
 });
+
+test("what the assistant sees: the exact prompt with its memory files; tasks load light, transcripts on demand", async () => {
+  fs.mkdirSync(memoryDir("project", dirs.workspace), { recursive: true });
+  fs.writeFileSync(path.join(memoryDir("project", dirs.workspace), "MEMORY.md"), "Reports go in out/ and are named by date.\n");
+  const stub = await stubModel((body) => {
+    if (isChild(body)) return { content: "child said this" };
+    return body.messages.at(-1).role === "tool" ? { content: "done" } : { toolCalls: [{ name: "task", args: { tasks: [{ description: "peek", prompt: "peek around" }] } }] };
+  });
+  const srv = await startServer({ workspace: dirs.workspace, config: testConfig(stub.apiBase), port: 0, scheduler: false, mcp: false, channels: false });
+  const call = (p, init = {}) => fetch(new URL(p, srv.url), { ...init, headers: { "content-type": "application/json", "x-workmate-token": srv.token, ...(init.headers || {}) } });
+  try {
+    const s = await (await call("/api/sessions", { method: "POST" })).json();
+    await (await call(`/api/sessions/${s.id}/messages`, { method: "POST", body: JSON.stringify({ text: "go", mode: "agent" }) })).text();
+    const ctx = await (await call(`/api/sessions/${s.id}/context`)).json();
+    assert.equal(ctx.lastPrompt.system, stub.requests.at(-1).body.messages[0].content, "the shown prompt is the one sent last");
+    assert.match(ctx.lastPrompt.system, /Reports go in out\/ and are named by date/);
+    assert.ok(ctx.lastPrompt.memory.some((m) => m.file.endsWith("MEMORY.md")));
+    assert.ok(ctx.lastPrompt.sections.some((x) => x.tag === "memory"));
+    assert.ok(ctx.lastPrompt.tools.includes("task"));
+    assert.ok(ctx.lastTurn.ctx.chars > 0);
+    const light = await (await call(`/api/sessions/${s.id}`)).json();
+    assert.equal(light.subagents[0].transcript, undefined);
+    assert.equal(light.subagents[0].hasTranscript, true);
+    assert.equal(light.lastPrompt.system, undefined);
+    assert.ok(light.lastPrompt.chars > 1000);
+    const rec = await (await call(`/api/sessions/${s.id}/subagents/${encodeURIComponent(light.subagents[0].sub)}`)).json();
+    assert.equal(rec.transcript[0].content, "peek around");
+    assert.equal(rec.transcript.at(-1).content, "child said this");
+    assert.equal((await call(`/api/sessions/${s.id}/subagents/${encodeURIComponent("x:1")}`)).status, 404);
+  } finally { await srv.close(); await stub.close(); }
+});
+
+test("an engine task shows what the engine was handed: WorkMate's guidelines and the conversation it had not seen", async () => {
+  const { fileURLToPath } = await import("node:url");
+  const FIX = path.join(path.dirname(fileURLToPath(import.meta.url)), "fixtures");
+  const s = Object.assign(createSession(dirs.workspace), { engine: "claude" });
+  s.messages.push({ role: "user", content: "earlier question" }, { role: "assistant", content: "earlier answer" });
+  const events = [];
+  await runTurn({ session: s, text: "read the note", mode: "agent", config: { ...testConfig("http://127.0.0.1:9/v1"), claudeBin: path.join(FIX, "fake-claude.cjs") }, emit: (e) => events.push(e) });
+  const lp = getSession(s.id).lastPrompt;
+  assert.equal(lp.engine, "Claude Code");
+  assert.match(lp.system, /inside WorkMate/);
+  assert.match(lp.handoff, /earlier question[\s\S]*earlier answer/);
+  assert.equal(lp.prompt, "read the note");
+  assert.ok(Array.isArray(lp.memory));
+  const c = events.find((e) => e.type === "context");
+  assert.deepEqual(c.system.map((x) => x.tag), ["workmate_guidelines", "workmate_context"]);
+});
+
+test("the Markdown export labels WorkMate's own messages and includes what each sub-agent was asked and reported", async () => {
+  const { sessionMarkdown } = await import("../src/sessions.js");
+  const md = sessionMarkdown({ title: "T", createdAt: "now", workspace: "/w", messages: [{ role: "user", content: "hi" }, { role: "user", meta: { by: "workmate", kind: "claim_check" }, content: "[Automatic check] x" }], subagents: [{ description: "look", status: "completed", turns: 2, tools: 1, ms: 3000, prompt: "look around", report: "## look (completed)\nfound it" }] });
+  assert.match(md, /## You\n\nhi/);
+  assert.match(md, /## WorkMate \(automatic: claim_check\)\n\n\[Automatic check\] x/);
+  assert.match(md, /### look \(completed\)[\s\S]*Asked:\n\nlook around[\s\S]*found it/);
+});

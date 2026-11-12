@@ -40,6 +40,16 @@ const MIME = { ".html": "text/html", ".htm": "text/html", ".md": "text/plain; ch
 // that allows only itself (its inline script and style stay), so an injected tag cannot load or send anywhere else.
 const HARDENING = { "x-content-type-options": "nosniff", "x-frame-options": "DENY", "referrer-policy": "no-referrer", "cross-origin-resource-policy": "same-origin" };
 const PAGE_CSP = "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'; frame-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
+/** A task without its heavy parts: sub-agent transcripts (fetched one at a time) and the full last prompt. */
+export function lightSession(s) {
+  const lp = s.lastPrompt;
+  return {
+    ...s,
+    ...(s.subagents ? { subagents: s.subagents.map(({ transcript, ...r }) => ({ ...r, hasTranscript: Boolean(transcript) })) } : {}),
+    ...(lp ? { lastPrompt: { at: lp.at, model: lp.model, engine: lp.engine, turn: lp.turn, chars: String(lp.system || "").length } } : {}),
+  };
+}
+
 /** Constant-time comparison, so the token cannot be guessed byte by byte from response timing. */
 const sameSecret = (given, secret) => { const a = Buffer.from(String(given ?? "")), b = Buffer.from(secret); return a.length === b.length && crypto.timingSafeEqual(a, b); };
 
@@ -323,7 +333,19 @@ export async function startServer({ workspace, config, port = 4317, host = "127.
         }
         const session = id && getSession(id);
         if (!session) return json(res, 404, { error: "no such session" });
-        if (req.method === "GET" && !action) return json(res, 200, session);
+        // The task as the page reads it: sub-agent transcripts and the full last prompt are fetched on demand
+        // (GET .../subagents/:sub, GET .../context), so opening a task stays fast.
+        if (req.method === "GET" && !action) return json(res, 200, lightSession(session));
+        if (req.method === "GET" && action === "context") {
+          const live = runs.get(id)?.session || session;
+          return json(res, 200, { lastPrompt: live.lastPrompt || null, lastTurn: (live.activity || []).filter((x) => x.k === "turn").at(-1) || null });
+        }
+        if (req.method === "GET" && action === "subagents" && parts.length === 5) {
+          let sub = "";
+          try { sub = decodeURIComponent(parts[4]); } catch { /* bad escape */ }
+          const rec = ((runs.get(id)?.session || session).subagents || []).find((r) => r.sub === sub);
+          return rec ? json(res, 200, rec) : json(res, 404, { error: "no such sub-agent in this task" });
+        }
         // Rename and pin. A running session is saved by its run, so the run's live copy is changed too
         // (otherwise the run's next save would undo the change).
         if (req.method === "PATCH" && !action) {

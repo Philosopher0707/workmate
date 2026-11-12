@@ -148,11 +148,20 @@ export function pruneTrash(now = Date.now()) {
 export function sessionMarkdown(s) {
   const out = [`# ${s.title}`, "", `Created ${s.createdAt} · workspace ${s.workspace}`, ""];
   for (const m of s.messages || []) {
-    if (m.role === "user" && typeof m.content === "string") out.push("## You", "", m.content, "");
+    if (m.role === "user" && typeof m.content === "string") out.push(m.meta?.by === "workmate" ? `## WorkMate (automatic: ${m.meta.kind})` : "## You", "", m.content, "");
     else if (m.role === "assistant") {
       if (m.content) out.push("## WorkMate", "", m.content, "");
       for (const c of m.tool_calls || []) out.push(`- tool \`${c.function.name}\` ${String(c.function.arguments || "").slice(0, 200).replace(/\n/g, " ")}`);
       if (m.tool_calls?.length) out.push("");
+    }
+  }
+  // What each sub-agent was asked and reported, so the export hides nothing the task did.
+  if (s.subagents?.length) {
+    out.push("## Sub-agents", "");
+    for (const r of s.subagents) {
+      out.push(`### ${r.description} (${r.status})`, "", `${r.turns ?? 0} model turns, ${r.tools ?? 0} tool steps, ${Math.round((r.ms || 0) / 1000)} s${r.usage?.input ? `, ${r.usage.input + (r.usage.output || 0)} tokens` : ""}`, "");
+      if (r.prompt) out.push("Asked:", "", r.prompt, "");
+      out.push(r.report || "(no report)", "");
     }
   }
   return out.join("\n");

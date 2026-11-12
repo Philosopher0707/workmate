@@ -373,7 +373,7 @@ export async function runTurn(o) {
     const model = modelChain(config)[0] || config.model;
     emit({ type: "turn", n: turn, max: config.maxTurns, model, ...(last ? { last: true } : {}) });
     emit({ type: "context", turn, model, system: built.sections, memory: built.memory, skills: built.skills, tools: [...offered], deferred: [...deferred.keys()].filter((n) => !loaded.has(n)), messages: history.length + 1, omitted: changedCount(validArgs, history), imagesDropped: changedCount(session.messages, withImages), chars: system.length + history.reduce((n, m) => n + sizeOf(m), 0), budget });
-    if (depth === 0) session.lastPrompt = { at: new Date().toISOString(), turn, model, mode, system, tools: [...offered] };
+    if (depth === 0) session.lastPrompt = { at: new Date().toISOString(), turn, model, mode, system, sections: built.sections, memory: built.memory, skills: built.skills, tools: [...offered], deferred: [...deferred.keys()].filter((n) => !loaded.has(n)) };
     let reply;
     try {
       reply = await chatWithFallback(chat, config, {
