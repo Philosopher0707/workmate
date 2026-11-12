@@ -216,6 +216,19 @@ function toolSearchTool(deferred, loaded, session) {
   };
 }
 
+const NET_TEXT = { UND_ERR_CONNECT_TIMEOUT: "connection timed out", ETIMEDOUT: "connection timed out", ECONNREFUSED: "connection refused", ENOTFOUND: "host name not found", EAI_AGAIN: "DNS lookup failed", ECONNRESET: "connection reset", ENETUNREACH: "network unreachable", EHOSTUNREACH: "host unreachable", UND_ERR_SOCKET: "connection closed" };
+/** What a retry is waiting out, said as it is (the daemon's model_retry log keys on "retrying"). */
+export function retryText({ attempt, reason, kind, host, code, status }) {
+  const r = String(reason || "").slice(0, 120);
+  if (kind === "network") return `Can't reach ${host || "the model provider"} (${NET_TEXT[code] || code || "network error"}); retrying (${attempt})…`;
+  if (kind === "http" && status === 429) return `The model is rate-limited (HTTP 429); retrying (${attempt})…`;
+  if (kind === "http") return `The provider had an error (HTTP ${status}); retrying (${attempt})…`;
+  if (kind === "afford") return `${r.charAt(0).toUpperCase()}${r.slice(1)}; retrying (${attempt})…`;
+  if (kind === "stalled") return `The model went silent (${r}); retrying (${attempt})…`;
+  if (kind === "provider") return `The provider reported a problem (${r.replace(/^Provider error: /, "")}); retrying (${attempt})…`;
+  return `The model's reply broke off (${r}); retrying (${attempt})…`;
+}
+
 /** How many messages a context step replaced (each step returns the same object for a message it left alone). */
 const changedCount = (before, after) => before.reduce((n, m, i) => n + (m !== after[i] ? 1 : 0), 0);
 
@@ -349,7 +362,7 @@ export async function runTurn(o) {
         toolChoice: last ? "none" : undefined,
         signal,
         onDelta: (delta) => emit({ type: "text", delta }),
-        onRetry: ({ attempt, reason }) => emit({ type: "notice", message: `The model is busy (${String(reason).slice(0, 120)}); retrying (${attempt})…` }),
+        onRetry: (r) => emit({ type: "notice", message: retryText(r) }),
       }, {
         onSwitch: ({ from, to, kind, message }) => {
           emit({ type: "notice", message });

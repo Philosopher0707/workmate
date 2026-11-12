@@ -8,6 +8,7 @@ const resting = new Map(); // model -> { until, kind, message }
 
 /** Why switching to another model may help with this error, or null when it would not. */
 export function switchReason(err) {
+  if (err?.network) return null; // the connection, not the model: every model goes over it (seen 2026-11-12: a backup burned retries too)
   const status = err?.status;
   const msg = String(err?.message || "");
   if ((status === 404 || status === 400) && /no longer available|no provider serves|not a valid model|model.{0,40}not found|no endpoints found/i.test(msg)) return "retired";

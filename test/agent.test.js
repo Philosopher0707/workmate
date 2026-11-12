@@ -185,7 +185,8 @@ test("an in-stream 'temporarily overloaded' error is retried while nothing has b
   const r = await run([{ streamError: "Upstream error from Nvidia: Service temporarily overloaded" }, { content: "Recovered." }]);
   assert.equal(r.outcome, "completed");
   assert.equal(r.requests.length, 2);
-  assert.match(r.events.find((e) => e.type === "notice").message, /busy[\s\S]*temporarily overloaded[\s\S]*retrying \(1\)/);
+  // Said as what it is (2026-11-12): the provider reported the problem; "the model is busy" was used for every retry.
+  assert.match(r.events.find((e) => e.type === "notice").message, /^The provider reported a problem \(Upstream error from Nvidia: Service temporarily overloaded\); retrying \(1\)…$/);
 });
 
 test("a stream that fails after showing text is not retried (no duplicated output)", async () => {

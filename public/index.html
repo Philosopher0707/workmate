@@ -468,7 +468,7 @@ function runbarEvent(e) {
   else if (t === "usage") { rb.tokens += (e.input || 0) + (e.output || 0); if (typeof e.cost === "number") rb.cost = (rb.cost || 0) + e.cost; }
   else if (t === "sub" && e.e?.type === "usage") { rb.tokens += (e.e.input || 0) + (e.e.output || 0); if (typeof e.e.cost === "number") rb.cost = (rb.cost || 0) + e.e.cost; }
   else if (t === "subagent") rb.subs.set(e.sub, e.status);
-  else if (t === "notice" && /retrying/.test(e.message)) rb.phrase = "The model is busy; retrying…";
+  else if (t === "notice" && /retrying/.test(e.message)) rb.phrase = e.message;
   else if (t === "notice" && /summarized/.test(e.message)) rb.phrase = "Summarized the earlier conversation; continuing…";
   drawRunbar();
 }

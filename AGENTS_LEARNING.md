@@ -321,3 +321,8 @@ remove the file a test checks before it runs.
   tags dropped onto their own line. Seen only in a screenshot; look at the page, not only the DOM checks.
 - **Check old data.** 25 copies of the owner's real tasks rendered in the new page without errors; four had automatic
   messages that used to show as the user's own.
+- **A network failure is not the model's.** The owner's task (16:13 UTC) hit connect timeouts to OpenRouter; WorkMate
+  said "The model is busy", set the chosen model aside for 5 minutes and burned four more retries on a backup over the
+  same dead connection. Errors with no answer from the host now carry `network: true`: never a model switch, worded
+  "Can't reach openrouter.ai (connection timed out)". Fetch blocks some ports (9 is "bad port"): test refused
+  connections on a port that was just freed.

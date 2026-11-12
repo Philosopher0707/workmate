@@ -434,3 +434,35 @@ test("Codex: an item WorkMate has no view for is still shown, never dropped", as
   translate("codex", { type: "item.completed", item: { id: "r1", type: "reasoning", text: "Checking the tests first." } }, { tools: new Map() }, (e) => th.push(e));
   assert.deepEqual(th, [{ type: "thinking", text: "Checking the tests first." }]);
 });
+
+test("a network failure is said as it is and never sets the chosen model aside (owner's task, 2026-11-12)", async () => {
+  const { modelHealth, resetModelHealth, switchReason } = await import("../src/models.js");
+  resetModelHealth();
+  // A port that was just free: nothing listens, so the connect is refused (port 9 is on fetch's blocked list).
+  const net = await import("node:net");
+  const port = await new Promise((r) => { const srv = net.createServer().listen(0, "127.0.0.1", () => { const p = srv.address().port; srv.close(() => r(p)); }); });
+  const cfg = { ...testConfig(`http://127.0.0.1:${port}/v1`), fallbackModels: "backup/model" };
+  const events = [];
+  const outcome = await runTurn({ session: createSession(dirs.workspace), text: "hi", mode: "ask", config: cfg, emit: (e) => events.push(e) });
+  assert.equal(outcome, "error");
+  const notices = events.filter((e) => e.type === "notice").map((e) => e.message);
+  assert.equal(notices.length, 4, notices.join(" | "));
+  assert.ok(notices.every((n) => new RegExp(`^Can't reach 127\\.0\\.0\\.1:${port} \\(connection refused\\); retrying \\(\\d\\)…$`).test(n)), notices.join(" | "));
+  assert.ok(!events.some((e) => e.type === "diagnostic" && e.kind === "model_switch"), "no switch to a backup over the same dead connection");
+  assert.ok(modelHealth(cfg).every((m) => !m.resting), "the chosen model is not set aside");
+  assert.match(events.find((e) => e.type === "error").message, new RegExp(`^Cannot reach 127\\.0\\.0\\.1:${port} \\(ECONNREFUSED\\)[\\s\\S]*did not switch models`));
+  assert.equal(switchReason({ network: true, retryable: true }), null);
+  assert.equal(switchReason({ retryable: true, message: "stream broke" }), "failing", "a broken stream from the provider still moves on");
+});
+
+test("each kind of retry says what it is waiting out", async () => {
+  const { retryText } = await import("../src/agent.js");
+  assert.equal(retryText({ attempt: 1, kind: "network", host: "openrouter.ai", code: "UND_ERR_CONNECT_TIMEOUT" }), "Can't reach openrouter.ai (connection timed out); retrying (1)…");
+  assert.equal(retryText({ attempt: 2, kind: "http", status: 429 }), "The model is rate-limited (HTTP 429); retrying (2)…");
+  assert.equal(retryText({ attempt: 1, kind: "http", status: 503 }), "The provider had an error (HTTP 503); retrying (1)…");
+  assert.equal(retryText({ attempt: 1, kind: "afford", reason: "the key's credit covers 6416 tokens per reply, so the reply limit was lowered to that" }), "The key's credit covers 6416 tokens per reply, so the reply limit was lowered to that; retrying (1)…");
+  assert.match(retryText({ attempt: 3, kind: "stalled", reason: "No data from the model for 180 s" }), /^The model went silent \(No data from the model for 180 s\); retrying \(3\)…$/);
+  assert.match(retryText({ attempt: 1, kind: "stream", reason: "terminated" }), /^The model's reply broke off \(terminated\); retrying \(1\)…$/);
+  assert.equal(retryText({ attempt: 1, kind: "provider", reason: "Provider error: Service temporarily overloaded" }), "The provider reported a problem (Service temporarily overloaded); retrying (1)…");
+  assert.ok([1, 2].every((a) => /retrying/.test(retryText({ attempt: a }))), "the daemon's retry log keys on this word");
+});

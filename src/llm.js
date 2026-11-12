@@ -2,11 +2,12 @@
 // Works with OpenRouter and any other OpenAI-compatible endpoint.
 
 export class LLMError extends Error {
-  constructor(message, { status, retryable = false } = {}) {
+  constructor(message, { status, retryable = false, network = false } = {}) {
     super(message);
     this.name = "LLMError";
     this.status = status;
     this.retryable = retryable;
+    this.network = network; // no answer at all from the API host: the connection, not the model
   }
 }
 
@@ -86,9 +87,15 @@ export async function streamChat(config, { messages, tools, toolChoice, signal, 
     } catch (err) {
       clearTimeout(timer);
       if (signal?.aborted) throw err;
-      if (stalled()) err = idle.signal.reason;
-      if (canRetry) { onRetry({ attempt: attempt + 1, reason: `network error: ${err.cause?.code || err.message}` }); await sleep(delays[attempt], signal); continue; }
-      throw new LLMError(`Network error: ${err.message}`, { retryable: true });
+      const silent = stalled();
+      if (silent) err = idle.signal.reason;
+      // Nothing came back from the API host at all (connect timeout, DNS, refused): every model goes over this same
+      // connection, so it is said as it is and never blamed on the model.
+      const host = (() => { try { return new URL(config.apiBase).host; } catch { return "the model provider"; } })();
+      const code = err.cause?.code || err.cause?.errors?.find((x) => x.code)?.code || err.code || ""; // dual-stack connects report an AggregateError
+      if (canRetry) { onRetry({ attempt: attempt + 1, kind: silent ? "stalled" : "network", host, code, reason: silent ? err.message : `network error: ${code || err.message}` }); await sleep(delays[attempt], signal); continue; }
+      if (silent) throw err;
+      throw new LLMError(`Cannot reach ${host}${code ? ` (${code})` : ""}: ${err.message}. Check the internet connection; WorkMate did not switch models, since every model goes over it.`, { retryable: true, network: true });
     }
     if (!res.ok) {
       clearTimeout(timer);
@@ -98,10 +105,10 @@ export async function streamChat(config, { messages, tools, toolChoice, signal, 
       if (afford && afford >= MIN_AFFORDED_TOKENS && afford < body.max_tokens) {
         body.max_tokens = afford;
         affordCap.set(capKey, { tokens: afford, until: Date.now() + AFFORD_MEMORY_MS });
-        onRetry({ attempt: attempt + 1, reason: `the key's credit covers ${afford} tokens per reply, so the reply limit was lowered to that` });
+        onRetry({ attempt: attempt + 1, kind: "afford", reason: `the key's credit covers ${afford} tokens per reply, so the reply limit was lowered to that` });
         continue;
       }
-      if (retryable && canRetry) { onRetry({ attempt: attempt + 1, reason: `HTTP ${res.status}` }); await sleep(retryAfterMs(res, delays[attempt]), signal); continue; }
+      if (retryable && canRetry) { onRetry({ attempt: attempt + 1, kind: "http", status: res.status, reason: `HTTP ${res.status}` }); await sleep(retryAfterMs(res, delays[attempt]), signal); continue; }
       throw new LLMError(explain(res.status, text), { status: res.status, retryable });
     }
     const out = { streamed: false };
@@ -111,7 +118,7 @@ export async function streamChat(config, { messages, tools, toolChoice, signal, 
       if (signal?.aborted) throw err;
       if (stalled()) err = idle.signal.reason;
       const transient = err instanceof LLMError ? err.retryable : true; // a dropped stream is transient
-      if (transient && !out.streamed && canRetry) { onRetry({ attempt: attempt + 1, reason: err.message }); await sleep(delays[attempt], signal); continue; }
+      if (transient && !out.streamed && canRetry) { onRetry({ attempt: attempt + 1, kind: stalled() ? "stalled" : err instanceof LLMError && /^Provider error: /.test(err.message) ? "provider" : "stream", reason: err.message }); await sleep(delays[attempt], signal); continue; }
       throw err instanceof LLMError ? err : new LLMError(`The model stream broke: ${err.message}`, { retryable: true });
     } finally {
       clearTimeout(timer);
