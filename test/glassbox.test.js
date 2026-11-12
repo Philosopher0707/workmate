@@ -55,6 +55,7 @@ test("sub-agents are announced, stream their own steps under their own id, and l
   assert.equal(ka.transcript[0].content, "find alpha");
   assert.ok(ka.transcript.some((m) => m.role === "tool" && m.content.includes("alpha facts")), "the child's tool output is kept for review");
   assert.equal(ka.type, undefined);
+  assert.deepEqual(ka.steps.map((x) => [x.name, x.args, x.ok]), [["read_file", "alpha.txt", true]], "its tool steps are kept like the main agent's");
 });
 
 test("stopping one sub-agent ends only it, and the main agent is told it was stopped", async () => {
@@ -230,4 +231,69 @@ test("over HTTP: stop one sub-agent of a running task; replay merges its streame
     assert.equal(narrow.status, 200);
     assert.deepEqual((await (await call(`/api/sessions/${s.id}`)).json()).allowedTools, []);
   } finally { await srv.close(); await stub.close(); }
+});
+
+test("a run's journal is kept with the task: each call, each tool step and who allowed it, sub-agents, and how it ended", async () => {
+  const stub = await stubModel((body) => {
+    if (isChild(body)) return { content: "child report", usage: { prompt_tokens: 10, completion_tokens: 2, cost: 0 } };
+    const lastMsg = body.messages.at(-1);
+    if (lastMsg.role === "tool" && lastMsg.content.includes("## look")) return { toolCalls: [{ name: "write_file", args: { path: "j.txt", content: "j" } }], usage: { prompt_tokens: 200, completion_tokens: 20, cost: 0.002 } };
+    if (lastMsg.role === "tool") return { content: "All done.", usage: { prompt_tokens: 300, completion_tokens: 30, cost: 0.003 } };
+    return { toolCalls: [{ name: "task", args: { tasks: [{ description: "look", prompt: "look around" }] } }], usage: { prompt_tokens: 100, completion_tokens: 10, cost: 0.001 } };
+  });
+  const srv = await startServer({ workspace: dirs.workspace, config: testConfig(stub.apiBase), port: 0, scheduler: false, mcp: false, channels: false });
+  const call = (p, init = {}) => fetch(new URL(p, srv.url), { ...init, headers: { "content-type": "application/json", "x-workmate-token": srv.token, ...(init.headers || {}) } });
+  try {
+    const s = await (await call("/api/sessions", { method: "POST" })).json();
+    const res = await call(`/api/sessions/${s.id}/messages`, { method: "POST", body: JSON.stringify({ text: "do the job", mode: "agent" }) });
+    const rd = res.body.getReader(); const dec = new TextDecoder(); let b = "";
+    for (;;) {
+      const { value, done } = await rd.read(); if (done) break; b += dec.decode(value, { stream: true });
+      let j; while ((j = b.indexOf("\n\n")) >= 0) { const e = JSON.parse(b.slice(6, j)); b = b.slice(j + 2); if (e.type === "approval") await call("/api/approvals", { method: "POST", body: JSON.stringify({ pendingId: e.pendingId, value: true }) }); }
+    }
+    const kept = await (await call(`/api/sessions/${s.id}`)).json();
+    const a = kept.activity;
+    assert.equal(a[0].k, "run"); assert.equal(a[0].m, 0); assert.equal(a[0].mode, "agent");
+    const turns = a.filter((x) => x.k === "turn");
+    assert.equal(turns.length, 3);
+    assert.deepEqual(turns.map((t) => [t.n, t.input, t.output]), [[1, 100, 10], [2, 200, 20], [3, 300, 30]]);
+    assert.ok(turns[0].ctx.system > 1000 && turns[0].ctx.tools > 5, "what each call carried is kept");
+    const tools = a.filter((x) => x.k === "tool");
+    assert.deepEqual(tools.map((t) => [t.name, t.ok, t.gate]), [["task", true, "free"], ["write_file", true, "you"]]);
+    assert.equal(tools[1].args, "j.txt");
+    assert.ok(tools.every((t) => typeof t.ms === "number"));
+    const asked = a.find((x) => x.k === "approval");
+    assert.deepEqual([asked.name, asked.args, asked.by, asked.answer], ["write_file", "j.txt", "you", "allowed"], "the question asked, who was asked and the answer are kept");
+    const sub = a.find((x) => x.k === "sub");
+    assert.deepEqual([sub.description, sub.status, sub.turns], ["look", "completed", 1]);
+    const end = a.at(-1);
+    assert.deepEqual([end.k, end.reason, end.turns, end.tools, end.input, end.output], ["end", "completed", 3, 2, 600, 60]);
+    assert.ok(Math.abs(end.cost - 0.006) < 1e-9);
+    assert.ok(a.some((x) => x.k === "changes" && x.files === 1));
+  } finally { await srv.close(); await stub.close(); }
+});
+
+test("messages WorkMate writes itself are marked and never sent with the mark", async () => {
+  // The claim check: the answer names a file that does not exist.
+  const r = await turn([{ content: "I wrote `missing-report.md` for you." }, { content: "Correction: nothing was written." }]);
+  const check = r.session.messages.find((m) => m.meta?.kind === "claim_check");
+  assert.ok(check && check.role === "user" && check.meta.by === "workmate");
+  assert.ok(!JSON.stringify(r.requests[1].body).includes('"meta"'));
+  // A command's expanded prompt keeps what was typed.
+  const c = await turn([{ content: "Overview saved." }], { text: "/init" });
+  const first = c.session.messages[0];
+  assert.deepEqual([first.meta?.kind, first.meta?.typed], ["command", "/init"]);
+});
+
+test("the journal stays inside its cap and never breaks a run", async () => {
+  const { journalRecorder, JOURNAL_MAX } = await import("../src/journal.js");
+  const s = { messages: [] };
+  const j = journalRecorder(s, () => {});
+  for (let i = 0; i < JOURNAL_MAX + 50; i++) j.emit({ type: "notice", message: `n${i}` });
+  assert.ok(s.activity.length <= JOURNAL_MAX);
+  assert.ok(s.activityDropped > 0);
+  const seen = [];
+  const k = journalRecorder({ messages: [], activity: null }, (e) => seen.push(e));
+  k.emit({ type: "tool_result", id: "x", name: "t", ok: false, output: null });
+  assert.equal(seen.length, 1, "events still reach the page when recording fails or finds odd input");
 });

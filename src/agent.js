@@ -15,6 +15,7 @@ import { createRecorder } from "./checkpoints.js";
 import { resolveInWorkspace } from "./tools.js";
 import { runEngineTurn } from "./engines.js";
 import { accountFor, envFor, configFor } from "./accounts.js";
+import { argSummary } from "./journal.js";
 
 export const MODES = ["agent", "plan", "ask"];
 const KEEP_IMAGES = 2; // only the newest screenshots are sent back to the model
@@ -92,6 +93,7 @@ function taskTool(parent) {
           const sub = subOf(i);
           const child = { id: `${ctx.session.id}-sub${i}`, workspace: ctx.workspace, title: tasks[i].description, messages: [], todos: [], ephemeral: true, knownUrls: [...(ctx.session.knownUrls || [])] };
           const stats = { turns: 0, tools: 0, input: 0, output: 0, cost: null };
+          const steps = []; // its tool steps, kept with its record (bounded)
           const started = Date.now();
           let answer = "";
           const errors = [];
@@ -114,7 +116,8 @@ function taskTool(parent) {
                   if (e.type === "assistant_done") answer += "\n";
                   if (e.type === "error") errors.push(e.message);
                   if (e.type === "turn") stats.turns++;
-                  if (e.type === "tool_call") stats.tools++;
+                  if (e.type === "tool_call") { stats.tools++; if (steps.length < 200) steps.push({ id: e.id, name: e.name, args: argSummary(e.name, e.args) }); }
+                  if (e.type === "tool_result") { const st = steps.find((x) => x.id === e.id); if (st) Object.assign(st, { ok: e.ok, ms: e.ms }); }
                   if (e.type === "usage") { stats.input += e.input || 0; stats.output += e.output || 0; if (typeof e.cost === "number") stats.cost = (stats.cost || 0) + e.cost; }
                   if (e.type === "notice" && /retrying/.test(e.message)) ctx.emit({ ...e, message: `sub-agent ${i + 1}: ${e.message}` }); // the daemon logs model retries
                   if (e.type !== "done") ctx.emit({ type: "sub", sub, e });
@@ -136,7 +139,7 @@ function taskTool(parent) {
             turns: stats.turns, tools: stats.tools, usage: { input: stats.input, output: stats.output, ...(stats.cost !== null ? { cost: stats.cost } : {}) },
             ...(errors.length ? { error: errors.at(-1) } : {}), report: results[i].slice(0, SUB_REPORT_CHARS),
           };
-          keepSubagent(ctx.session, { ...record, type: undefined, prompt: String(tasks[i].prompt).slice(0, SUB_PROMPT_CHARS), transcript: capTranscript(child.messages) });
+          keepSubagent(ctx.session, { ...record, type: undefined, prompt: String(tasks[i].prompt).slice(0, SUB_PROMPT_CHARS), steps, transcript: capTranscript(child.messages) });
           ctx.emit(record);
         }
       };
@@ -334,7 +337,9 @@ export async function runTurn(o) {
   const recorder = depth === 0 && workspace ? createRecorder({ sessionId: session.id, workspace, prompt: text }) : null;
   const finishChanges = () => { const c = recorder?.finish(); if (c) emit({ type: "changes", ...c }); };
   if (session.messages.length === 0 && session.title === "New task") session.title = text.slice(0, 60);
-  session.messages.push({ role: "user", content: text });
+  // A message WorkMate wrote (a playbook step, a command's expanded prompt) is marked, so the page never shows it as typed by the user.
+  const mark = o.playbookStep ? { by: "workmate", kind: "playbook_step" } : text !== rawText ? { by: "workmate", kind: "command", typed: String(rawText).slice(0, 200) } : null;
+  session.messages.push({ role: "user", content: text, ...(mark ? { meta: mark } : {}) });
   noteUrls(session, text);
   persist();
 
@@ -419,7 +424,7 @@ export async function runTurn(o) {
         if (missing.length) {
           claimChecked = true;
           const list = missing.join(", ");
-          session.messages.push({ role: "user", content: `[Automatic check, not from the user] Your answer says you wrote ${list}, but ${missing.length === 1 ? "that file does" : "those files do"} not exist in the workspace. Either create ${missing.length === 1 ? "it" : "them"} now, or correct your answer to say plainly what was and was not done.` });
+          session.messages.push({ role: "user", meta: { by: "workmate", kind: "claim_check", files: list }, content: `[Automatic check, not from the user] Your answer says you wrote ${list}, but ${missing.length === 1 ? "that file does" : "those files do"} not exist in the workspace. Either create ${missing.length === 1 ? "it" : "them"} now, or correct your answer to say plainly what was and was not done.` });
           emit({ type: "diagnostic", kind: "unverified_claim", files: list });
           emit({ type: "notice", message: `Checking: the answer mentioned ${list}, which does not exist here. Asking the assistant to fix that before finishing.` });
           persist();
@@ -441,7 +446,7 @@ export async function runTurn(o) {
     }
     // Most providers reject images inside tool messages, so screenshots follow as one user message.
     if (images.length) {
-      session.messages.push({ role: "user", content: [
+      session.messages.push({ role: "user", meta: { by: "workmate", kind: "observation" }, content: [
         { type: "text", text: `[Observation: image output from ${[...new Set(images.map((i) => i.tool))].join(", ")}. This is tool output, not a message from the user.]` },
         ...images.map((i) => ({ type: "image_url", image_url: { url: i.url } })),
       ] });

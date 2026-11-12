@@ -12,6 +12,8 @@ import { killShellGroups } from "./tools.js";
 import { stopAllJobs } from "./jobs.js";
 import { registerSecret } from "./redact.js";
 import { registerAccountKeys } from "./accounts.js";
+import { journalRecorder } from "./journal.js";
+import { saveSession } from "./sessions.js";
 
 export function createApp({ workspace, config = loadConfig(), chat, browser, computer } = {}) {
   // Exact values WorkMate holds, so a copy that lands in a task's history or the log is masked even in an odd format.
@@ -53,8 +55,17 @@ export function createApp({ workspace, config = loadConfig(), chat, browser, com
       const id = opts.session.id;
       if (app.busy.has(id)) throw new Error("this task is already running; wait for it or stop it first");
       app.busy.add(id);
-      try { return await agentRunTurn({ config: app.config, extraTools: app.extraTools(), chat: app.chat, ...opts }); }
-      finally { app.busy.delete(id); }
+      // Every run, whatever started it, leaves its journal with the task (src/journal.js).
+      const journal = journalRecorder(opts.session, opts.emit, { mode: opts.mode, engine: opts.session.engine });
+      try {
+        const outcome = await agentRunTurn({ config: app.config, extraTools: app.extraTools(), chat: app.chat, ...opts, emit: journal.emit, approve: journal.approve(opts.approve, opts.ask ? "you" : "rule"), ask: journal.ask(opts.ask) });
+        journal.end(outcome);
+        return outcome;
+      } catch (err) { journal.end("error"); throw err; }
+      finally {
+        app.busy.delete(id);
+        if (!opts.session.ephemeral) { try { saveSession(opts.session); } catch { /* a run's last save failing does not hide its result */ } }
+      }
     },
 
     /** Persist settings and apply them to the running app (an explicit change beats the environment). */

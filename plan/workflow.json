@@ -1222,8 +1222,10 @@
         "PATCH allowedTools revoke"
       ],
       "done_when": "tests: journal survives reload; caps hold; requests carry no meta and an ordinary turn's request is unchanged; revoke makes the next call ask",
-      "status": "todo",
-      "log": []
+      "status": "in_progress",
+      "log": [
+        "2026-11-12 start"
+      ]
     },
     {
       "id": "gb-context",

@@ -63,7 +63,7 @@ export async function compactSession(session, { chat, config, instructions = "",
   fs.mkdirSync(archiveDir, { recursive: true, mode: 0o700 });
   const archive = path.join(archiveDir, `${session.id}-${now.toISOString().replace(/[:.]/g, "-")}.json`);
   fs.writeFileSync(archive, stringifyRedacted(head, 1), { mode: 0o600 });
-  const note = { role: "user", compacted: true, content: `[Summary of the earlier conversation, written by WorkMate to save context. It replaces ${head.length} earlier messages; the user's newest messages follow verbatim.]\n\n${summary}` };
+  const note = { role: "user", compacted: true, meta: { by: "workmate", kind: "compaction", replaced: head.length, archive: path.basename(archive) }, content: `[Summary of the earlier conversation, written by WorkMate to save context. It replaces ${head.length} earlier messages; the user's newest messages follow verbatim.]\n\n${summary}` };
   session.messages = [note, { role: "assistant", content: "Understood. I will continue from this summary." }, ...session.messages.slice(cut)];
   const after = contextSize(session.messages);
   (session.compactions ||= []).push({ at: now.toISOString(), replaced: head.length, before, after, archive: path.basename(archive) });

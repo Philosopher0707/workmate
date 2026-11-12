@@ -154,7 +154,7 @@ export function contextHandoff(messages, { fromIndex = 0, engineLabel = "the age
   const earlier = messages.slice(fromIndex, Math.max(fromIndex, messages.length - 1)); // the last message is this turn's
   const lines = [];
   for (const m of earlier) {
-    if (m.role === "user" && typeof m.content === "string" && !m.content.startsWith("[Observation")) lines.push(`User: ${m.content}`);
+    if (m.role === "user" && typeof m.content === "string" && !m.content.startsWith("[Observation")) lines.push(m.meta?.by === "workmate" ? `WorkMate (automatic, not the user): ${m.content}` : `User: ${m.content}`);
     else if (m.role === "assistant") {
       const tools = (m.tool_calls || []).map((c) => { let a = {}; try { a = JSON.parse(c.function.arguments || "{}"); } catch { /* broken args */ } return `${c.function.name}${a.path ? ` ${a.path}` : a.command ? ` \`${String(a.command).slice(0, 80)}\`` : ""}`; });
       if (m.content) lines.push(`Assistant: ${m.content}`);
