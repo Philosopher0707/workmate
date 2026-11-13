@@ -93,6 +93,11 @@ test("engine failures are explained: not signed in, usage limit, not installed; 
   assert.equal(out, "aborted");
   assert.ok(Date.now() - t0 < 4000);
   assert.match(explainEngineError("codex", "The 'gpt-5.5' model is not supported when using Codex with a ChatGPT account."), /cannot use that model on your account/);
+  // Seen in the owner's task (2026-11-13): a Cloudflare challenge is not a missing sign-in.
+  const cf = explainEngineError("claude", "Failed to authenticate. API Error: 403 Attention Required! | Cloudflare");
+  assert.match(cf, /blocked by its provider's network protection/);
+  assert.doesNotMatch(cf, /not signed in|claude login/);
+  assert.match(explainEngineError("claude", "Failed to authenticate. API Error: 401 invalid x-api-key"), /not signed in/);
 });
 
 test("the daemon lists installed engines and a task's engine is set through the API", async () => {

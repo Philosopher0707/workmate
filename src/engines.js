@@ -105,6 +105,9 @@ export function explainEngineError(id, message) {
   if (/exited with code (137|-9|null)|SIGKILL|killed/i.test(m) || m === "") return `${label} could not start: macOS refused to run its program (security policy). Restarting the Mac usually clears this.`;
   if (/usage limit|upgrade to plus|rate limit|quota/i.test(m)) return `${label} reports a usage limit on your account: ${m.slice(0, 200)}`;
   if (/not supported when using .* (ChatGPT|account)|model.*not (supported|available)/i.test(m)) return `${label} cannot use that model on your account: ${m.slice(0, 200)} Set another model for ${label} in Settings.`;
+  // A Cloudflare challenge page (HTTP 403 "Attention Required") is the provider's network edge refusing this
+  // connection (VPN, proxy, a flagged address), not a missing sign-in: logging in again does not help.
+  if (/attention required|cloudflare|just a moment|cf-ray/i.test(m)) return `${label} was blocked by its provider's network protection (Cloudflare), not a sign-in problem. Usually temporary: try again in a few minutes, or turn off a VPN or proxy. ${m.slice(0, 160)}`;
   if (/not logged in|log ?in|authenticat|unauthori[sz]ed|401|invalid api key|credentials/i.test(m)) {
     const how = id === "workbuddy" ? `In Terminal run: node "${ENGINES.workbuddy.script}" and type /login (once).` : `Open a terminal and run \`${ENGINES[id]?.bin} login\` (or start it once) to sign in.`;
     return `${label} is not signed in. ${how} ${m.slice(0, 160)}`;
