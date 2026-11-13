@@ -172,5 +172,9 @@ subagents are doing." Design and decisions: `knowledge/glass-box-design.md`; eng
   `scripts/audit-xss.mjs` (extended; it found unescaped journal numbers, fixed), live-smoke `glassbox` case.
 - Limits: sessions with many sub-agents grow (transcripts up to 3 MB per task, written on each save); engines report
   only total tokens per sub-agent; the sheet shows the last call's prompt (the journal has every call's manifest).
+- Shipped: fffaf87 (glass box), f5da564 (network failures no longer rest the model; "Can't reach host" wording),
+  7365842 (Claude Code background Bash is a step tag, not a sub-agent; stdin stays open for the follow-up turn,
+  bounded 10 min). All deployed; 216 tests, ui-checks and audit:security pass.
+- Owner's deck task 7c7a0a6a still holds 7 bogus sub-agent records from before 7365842 (left as they are: history).
 - Next candidates: move transcripts to their own files if sessions get slow; stop-one for engines if a CLI adds it;
   record Codex multi-agent and agy sub-agent shapes if the owner turns them on.

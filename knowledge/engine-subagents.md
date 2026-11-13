@@ -18,6 +18,13 @@
   `claude -p "…"` the Agent ran in the background: the tool_result said "Async agent launched" at once, a first
   `result` came while the child still worked, and a second `result` (`origin.kind: "task-notification"`) carried the
   real answer. WorkMate finishes a card only on a non-async tool_result or on `task_notification`.
+- **Background commands are not sub-agents** (seen in the owner's deck task, 2026-11-12). `task_started` with
+  `task_type: "local_bash"` is a Bash command run in the background; only `local_agent` is a sub-agent. WorkMate shows
+  the others as a `background` tag on their step (`tool_info {background}`). When backgrounded work
+  (`is_backgrounded`) reports, Claude Code starts a follow-up turn ending in a second `result`, so WorkMate keeps
+  stdin open until that work has reported, bounded by `engineBackgroundWaitMs` (10 min). Closing stdin at the first
+  `result` made the follow-up turn's permission requests fail with "Stream closed". Fixture scenarios BACKGROUND and
+  BGSTUCK in `fake-claude.cjs`.
 - Recording: `test/fixtures/recorded/claude-2.1.311-subagent.jsonl` (hook events, paths and the init lists removed);
   replayed by `test/fixtures/fake-claude.cjs` for a prompt containing SUBAGENT.
 

@@ -1365,9 +1365,10 @@
         "report"
       ],
       "done_when": "deployed; the running app shows the new UI; docs updated",
-      "status": "in_progress",
+      "status": "done",
       "log": [
-        "2026-11-12 start"
+        "2026-11-12 start",
+        "2026-11-13 done"
       ]
     }
   ],

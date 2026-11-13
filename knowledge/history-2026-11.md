@@ -113,3 +113,7 @@ line). Current state: `CONTEXT.md`.
   always-allow chips, WorkMate notes; Claude Code and Copilot sub-agents attributed (recorded 2.1.311 / 1.0.107).
 - Live: glassbox smoke PASS on nvidia/nemotron-3.5-super-vl:free (30k tokens, cost 0); a real Claude Code task with
   an Agent sub-agent attributed correctly.
+- f5da564: a network failure (connect timeout to OpenRouter in the owner's 16:13 task) no longer sets the model aside
+  or switches to a backup; each retry says what it waits out.
+- 7365842: the owner's deck task showed background Bash as 7 sub-agents and "Stream closed" on the follow-up turn's
+  permission requests; fixed (only local_agent is a sub-agent; stdin open while backgrounded work is pending).
