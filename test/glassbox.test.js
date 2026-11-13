@@ -466,3 +466,34 @@ test("each kind of retry says what it is waiting out", async () => {
   assert.equal(retryText({ attempt: 1, kind: "provider", reason: "Provider error: Service temporarily overloaded" }), "The provider reported a problem (Service temporarily overloaded); retrying (1)…");
   assert.ok([1, 2].every((a) => /retrying/.test(retryText({ attempt: a }))), "the daemon's retry log keys on this word");
 });
+
+test("Claude Code's background work: the line stays open for its follow-up turn, and it is not called a sub-agent", async () => {
+  const asked = [];
+  const r = await engineRun("claude", "BACKGROUND write out.txt", async (a) => { asked.push(a.name); return true; });
+  assert.equal(r.outcome, "completed");
+  assert.deepEqual(asked, ["Claude Code · Bash", "Claude Code · Read"], "the follow-up turn's question reached WorkMate");
+  assert.equal(r.session.messages.at(-1).content, "The background command finished: out.txt contains bg-done-55.");
+  assert.ok(!r.events.some((e) => e.type === "tool_result" && /Stream closed/.test(e.output)));
+  assert.ok(!r.events.some((e) => e.type === "subagent"), "a background command is a step, not a sub-agent");
+  assert.equal(r.session.subagents, undefined);
+  assert.deepEqual(r.events.filter((e) => e.type === "tool_info").map((e) => [e.id, e.background]), [["tb1", "running"], ["tb1", "completed"]]);
+  assert.ok(r.events.some((e) => e.type === "notice" && /keeps the line open/.test(e.message)), "the wait is said");
+  // The journal (app.runTurn wraps every run in it) keeps the background state on the Bash step.
+  const { journalRecorder } = await import("../src/journal.js");
+  const s = { messages: [] };
+  const rec = journalRecorder(s, () => {});
+  for (const e of r.events) rec.emit(e);
+  const bashStep = s.activity.find((x) => x.k === "tool" && x.id === "tb1");
+  assert.equal(bashStep.background, "completed");
+});
+
+test("background work that never reports back: WorkMate stops waiting within its bound and says so", async () => {
+  const s = Object.assign(createSession(dirs.workspace), { engine: "claude" });
+  const events = [];
+  const t0 = Date.now();
+  const outcome = await runTurn({ session: s, text: "BGSTUCK start the server", mode: "agent", config: { ...testConfig("http://127.0.0.1:9/v1"), claudeBin: path.join(FIXDIR, "fake-claude.cjs"), engineBackgroundWaitMs: 300 }, emit: (e) => events.push(e), approve: async () => true });
+  assert.equal(outcome, "completed");
+  assert.ok(Date.now() - t0 < 5000);
+  assert.ok(events.some((e) => e.type === "notice" && /stopped waiting after/.test(e.message)));
+  assert.equal(getSession(s.id).messages.at(-1).content, "Started the server in the background.");
+});

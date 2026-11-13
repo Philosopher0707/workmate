@@ -31,7 +31,10 @@ process.stdin.on("data", (d) => {
     else if (m.type === "control_response" && pending) { const p = pending; pending = null; p(m.response.response); }
   }
 });
-process.stdin.on("end", () => process.exit(0));
+let inputEnded = false;
+// The real CLI keeps working after its input closes when background work is pending (recorded 2026-11-12); the
+// background scenarios do too, so a host that closes the input early is caught.
+process.stdin.on("end", () => { inputEnded = true; if (!/BACKGROUND|BGSTUCK/.test(prompt || "")) process.exit(0); });
 const ask = (tool, input) => new Promise((resolve) => {
   pending = resolve;
   out({ type: "control_request", request_id: `req-${tool}`, request: { subtype: "can_use_tool", tool_name: tool, display_name: tool, input } });
@@ -40,6 +43,47 @@ async function run() {
   fs.writeFileSync("fake-claude-call.json", JSON.stringify({ args, prompt, cwd: process.cwd(), appendSystemPrompt: opt("--append-system-prompt"), env: { OPENROUTER_API_KEY: process.env.OPENROUTER_API_KEY ?? null, CLAUDE_CONFIG_DIR: process.env.CLAUDE_CONFIG_DIR ?? null } }));
   if (/LOGIN/.test(prompt)) { out({ type: "result", subtype: "error_during_execution", is_error: true, result: "Invalid API key · Please run /login", session_id: sid }); return; }
   if (/HANG/.test(prompt)) { setInterval(() => {}, 1000); return; }
+  // Background work, in the shapes recorded from 2.1.311 in WorkMate's mode: a command run in the background
+  // (task_type local_bash) reports back during the turn; the CLI sends a result, then a follow-up turn whose Read needs
+  // permission, then a second result (origin task-notification). With its input already closed, that permission
+  // question fails the way the real one did ("Stream closed").
+  if (/BACKGROUND/.test(prompt)) {
+    out({ type: "system", subtype: "init", session_id: sid, model: "claude-haiku-5-5", permissionMode: perm });
+    const cmd = { command: "sleep 4; echo bg-done-55 > out.txt", description: "Write bg-done-55 to out.txt after 4s delay", run_in_background: true };
+    out({ type: "assistant", message: { content: [{ type: "tool_use", id: "tb1", name: "Bash", input: cmd }] }, session_id: sid });
+    await ask("Bash", cmd);
+    out({ type: "system", subtype: "background_tasks_changed", tasks: [{ task_id: "bt1", task_type: "local_bash", description: cmd.description }] });
+    out({ type: "system", subtype: "task_started", task_id: "bt1", tool_use_id: "tb1", description: cmd.description, is_backgrounded: true, task_type: "local_bash" });
+    out({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: "tb1", content: "Command running in background with ID: bt1." }] }, tool_use_result: { backgroundTaskId: "bt1" }, session_id: sid });
+    out({ type: "assistant", message: { content: [{ type: "text", text: "The command is running in the background; it has not finished yet." }] }, session_id: sid });
+    fs.writeFileSync("out.txt", "bg-done-55\n");
+    out({ type: "system", subtype: "task_notification", task_id: "bt1", tool_use_id: "tb1", status: "completed" });
+    out({ type: "system", subtype: "background_tasks_changed", tasks: [] });
+    out({ type: "result", subtype: "success", is_error: false, result: "The command is running in the background; it has not finished yet.", session_id: sid, origin: null });
+    await new Promise((r) => setTimeout(r, 250));
+    out({ type: "assistant", message: { content: [{ type: "tool_use", id: "tr1", name: "Read", input: { file_path: "out.txt" } }] }, session_id: sid });
+    let final;
+    if (inputEnded) {
+      out({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: "tr1", content: "Tool permission request failed: AbortError: Stream closed", is_error: true }] }, session_id: sid });
+      final = "I could not read out.txt: the permission request failed.";
+    } else {
+      const answer = await ask("Read", { file_path: "out.txt" });
+      out({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: "tr1", content: answer.behavior === "allow" ? "1\tbg-done-55" : answer.message, is_error: answer.behavior !== "allow" }] }, session_id: sid });
+      final = "The background command finished: out.txt contains bg-done-55.";
+    }
+    out({ type: "assistant", message: { content: [{ type: "text", text: final }] }, session_id: sid });
+    out({ type: "result", subtype: "success", is_error: false, result: final, session_id: sid, origin: { kind: "task-notification", producer: "session-task" } });
+    process.exit(0);
+  }
+  // Background work that never reports back (a server left running): the host must stop waiting, within its bound.
+  if (/BGSTUCK/.test(prompt)) {
+    out({ type: "system", subtype: "init", session_id: sid, model: "claude-haiku-5-5", permissionMode: perm });
+    out({ type: "system", subtype: "task_started", task_id: "bt2", tool_use_id: "tb2", description: "Run the dev server", is_backgrounded: true, task_type: "local_bash" });
+    out({ type: "assistant", message: { content: [{ type: "text", text: "Started the server in the background." }] }, session_id: sid });
+    out({ type: "result", subtype: "success", is_error: false, result: "Started the server in the background.", session_id: sid, origin: null });
+    const wait = setInterval(() => { if (inputEnded) { clearInterval(wait); process.exit(0); } }, 20);
+    return;
+  }
   // A real run (2.1.311, recorded in WorkMate's mode) whose Agent tool started a sub-agent: replayed line by line; the
   // sub-agent's permission question waits for WorkMate's answer like the real one did.
   if (/SUBAGENT/.test(prompt)) {

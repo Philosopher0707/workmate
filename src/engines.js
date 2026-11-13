@@ -17,6 +17,8 @@ const HOME = os.homedir();
 const EXTRA_PATH = ["/opt/homebrew/bin", "/usr/local/bin", `${HOME}/.local/bin`, `${HOME}/.npm-global/bin`, `${HOME}/.bun/bin`, `${HOME}/.claude/local`, `${HOME}/.volta/bin`, "/usr/bin", "/bin"];
 const KILL_GRACE_MS = 3000;
 const DEFAULT_MAX_MINUTES = 60;
+// After Claude Code's result, how long the line stays open for a background task's follow-up turn (bounded).
+const BACKGROUND_WAIT_MS = 10 * 60000;
 
 export const ENGINES = {
   claude: { label: "Claude Code", bin: "claude" },
@@ -204,6 +206,13 @@ export function translate(id, e, st, emit) {
     if (e.type === "system" && e.subtype === "init") { st.sessionId = e.session_id; st.model = e.model; return; }
     // Sub-agent lifecycle as the CLI reports it (2.1.311): started, progress (a plain phrase and counts), notification.
     if (e.type === "system" && e.tool_use_id && /^task_/.test(e.subtype || "")) {
+      // The same events report commands Claude Code runs in the background (task_type local_bash, seen in the owner's
+      // deck task): those are its own steps, shown on the step's row, never as sub-agents.
+      if (!st.subtrack?.has(e.tool_use_id) && e.task_type !== "local_agent" && !e.subagent_type) {
+        if (e.subtype === "task_started") emit({ type: "tool_info", id: e.tool_use_id, background: "running" });
+        if (e.subtype === "task_notification") emit({ type: "tool_info", id: e.tool_use_id, background: String(e.status || "done").slice(0, 40) });
+        return;
+      }
       const subs = engineSubagents(st, emit, { engine: ENGINES[id]?.label, argSummary });
       if (e.task_id) (st.agentSubs ||= new Map()).set(e.task_id, e.tool_use_id);
       if (e.subtype === "task_started") subs.start(e.tool_use_id, { description: e.description, prompt: e.prompt, kind: e.subagent_type });
@@ -411,6 +420,21 @@ export async function runEngineTurn({ engine, session, text: prompt, mode = "age
     if (answer === "always") remember(key);
     reply(answer === true || answer === "always" ? { behavior: "allow", updatedInput: r.input } : { behavior: "deny", message: "The user declined this action in WorkMate. Adapt rather than retrying it unchanged." });
   };
+  // Claude Code with background work (a command or sub-agent running in the background) sends a result for the turn,
+  // then starts a follow-up turn when the work reports back, ending with another result. Its input must stay open
+  // until then: closed at the first result, the follow-up's permission questions failed ("Stream closed", recorded
+  // 2026-11-12). Bounded: past the wait the input is closed anyway and the run ends.
+  const bg = { pending: new Set(), known: new Set(), notified: 0, timer: null, said: false };
+  const endInput = () => { clearTimeout(bg.timer); try { child.stdin.end(); } catch { /* gone */ } };
+  const onResult = () => {
+    const more = bg.pending.size > 0 || bg.notified > 0;
+    bg.notified = 0;
+    if (!more) return endInput();
+    if (!bg.said) { bg.said = true; emit({ type: "notice", message: `${label} is still working on something it started in the background; WorkMate keeps the line open so its questions and approvals still reach you.` }); }
+    clearTimeout(bg.timer);
+    const wait = config.engineBackgroundWaitMs || BACKGROUND_WAIT_MS;
+    bg.timer = setTimeout(() => { emit({ type: "notice", message: `WorkMate stopped waiting after ${Math.round(wait / 60000) || 1} minute(s) for ${label}'s background work and ended the run.` }); endInput(); }, wait);
+  };
   const killGroup = (sig) => { try { process.kill(-child.pid, sig); } catch { /* gone */ } };
   let stopped = false;
   const stop = () => { if (stopped) return; stopped = true; killGroup("SIGTERM"); setTimeout(() => killGroup("SIGKILL"), KILL_GRACE_MS).unref(); };
@@ -426,14 +450,19 @@ export async function runEngineTurn({ engine, session, text: prompt, mode = "age
       let e;
       try { e = JSON.parse(line); } catch { continue; }
       if (e.type === "control_request") { answerControl(e); continue; }
+      // Only work run in the background starts a follow-up turn; a foreground sub-agent reports inside its own turn.
+      if (e.type === "system" && e.subtype === "task_started" && e.task_id && e.is_backgrounded) { bg.pending.add(e.task_id); bg.known.add(e.task_id); }
+      if (e.type === "system" && e.subtype === "task_notification" && bg.known.has(e.task_id)) { bg.pending.delete(e.task_id); bg.notified++; }
+      if (e.type === "system" && e.subtype === "background_tasks_changed" && Array.isArray(e.tasks)) { const now = new Set(e.tasks.map((t) => t.task_id)); for (const t of bg.pending) if (!now.has(t)) bg.pending.delete(t); }
       try { translate(engine, e, st, emit); } catch { /* a line we do not understand */ }
-      if (keepStdinOpen && e.type === "result") { try { child.stdin.end(); } catch { /* gone */ } }
+      if (keepStdinOpen && e.type === "result") onResult();
       if (engine === "copilot" && e.type === "result") setTimeout(() => stop(), 4000).unref(); // the CLI can linger after its result (live run); end it, the turn is complete
     }
   });
   child.stderr.on("data", (d) => { stderr = (stderr + d).slice(-4000); });
   const exitCode = await new Promise((resolve) => { child.on("error", (err) => { st.error = err.message; resolve(-1); }); child.on("close", (code, sig) => resolve(code ?? (sig === "SIGKILL" ? 137 : sig))); });
   clearTimeout(limit);
+  clearTimeout(bg.timer);
   signal?.removeEventListener("abort", stop);
   st.subtrack?.endAll(signal?.aborted ? "aborted" : "unknown");
   if (st.final) session.messages.push({ role: "assistant", content: st.final });

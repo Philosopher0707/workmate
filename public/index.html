@@ -416,7 +416,8 @@ function describeTool(name, a = {}) {
 }
 const GATE = { you: ["you", "approved by you"], always: ["always", "always allowed in this task"], rule: ["rule", "allowed by the automation's permission list"], declined: ["declined", "declined"], refused: ["refused", "refused: nobody could approve it"] };
 const gateChip = (g) => (GATE[g] ? `<span class="chip ${GATE[g][0]}" title="Who let this step run">${esc(GATE[g][1])}</span>` : "");
-const infoChips = (x) => (x.sandbox === undefined ? "" : `<span class="chip ${x.sandbox ? "" : "nosandbox"}" title="${x.sandbox ? "Ran in the OS sandbox: writes only inside the folder, no access to keys" : "Ran without the sandbox"}">${x.sandbox ? "sandbox" : "no sandbox"}</span>${x.network === false ? '<span class="chip" title="Web content was read earlier in this unattended run, so the command had no network">no network</span>' : ""}`);
+const bgChip = (x) => (x.background ? `<span class="chip bg" title="The engine ran this command in the background">${x.background === "running" ? "in the background" : `background: ${esc(x.background)}`}</span>` : "");
+const infoChips = (x) => bgChip(x) + (x.sandbox === undefined ? "" : `<span class="chip ${x.sandbox ? "" : "nosandbox"}" title="${x.sandbox ? "Ran in the OS sandbox: writes only inside the folder, no access to keys" : "Ran without the sandbox"}">${x.sandbox ? "sandbox" : "no sandbox"}</span>${x.network === false ? '<span class="chip" title="Web content was read earlier in this unattended run, so the command had no network">no network</span>' : ""}`);
 
 /** A tool row: live (status "run" until its result) or from history (status known). */
 function toolRow(host, { id, name, args, status = "run", output, gate, ms, info = {}, error }) {
@@ -1138,7 +1139,7 @@ async function follow(res, { onUser } = {}) {
         else if (e.type === "usage") { live.input += e.input || 0; live.output += e.output || 0; if (typeof e.cost === "number") live.cost = (live.cost || 0) + e.cost; }
         else if (e.type === "sub" && e.e?.type === "usage") { live.input += e.e.input || 0; live.output += e.e.output || 0; if (typeof e.e.cost === "number") live.cost = (live.cost || 0) + e.e.cost; }
         else if (e.type === "tool_call") { live.steps++; cur = null; tools.set(e.id, toolRow($("#log"), { id: e.id, name: e.name, args: e.args })); toBottom(); }
-        else if (e.type === "tool_info") { const el = tools.get(e.id); if (el) el.querySelector(".tags").insertAdjacentHTML("beforeend", infoChips(e)); }
+        else if (e.type === "tool_info") { const el = tools.get(e.id); if (el) { if (e.background) el.querySelector(".tags .chip.bg")?.remove(); el.querySelector(".tags").insertAdjacentHTML("beforeend", infoChips(e)); } }
         else if (e.type === "tool_result") { const el = tools.get(e.id); if (el) toolDone(el, e); }
         else if (e.type === "thinking") add(`<details class="thinking"><summary>💭 Thinking</summary><pre>${esc(e.text)}</pre></details>`, "");
         else if (e.type === "approval") showApproval(e);

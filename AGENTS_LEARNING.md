@@ -326,3 +326,10 @@ remove the file a test checks before it runs.
   same dead connection. Errors with no answer from the host now carry `network: true`: never a model switch, worded
   "Can't reach openrouter.ai (connection timed out)". Fetch blocks some ports (9 is "bad port"): test refused
   connections on a port that was just freed.
+- **Background work is not a sub-agent, and the line must stay open for it.** The owner's deck task (Claude Code)
+  showed 7 "sub-agents" that were background Bash commands (`task_type: local_bash`), and the follow-up turn's
+  permission requests failed with "Stream closed": WorkMate closed stdin at the first `result`, but Claude Code sends
+  a second turn when backgrounded work reports (`task_notification`). Now only `local_agent` tasks are sub-agents;
+  others are a `background` tag on their step, and stdin stays open while `is_backgrounded` work is pending, bounded
+  (`engineBackgroundWaitMs`, 10 min) and said. Foreground sub-agent notifications start no follow-up turn: counting
+  them hung a replay for 10 minutes. Mutation-checked (closing at the first result fails the test).

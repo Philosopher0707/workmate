@@ -53,7 +53,7 @@ export function journalRecorder(session, emit = () => {}, { m = session.messages
         if (lastTurn) Object.assign(lastTurn, { input: e.input, output: e.output, ...(e.cost !== undefined ? { cost: e.cost } : {}), ...(e.provider ? { provider: e.provider } : {}), ...(e.model ? { served: e.model } : {}) });
         break;
       case "tool_call": totals.tools++; byTool.set(e.id, add({ k: "tool", id: e.id, name: e.name, args: argSummary(e.name, e.args) })); break;
-      case "tool_info": { const t = byTool.get(e.id); if (t) Object.assign(t, { sandbox: e.sandbox, network: e.network }); break; }
+      case "tool_info": { const t = byTool.get(e.id); if (t) for (const f of ["sandbox", "network", "background"]) if (e[f] !== undefined) t[f] = e[f]; break; }
       case "tool_result": {
         const t = byTool.get(e.id) || add({ k: "tool", id: e.id, name: e.name });
         Object.assign(t, { ok: e.ok, ...(e.gate ? { gate: e.gate } : {}), ...(e.ms !== undefined ? { ms: e.ms } : {}), ...(e.ok ? {} : { error: String(e.output || "").split("\n")[0].slice(0, 200) }) });
