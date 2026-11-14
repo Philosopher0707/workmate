@@ -32,3 +32,8 @@
   folder (`readNote`, `readSkillFile`); child processes get `shellEnv()`; URLs go through `assertPublicUrl` (and the browser through its request
   guard); a receipt the agent can type is not evidence (prefer `command` receipts).
 
+
+## Proactive by default (owner, 2026-11-14)
+- After every shipped round, before reporting: run `node scripts/session-audit.mjs`, read every finding and the
+  "most common errors", and fix the recurring ones and the design gaps they reveal (same round, same checks). The
+  owner should not have to ask "is it robust?". Ask only for spend, permissions, public actions or deferred nodes.
