@@ -1370,6 +1370,24 @@
         "2026-11-12 start",
         "2026-11-13 done"
       ]
+    },
+    {
+      "id": "spend-limits",
+      "title": "Spend limits: per-task and daily caps, usage view (deferred by owner)",
+      "deps": [],
+      "gate": "owner",
+      "steps": [
+        "per-task cap: tokens by default, dollars when the provider prices it; on reaching it a notice with Continue +50% / Stop",
+        "daily cap: pauses automations until tomorrow with one notice; tasks the owner starts only get a warning",
+        "usage view: today/week by model and automation, from session.activity",
+        "defaults from the owner's real last-week usage so normal tasks never hit them",
+        "engines (Claude Code/Codex/Copilot): count what they report and stop the task; their subscription limits are not visible"
+      ],
+      "done_when": "caps enforced in the loop and engines with tests for reach/continue/stop; automation pause; usage view in a real-browser check",
+      "status": "todo",
+      "log": [
+        "2026-11-14 proposed; owner: note for future consideration, do not build yet"
+      ]
     }
   ],
   "goal_history": [

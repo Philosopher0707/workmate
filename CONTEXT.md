@@ -176,5 +176,7 @@ subagents are doing." Design and decisions: `knowledge/glass-box-design.md`; eng
   7365842 (Claude Code background Bash is a step tag, not a sub-agent; stdin stays open for the follow-up turn,
   bounded 10 min). All deployed; 216 tests, ui-checks and audit:security pass.
 - Owner's deck task 7c7a0a6a still holds 7 bogus sub-agent records from before 7365842 (left as they are: history).
+- **Deferred by the owner (2026-11-14): spend limits** (graph node `spend-limits`, gate owner): today WorkMate measures
+  tokens/cost and fits context but has no per-task or daily cap. Proposal in the node; build only when the owner says.
 - Next candidates: move transcripts to their own files if sessions get slow; stop-one for engines if a CLI adds it;
   record Codex multi-agent and agy sub-agent shapes if the owner turns them on.
