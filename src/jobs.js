@@ -4,7 +4,7 @@
 import { safeRegExp, MAX_SUBJECT } from "./safere.js";
 import { spawn } from "node:child_process";
 import crypto from "node:crypto";
-import { ToolError, shellEnv } from "./tools.js";
+import { ToolError, shellEnv, groupAlive } from "./tools.js";
 import { sandboxedBash } from "./sandbox.js";
 
 const MAX_RUNNING = 10;
@@ -14,7 +14,6 @@ const KILL_GRACE_MS = 2000;
 
 const jobs = new Map(); // id -> job
 
-const groupAlive = (pgid) => { try { process.kill(-pgid, 0); return true; } catch { return false; } };
 
 export function startJob(command, cwd, { config = {}, network = true, unsandboxed = false } = {}) {
   const running = [...jobs.values()].filter((j) => j.exit === null);

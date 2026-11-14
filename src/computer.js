@@ -9,7 +9,7 @@ import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
 import { userDir } from "./config.js";
-import { ToolError } from "./tools.js";
+import { ToolError, obj } from "./tools.js";
 
 const run = promisify(execFile);
 const SHOT_MAX = 1366; // longest side of the screenshot sent to the model, in pixels
@@ -125,7 +125,6 @@ export class Computer {
   async scroll(amount) { await helper("scroll", amount); return `scrolled ${amount}`; }
 }
 
-const obj = (properties, required = []) => ({ type: "object", properties, required, additionalProperties: false });
 
 export function computerTools(computer) {
   return [

@@ -127,8 +127,6 @@ To add an MCP connector the user asks for, use mcp_config with the provider's do
  * WorkMate's conventions for an engine (Claude Code, Codex, WorkBuddy, Antigravity) running a WorkMate task: what
  * the mode means, how to work, the user's memory. Engines keep their own tools; this gives them WorkMate's rules.
  */
-export function engineGuidelines(o) { return engineGuidelinesParts(o).text; }
-
 /** The guidelines an engine gets, with the memory files in them (for the page's "what the assistant sees"). */
 export function engineGuidelinesParts({ workspace, mode, config = {}, engineLabel = "an agent", now = new Date() }) {
   const memory = loadMemory(workspace, now);

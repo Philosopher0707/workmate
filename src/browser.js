@@ -7,7 +7,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { userDir } from "./config.js";
-import { ToolError, UNSEEN_URL } from "./tools.js";
+import { ToolError, UNSEEN_URL, obj } from "./tools.js";
 import { assertPublicUrl } from "./netguard.js";
 
 const CMD_TIMEOUT_MS = 30000;
@@ -249,7 +249,6 @@ export class BrowserSession {
   }
 }
 
-const obj = (properties, required = []) => ({ type: "object", properties, required, additionalProperties: false });
 const ref = { type: "string", description: "Element ref number from the latest browser_snapshot" };
 
 /** The request guard for the agent's browser: same rule as web_fetch (public addresses, or local ones the user allowed). */

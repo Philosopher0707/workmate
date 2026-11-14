@@ -189,3 +189,13 @@ note); runs cut by a crash are marked `interrupted` at the next start, a run sto
 (`session.running`, `markInterruptedRuns`). Checks: `test/robustness.test.js` (8, mutation-checked), 224 tests,
 ui-checks, audit:security, live-smoke 8/8. Still owed: spend limits (deferred), a whole-run time limit for
 attended tasks (automations already have maxMinutes).
+
+## Codebase review (2026-11-14): done, and recorded for later
+
+Done: actionable tool errors and near-miss arguments (098beff), dead `engineGuidelines` removed, `obj`/`groupAlive`
+shared from tools.js, audit-xss race fixed. Measured and recorded, not changed:
+- Saving a task rewrites its whole JSON synchronously after every step: 22 ms for the largest real task (1.5 MB);
+  sub-agent transcripts can add up to 3 MB. Split transcripts/activity into their own files if saves pass ~50 ms.
+- `public/index.html` is one 1,400-line file (no build step by design); split into modules only with a CSP review.
+- ~45 exports used only inside their own file (constants mostly): harmless, left.
+- Owed: whole-run time limit for attended tasks; spend limits (deferred by the owner).

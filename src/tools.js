@@ -129,7 +129,8 @@ function walk(dir, out, limit) {
 // Process groups of bash commands that may still have members (a `cmd &` left running). The daemon
 // ends them when it stops, so nothing the agent started outlives WorkMate.
 const shellGroups = new Set();
-const groupAlive = (pgid) => { try { process.kill(-pgid, 0); return true; } catch { return false; } };
+/** Whether a process group still has a member (shared with jobs.js). */
+export const groupAlive = (pgid) => { try { process.kill(-pgid, 0); return true; } catch { return false; } };
 
 /** End every process a bash command left running: SIGTERM, then SIGKILL after a grace period. */
 export async function killShellGroups(graceMs = KILL_GRACE_MS) {
@@ -223,7 +224,7 @@ function htmlToText(html) {
     .trim();
 }
 
-const obj = (properties, required = []) => ({ type: "object", properties, required, additionalProperties: false });
+export const obj = (properties, required = []) => ({ type: "object", properties, required, additionalProperties: false });
 const str = (description) => ({ type: "string", description });
 
 /**
