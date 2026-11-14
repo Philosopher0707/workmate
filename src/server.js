@@ -11,7 +11,7 @@ import { COMMANDS } from "./commands.js";
 import { MODES } from "./agent.js";
 import { createApp } from "./app.js";
 import { listChanges, fileDiff, undoChanges, pruneCheckpoints } from "./checkpoints.js";
-import { scrubStoredSessions, saveSession, rebindWorkspace, createSession, getSession, listSessions, updateSessionMeta, applyMeta, deleteSession, restoreSession, pruneTrash, sessionMarkdown } from "./sessions.js";
+import { scrubStoredSessions, saveSession, rebindWorkspace, createSession, getSession, listSessions, updateSessionMeta, applyMeta, deleteSession, restoreSession, pruneTrash, sessionMarkdown, markInterruptedRuns } from "./sessions.js";
 import { automationUpdate, dueAutomations, loadAutomations, recordRun } from "./automations.js";
 import { listAllSkills, setSkillEnabled } from "./skills.js";
 import { loadMemory, memoryDir, listMemoryFiles, saveMemoryFile, trashMemoryFile } from "./memory.js";
@@ -66,6 +66,7 @@ export async function startServer({ workspace, config, port = 4317, host = "127.
   pruneLogs();
   pruneTrash();
   pruneCheckpoints();
+  for (const r of markInterruptedRuns()) logEvent("warn", "run_interrupted", { session: r.id, title: r.title, since: r.since });
   logEvent("info", "daemon_start", { workspace: app.workspace, pid: process.pid, model: app.config.model });
   const pending = new Map(); // `${sessionId}:${id}` -> resolve, for approvals and questions
   const runs = new Map(); // session id -> { ac, events, listeners, done, promise }
@@ -509,6 +510,7 @@ export async function startServer({ workspace, config, port = 4317, host = "127.
     notify,
     close: async () => {
       closed = true;
+      app.closing = true; // runs stopped from here on say WorkMate was quit, not that the person stopped them
       for (const t of retryTimers) clearTimeout(t);
       caffeinate?.kill();
       logEvent("info", "daemon_stop", { pid: process.pid });

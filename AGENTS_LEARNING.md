@@ -333,3 +333,13 @@ remove the file a test checks before it runs.
   others are a `background` tag on their step, and stdin stays open while `is_backgrounded` work is pending, bounded
   (`engineBackgroundWaitMs`, 10 min) and said. Foreground sub-agent notifications start no follow-up turn: counting
   them hung a replay for 10 minutes. Mutation-checked (closing at the first result fails the test).
+- **Count what the owner's tasks repeat before designing a guard.** The audit of 71 tasks (2026-11-14) showed 23
+  bash calls refused for a `timeout` argument (models send Claude Code's milliseconds, often as text: "180000",
+  sometimes seconds "15"), 38 calls to a local server that was not running and 11 edits with a non-matching
+  old_string. Fixes: bash reads `timeout` (≥1000 = ms, else s; 1 s..10 min); `src/stuck.js` notes the second
+  identical failure, refuses a third and wraps the run up (outcome `stuck`), and notes the same error from different
+  calls once on the third. All mutation-checked (8 mutations, all caught).
+- **A run must leave a trace even when the process dies.** Four automation runs on 2026-11-09 ended with only the
+  prompt: the app quit or the Mac slept mid-run, before automation_end was logged. Now `session.running` (with pid)
+  is saved while a run runs; the next daemon start marks dead ones `interrupted` with lastError
+  (`markInterruptedRuns`), and a run stopped by quitting says "WorkMate was quit" instead of "Stopped".

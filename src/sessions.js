@@ -59,6 +59,7 @@ export function listSessions() {
         id: s.id, title: s.title, workspace: s.workspace, createdAt: s.createdAt,
         updatedAt: new Date(st.mtimeMs).toISOString(), pinned: Boolean(s.pinned),
         automation: String(s.title || "").startsWith("⏰"), messages: (s.messages || []).length, engine: s.engine || "workmate", account: s.account || null,
+        ...(s.running ? { running: true } : {}),
       };
     } catch { /* unreadable: listed as nothing, retried when it changes */ }
     summaries.set(file, { mtimeMs: st.mtimeMs, size: st.size, summary });
@@ -67,6 +68,30 @@ export function listSessions() {
   for (const k of summaries.keys()) if (!seen.has(k)) summaries.delete(k);
   // Pinned first, then the most recently active.
   return out.sort((a, b) => (b.pinned - a.pinned) || b.updatedAt.localeCompare(a.updatedAt));
+}
+
+/**
+ * Runs that were in progress when WorkMate last stopped (crash, kill, power loss, the Mac shutting down) are marked
+ * on their task, so none ends silently: a journal end "interrupted" and lastError say what happened. A run still
+ * alive in a running process is left alone (its pid answers). Seen 2026-11-09: four automation runs ended with only
+ * the prompt and no reason.
+ */
+export function markInterruptedRuns(now = new Date()) {
+  const alive = (pid) => { if (!pid) return false; if (pid === process.pid) return true; try { process.kill(pid, 0); return true; } catch (e) { return e.code === "EPERM"; } };
+  const out = [];
+  for (const sum of listSessions()) {
+    if (!sum.running) continue;
+    const s = getSession(sum.id);
+    if (!s?.running || alive(s.running.pid)) continue;
+    const since = s.running.since;
+    const at = now.toISOString();
+    (s.activity ||= []).push({ at, m: s.running.m ?? (s.messages || []).length, k: "end", reason: "interrupted", why: "WorkMate stopped while this ran (quit, crash or the Mac shut down)" });
+    s.lastError = { at, message: `Interrupted: WorkMate stopped while this was running (started ${since}). It was quit, crashed or the Mac shut down, and the run did not finish.` };
+    delete s.running;
+    saveSession(s);
+    out.push({ id: s.id, title: s.title, since });
+  }
+  return out;
 }
 
 const trashDir = () => path.join(userDir(), "trash", "sessions");

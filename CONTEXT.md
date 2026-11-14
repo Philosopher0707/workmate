@@ -180,3 +180,12 @@ subagents are doing." Design and decisions: `knowledge/glass-box-design.md`; eng
   tokens/cost and fits context but has no per-task or daily cap. Proposal in the node; build only when the owner says.
 - Next candidates: move transcripts to their own files if sessions get slow; stop-one for engines if a CLI adds it;
   record Codex multi-agent and agy sub-agent shapes if the owner turns them on.
+
+## Loop robustness round (2026-11-14)
+
+From the session audit of the owner's 71 tasks: bash accepts `timeout` (bounded 1 s..10 min); stuck detection
+(`src/stuck.js`: note on the 2nd identical failure, 3rd not run, run wraps up as `stuck`; same error 3 times → one
+note); runs cut by a crash are marked `interrupted` at the next start, a run stopped by quitting says so
+(`session.running`, `markInterruptedRuns`). Checks: `test/robustness.test.js` (8, mutation-checked), 224 tests,
+ui-checks, audit:security, live-smoke 8/8. Still owed: spend limits (deferred), a whole-run time limit for
+attended tasks (automations already have maxMinutes).

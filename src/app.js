@@ -57,12 +57,22 @@ export function createApp({ workspace, config = loadConfig(), chat, browser, com
       app.busy.add(id);
       // Every run, whatever started it, leaves its journal with the task (src/journal.js).
       const journal = journalRecorder(opts.session, opts.emit, { mode: opts.mode, engine: opts.session.engine });
+      // Marked while it runs (saved with the task's first save), so a run cut by a crash is found at the next start
+      // (markInterruptedRuns); cleared when it ends.
+      opts.session.running = { since: new Date().toISOString(), pid: process.pid, m: opts.session.messages?.length || 0, mode: opts.mode };
       try {
         const outcome = await agentRunTurn({ config: app.config, extraTools: app.extraTools(), chat: app.chat, ...opts, emit: journal.emit, approve: journal.approve(opts.approve, opts.ask ? "you" : "rule"), ask: journal.ask(opts.ask) });
         journal.end(outcome);
+        // Stopped because WorkMate is quitting, not by the person: say so on the task.
+        if (outcome === "aborted" && app.closing) {
+          const end = opts.session.activity?.findLast((x) => x.k === "end");
+          if (end) end.why = "WorkMate was quit while this ran";
+          opts.session.lastError = { at: new Date().toISOString(), message: "Stopped: WorkMate was quit while this was running. The run did not finish." };
+        }
         return outcome;
       } catch (err) { journal.end("error"); throw err; }
       finally {
+        delete opts.session.running;
         app.busy.delete(id);
         if (!opts.session.ephemeral) { try { saveSession(opts.session); } catch { /* a run's last save failing does not hide its result */ } }
       }

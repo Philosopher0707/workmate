@@ -17,6 +17,7 @@ import { runEngineTurn } from "./engines.js";
 import { accountFor, envFor, configFor } from "./accounts.js";
 import { argSummary } from "./journal.js";
 import { capTranscript, keepSubagent } from "./subagents.js";
+import { stuckWatch } from "./stuck.js";
 export { capTranscript, keepSubagent } from "./subagents.js";
 
 export const MODES = ["agent", "plan", "ask"];
@@ -25,6 +26,7 @@ const SUBAGENT_MAX_TURNS = 15;
 const SUBAGENT_STAGGER_MS = 400; // spread sub-agent starts so free-tier providers are not hit all at once
 const SUB_PROMPT_CHARS = 4000; // the delegated prompt as shown on its card
 const SUB_REPORT_CHARS = 20000; // the report the main agent received
+const STUCK_TURN_NOTE = "[WorkMate: the same step failed repeatedly, so this run is wrapping up. Do not call tools. Say plainly what was done, what failed and why, and what the user could do about it.]";
 const FINAL_TURN_NOTE = "[WorkMate: this is your last model turn for this message. Do not call tools. Give your best final answer now from what you already have, and say plainly what is missing or unverified.]";
 
 /** Which tools a mode offers. Ask and Plan get read-only tools; Plan may also keep a task list. */
@@ -326,6 +328,8 @@ export async function runTurn(o) {
   let compactions = 0;
   const taint = { on: false }; // set once untrusted web or connector content has entered this run
   let claimChecked = false;
+  const watch = stuckWatch(); // repeated failing steps (src/stuck.js)
+  let stuckFinal = false;
   for (let turn = 1; turn <= config.maxTurns; turn++) {
     if (deferOn) refreshTools(); // tools loaded by tool_search last turn are offered now
     if (signal?.aborted) { finishChanges(); emit({ type: "done", reason: "aborted" }); return "aborted"; }
@@ -344,7 +348,7 @@ export async function runTurn(o) {
     const system = built.text;
     // On the last allowed turn, ask for an answer instead of more tool calls, so a budget
     // stop still yields what was found.
-    const last = turn === config.maxTurns && turn > 1;
+    const last = (turn === config.maxTurns && turn > 1) || stuckFinal;
     // What this call carries, as the page shows it: the request itself is built from exactly these pieces.
     const budget = config.contextChars || CONTEXT_CHARS;
     const withImages = withRecentImages(session.messages);
@@ -357,7 +361,7 @@ export async function runTurn(o) {
     let reply;
     try {
       reply = await chatWithFallback(chat, config, {
-        messages: [{ role: "system", content: system }, ...forModel(history), ...(last ? [{ role: "user", content: FINAL_TURN_NOTE }] : [])],
+        messages: [{ role: "system", content: system }, ...forModel(history), ...(last ? [{ role: "user", content: stuckFinal ? STUCK_TURN_NOTE : FINAL_TURN_NOTE }] : [])],
         tools: schemas,
         toolChoice: last ? "none" : undefined,
         signal,
@@ -384,10 +388,12 @@ export async function runTurn(o) {
       session.messages.push({ role: "assistant", content: reply.content || "" });
       emit({ type: "assistant_done" });
       persist();
-      emit({ type: reply.content ? "notice" : "error", message: `Stopped after ${config.maxTurns} model turns (the per-message limit in Settings).${reply.content ? " The answer above is what was found so far." : " No final answer was produced."}` });
+      const why = stuckFinal ? `Stopped: ${watch.stuck.name} kept failing the same way ("${watch.stuck.error.slice(0, 120)}"), so WorkMate ended the run instead of letting it repeat.` : `Stopped after ${config.maxTurns} model turns (the per-message limit in Settings).`;
+      emit({ type: reply.content ? "notice" : "error", message: `${why}${reply.content ? " The answer above is what was found so far." : " No final answer was produced."}` });
       finishChanges();
-      emit({ type: "done", reason: "turn_limit" });
-      return "turn_limit";
+      const reason = stuckFinal ? "stuck" : "turn_limit";
+      emit({ type: "done", reason });
+      return reason;
     }
 
     const empty = reply.toolCalls.filter((c) => !c.function.arguments).map((c) => c.function.name);
@@ -419,8 +425,21 @@ export async function runTurn(o) {
 
     const images = [];
     for (const call of reply.toolCalls) {
-      const out = await executeCall(call, { byName, offered, deferred, taint, mode, workspace, session, emit, approve, ask, signal, config, truncated: reply.finishReason === "length", recorder });
-      session.messages.push({ role: "tool", tool_call_id: call.id, content: out.text });
+      const name = call.function.name;
+      let parsed = null;
+      try { parsed = JSON.parse(call.function.arguments || "{}"); } catch { /* executeCall explains bad arguments */ }
+      const skip = parsed && watch.before(name, parsed);
+      const out = skip ? result(emit, call, name, false, skip, [], { gate: "refused" }) : await executeCall(call, { byName, offered, deferred, taint, mode, workspace, session, emit, approve, ask, signal, config, truncated: reply.finishReason === "length", recorder });
+      const note = parsed && !skip ? watch.after(name, parsed, out.ok, out.text) : null;
+      if (note) {
+        emit({ type: "diagnostic", kind: "repeat_failure", tool: name });
+        emit({ type: "notice", message: `${name} failed the same way again; WorkMate told the assistant to check the cause or change approach instead of repeating it.` });
+      }
+      if (skip) {
+        emit({ type: "diagnostic", kind: "stuck", tool: name });
+        emit({ type: "notice", message: `${name} already failed twice with the same call, so WorkMate did not run it a third time. The run is wrapping up with what it has.` });
+      }
+      session.messages.push({ role: "tool", tool_call_id: call.id, content: note ? `${out.text}\n\n${note}` : out.text });
       noteUrls(session, out.text);
       for (const url of out.images) images.push({ tool: call.function.name, url });
     }
@@ -431,6 +450,7 @@ export async function runTurn(o) {
         ...images.map((i) => ({ type: "image_url", image_url: { url: i.url } })),
       ] });
     }
+    if (watch.stuck) stuckFinal = true; // next turn writes the answer instead of more tool calls
     persist();
   }
   finishChanges();
@@ -519,5 +539,5 @@ async function executeCall(call, { byName, offered, deferred, taint, mode, works
 
 function result(emit, call, name, ok, text, images = [], extra = {}) {
   emit({ type: "tool_result", id: call.id, name, ok, output: text.slice(0, 4000), images: images.length, ...extra });
-  return { text, images };
+  return { text, images, ok };
 }

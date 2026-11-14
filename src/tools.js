@@ -16,6 +16,20 @@ import { isKnownUrl, queryConcern } from "./provenance.js";
 
 const OUTPUT_LIMIT = 30000;
 const BASH_TIMEOUT_MS = 120000;
+const BASH_TIMEOUT_MAX_MS = 600000;
+
+/**
+ * The time limit a bash call asked for, in ms. Models send it as seconds or as milliseconds (Claude Code's
+ * convention), often as text: seen in real tasks as "180000", "300000", "15", "300". 1000 or more is read as
+ * milliseconds; less as seconds. Clamped to 1 s .. 10 min; missing or unreadable gives the 2-minute default.
+ */
+export function bashTimeoutMs(t) {
+  if (t === undefined || t === null || t === "") return BASH_TIMEOUT_MS;
+  const n = Number(t);
+  if (!Number.isFinite(n) || n <= 0) return BASH_TIMEOUT_MS;
+  const ms = n >= 1000 ? n : n * 1000;
+  return Math.min(BASH_TIMEOUT_MAX_MS, Math.max(1000, Math.round(ms)));
+}
 const KILL_GRACE_MS = 2000; // SIGTERM to the command's process group, then SIGKILL
 const DRAIN_MS = 1000; // output still arriving after bash exits
 const FETCH_TIMEOUT_MS = 30000;
@@ -270,17 +284,17 @@ export const BUILTIN_TOOLS = [
   },
   {
     name: "bash", access: "write",
-    description: "Run a shell command in the workspace directory. Returns exit status and combined output (2-minute limit). It runs in a sandbox: it can write only in the workspace, temp folders and tool caches, and cannot read keys or WorkMate's own files. If a command truly needs to write elsewhere (a global install, a file in another folder), say so and pass unsandboxed=true: the user is asked separately and every time. For anything that keeps running (a dev server, a watcher, a long build) pass background=true: it returns a job id at once; read its output with job_output and stop it with job_stop.",
-    parameters: obj({ command: str("The command to run"), background: { type: "boolean", description: "Start as a background job and return its id instead of waiting" }, unsandboxed: { type: "boolean", description: "Run outside the sandbox. Needs a separate approval each time; use only when the user asked for something that must write outside the workspace" } }, ["command"]),
+    description: "Run a shell command in the workspace directory. Returns exit status and combined output (2-minute limit by default; pass timeout in seconds, up to 600, for a longer command). It runs in a sandbox: it can write only in the workspace, temp folders and tool caches, and cannot read keys or WorkMate's own files. If a command truly needs to write elsewhere (a global install, a file in another folder), say so and pass unsandboxed=true: the user is asked separately and every time. For anything that keeps running (a dev server, a watcher, a long build) pass background=true: it returns a job id at once; read its output with job_output and stop it with job_stop.",
+    parameters: obj({ command: str("The command to run"), background: { type: "boolean", description: "Start as a background job and return its id instead of waiting" }, timeout: { type: ["integer", "number", "string"], description: "Time limit in seconds (default 120, at most 600). Ignored with background=true" }, unsandboxed: { type: "boolean", description: "Run outside the sandbox. Needs a separate approval each time; use only when the user asked for something that must write outside the workspace" } }, ["command"]),
     // Outside the sandbox it is a different, stronger permission: its own approval name, asked every time, never covered by "always".
     approvalName: (args) => (args.unsandboxed ? "bash_unsandboxed" : "bash"),
     alwaysAsk: (args) => args.unsandboxed === true,
-    run: async ({ command, background = false, unsandboxed = false }, ctx) => {
+    run: async ({ command, background = false, unsandboxed = false, timeout }, ctx) => {
       // After untrusted web content was read in an unattended run, commands get no network (an injected instruction cannot send anything out) unless the automation opted in.
       const network = !(ctx.tainted && !ctx.ask && !ctx.session?.networkAfterWeb);
       // Shown on the command's row: whether it runs in the sandbox and with network.
       if (ctx.callId) ctx.emit?.({ type: "tool_info", id: ctx.callId, sandbox: !unsandboxed && sandboxAvailable(ctx.config || {}), network });
-      if (!background) return runShell(command, ctx.workspace, ctx.signal, undefined, { config: ctx.config, network, unsandboxed });
+      if (!background) return runShell(command, ctx.workspace, ctx.signal, bashTimeoutMs(timeout), { config: ctx.config, network, unsandboxed });
       const { startJob } = await import("./jobs.js");
       const j = startJob(command, ctx.workspace, { config: ctx.config, network, unsandboxed });
       return `started background job ${j.id} (pid ${j.pid}${j.sandboxed ? ", sandboxed" : ""}). Read its output with job_output {"id":"${j.id}"}; wait for readiness with wait/until; stop it with job_stop.`;

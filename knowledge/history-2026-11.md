@@ -117,3 +117,8 @@ line). Current state: `CONTEXT.md`.
   or switches to a backup; each retry says what it waits out.
 - 7365842: the owner's deck task showed background Bash as 7 sub-agents and "Stream closed" on the follow-up turn's
   permission requests; fixed (only local_agent is a sub-agent; stdin open while backgrounded work is pending).
+
+## 2026-11-14: loop robustness
+
+- Cloudflare 403 worded as a network block, not a sign-in (c67ccf1).
+- bash `timeout`, stuck detection (outcome `stuck`), interrupted runs marked; from the 71-task audit.
