@@ -137,3 +137,54 @@ test("the daemon marks runs cut by a crash when it starts (the path the app take
     assert.match(getSession(dead.id).lastError?.message || "", /^Interrupted/);
   } finally { await srv.close(); }
 });
+
+// Tool results a model can act on (2026-11-14), from the errors in the owner's tasks.
+import fs from "node:fs";
+import path from "node:path";
+import { BUILTIN_TOOLS, editMismatch } from "../src/tools.js";
+
+const toolNamed = (n) => BUILTIN_TOOLS.find((t) => t.name === n);
+
+test("a missing file says which, and what the nearest folder holds, closest names first", async () => {
+  fs.mkdirSync(path.join(dirs.workspace, "src", "lib", "db"), { recursive: true });
+  fs.writeFileSync(path.join(dirs.workspace, "src", "lib", "db", "index.js"), "x");
+  fs.writeFileSync(path.join(dirs.workspace, "src", "lib", "dbutil.ts"), "x");
+  fs.writeFileSync(path.join(dirs.workspace, "src", "lib", "auth.ts"), "x");
+  const stub = await stubModel((body, n) => (n === 0 ? { toolCalls: [{ name: "read_file", args: { path: "src/lib/db/index.ts" } }, { name: "list_files", args: { path: "src/nope/deeper" } }] } : { content: "ok" }));
+  try {
+    const events = [];
+    await runTurn({ session: createSession(dirs.workspace), text: "read", mode: "ask", config: testConfig(stub.apiBase), emit: (e) => events.push(e) });
+    const [a, b] = events.filter((e) => e.type === "tool_result").map((e) => e.output);
+    assert.equal(a, "Error: no such file or folder: src/lib/db/index.ts. The nearest existing folder is src/lib/db/, which holds: index.js. Use list_files or grep to find the right path.");
+    assert.match(b, /^Error: no such file or folder: src\/nope\/deeper\. The nearest existing folder is src\/, which holds: lib\//);
+    assert.ok(!a.includes(dirs.workspace), "workspace paths are shown relative");
+  } finally { await stub.close(); }
+});
+
+test("an edit that does not match says where: every match's line, or the line that matches without indentation", () => {
+  const text = "a\n  const x = 1;\nb\nfoo\nfoo\n";
+  assert.match(editMismatch(text, "foo", 2), /found 2, at lines 4, 5\. Include a few surrounding lines/);
+  assert.match(editMismatch(text, "const x = 1;\nb", 0), /^old_string was not found exactly\. Its first line appears \(ignoring indentation\) at line 2/);
+  assert.match(editMismatch(text, "zzz", 0), /may have changed since you read it/);
+  // Through the tool itself, the way the model gets it.
+  fs.writeFileSync(path.join(dirs.workspace, "e.txt"), text);
+  assert.throws(() => toolNamed("edit_file").run({ path: "e.txt", old_string: "foo", new_string: "bar" }, { workspace: dirs.workspace }), /at lines 4, 5/);
+});
+
+test("common near-miss argument shapes are accepted: one task, a todo list as text with extra fields, an empty path", async () => {
+  const todo = toolNamed("todo_write").normalize({ todos: JSON.stringify([{ content: "a", status: "pending", receipt: { file: "x" } }]) });
+  assert.deepEqual(todo, { todos: [{ content: "a", status: "pending" }] });
+  assert.deepEqual(toolNamed("list_files").normalize({ path: "" }), { path: "." });
+  const stub = await stubModel((body, n) => {
+    if (n === 0) return { toolCalls: [{ name: "task", args: { description: "count", prompt: "Say 7." } }] };
+    return { content: n === 1 ? "7" : "The sub-agent said 7." };
+  });
+  try {
+    const events = [];
+    const outcome = await runTurn({ session: createSession(dirs.workspace), text: "delegate", mode: "agent", config: testConfig(stub.apiBase), emit: (e) => events.push(e) });
+    assert.equal(outcome, "completed");
+    const r = events.find((e) => e.type === "tool_result" && e.name === "task");
+    assert.ok(r.ok, r.output);
+    assert.ok(events.some((e) => e.type === "subagent" && e.description === "count"));
+  } finally { await stub.close(); }
+});

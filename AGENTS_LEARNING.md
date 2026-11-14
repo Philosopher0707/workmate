@@ -343,3 +343,12 @@ remove the file a test checks before it runs.
   prompt: the app quit or the Mac slept mid-run, before automation_end was logged. Now `session.running` (with pid)
   is saved while a run runs; the next daemon start marks dead ones `interrupted` with lastError
   (`markInterruptedRuns`), and a run stopped by quitting says "WorkMate was quit" instead of "Stopped".
+- **A tool error is a prompt for the next try: make it actionable.** Tallying every failed tool result in the
+  owner's tasks (2026-11-14): 26 bare "ENOENT" (no path, no hint), 11 edit mismatches as "found N", 4 `task` calls in
+  other agents' single-task shape, todo lists sent as JSON text. Now a missing path names itself (relative) and lists
+  the nearest existing folder, closest names first; an edit mismatch gives every match's line or the line that
+  matches without indentation; tools may `normalize` near-miss arguments before the schema check. Interaction found
+  by a test: richer messages (with paths) split the stuck watch's "same error" grouping, so it now strips the call's
+  own argument values from the error first.
+- **A flaky check is a bug in the check.** audit-xss clicked the task list before it loaded (about 1 run in 3 failed
+  with "null.click"); a bounded wait fixed it (4/4). Rerunning until green would have hidden it.

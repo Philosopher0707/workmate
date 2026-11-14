@@ -10,8 +10,13 @@ export const SAME_ERROR_NOTE_AT = 3;
 
 const stable = (v) => (v && typeof v === "object" ? (Array.isArray(v) ? v.map(stable) : Object.fromEntries(Object.keys(v).sort().map((k) => [k, stable(v[k])]))) : v);
 const firstLine = (t) => String(t || "").split("\n").find((l) => l.trim()) || "";
-// The same error with different numbers (ports, line counts, sizes) is the same error.
-const errorKey = (name, text) => `${name}\u0000${firstLine(text).replace(/\d+/g, "N").slice(0, 200)}`;
+// The same error about different things is the same error: its first sentence, with the call's own argument values
+// (paths, URLs) and numbers (ports, counts) taken out. "no such file or folder: a.txt" and "...: b.txt" are one error.
+const errorKey = (name, args, text) => {
+  let t = firstLine(text).split(/\.\s/)[0];
+  for (const v of Object.values(args ?? {})) if (typeof v === "string" && v.length >= 2) t = t.split(v).join("…");
+  return `${name}\u0000${t.replace(/\d+/g, "N").slice(0, 200)}`;
+};
 
 export function stuckWatch() {
   const failed = new Map(); // call signature -> { n, error }
@@ -35,7 +40,7 @@ export function stuckWatch() {
       const prev = failed.get(key);
       const f = prev && prev.error === error ? { n: prev.n + 1, error } : { n: 1, error };
       failed.set(key, f);
-      const ek = errorKey(name, text);
+      const ek = errorKey(name, args, text);
       const en = (errors.get(ek) || 0) + 1;
       errors.set(ek, en);
       if (f.n === SAME_CALL_NOTE_AT) return `[WorkMate: this exact call has now failed ${f.n} times the same way. Running it again will not change the result, and a third identical try will not be run. Check the cause first (is the file there, is the server running, does the text match exactly?), change the approach, or tell the user what is blocking.]`;

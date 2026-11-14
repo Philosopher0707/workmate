@@ -71,6 +71,8 @@ function taskTool(parent) {
       properties: { tasks: { type: "array", items: { type: "object", properties: { description: { type: "string" }, prompt: { type: "string" } }, required: ["description", "prompt"] }, minItems: 1, maxItems: 8 } },
       required: ["tasks"],
     },
+    // One task sent the way other agents' task tools take it ({description, prompt}): seen 4 times in real tasks.
+    normalize: (a) => (a.tasks === undefined && typeof a.prompt === "string" ? { tasks: [{ description: String(a.description || a.prompt.slice(0, 60)), prompt: a.prompt }] } : a),
     run: async ({ tasks }, ctx) => {
       const results = new Array(tasks.length);
       const parallel = Math.max(1, Math.min(8, Number(parent.config.subagentParallel) || 3));
@@ -473,6 +475,8 @@ async function executeCall(call, { byName, offered, deferred, taint, mode, works
     }
     args = call.function.arguments ? JSON.parse(call.function.arguments) : {};
     if (typeof args !== "object" || args === null || Array.isArray(args)) throw new Error("arguments must be a JSON object");
+    // A tool may accept common near-miss shapes (other agents' conventions) before its schema is checked.
+    if (tool0?.normalize) args = tool0.normalize(args);
   } catch (err) {
     // A reply cut off by max_tokens leaves the last tool call's JSON unfinished; say so, so the model
     // splits the work instead of retrying the same oversized call.
@@ -532,7 +536,7 @@ async function executeCall(call, { byName, offered, deferred, taint, mode, works
     if (out && typeof out === "object" && !Array.isArray(out)) return result(emit, call, name, true, text, out.images || [], timing());
     return result(emit, call, name, true, text, [], timing());
   } catch (err) {
-    const msg = err instanceof ToolError ? err.message : describeError(err);
+    const msg = err instanceof ToolError ? err.message : describeError(err, { workspace });
     return result(emit, call, name, false, `Error: ${msg}`, [], timing());
   }
 }

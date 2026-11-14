@@ -61,6 +61,8 @@ const report = async (stage) => {
 try {
   await b.navigate(srv.url); await sleep(1800);
   await report("list, automations, memory, skills, problems (initial render)");
+  // The task list loads after the page (flaked about 1 run in 3 when clicked at once): wait for it, bounded.
+  for (let i = 0; i < 100 && !(await ev(`!!document.querySelector('#sessions .sess')`)); i++) await sleep(100);
   await ev(`document.querySelector('#sessions .sess').click()`); await sleep(1200);
   await report("open the hostile task (messages, tool call, tool result, todos, notes, sub-agent card, chips)");
   await ev(`document.querySelector('.srow [data-watch]')?.click()`); await sleep(800);

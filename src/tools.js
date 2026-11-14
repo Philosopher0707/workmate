@@ -48,8 +48,31 @@ const NET_CODES = {
 };
 
 /** A readable one-line reason for an error, including the parts of an AggregateError (dual-stack connects). */
-export function describeError(err) {
+// File errors as a model can act on them. Seen in the owner's tasks: 26 bare "ENOENT" results with no path and
+// no hint, after which the model guessed again.
+const FS_TEXT = { ENOENT: "no such file or folder", EISDIR: "that is a folder, not a file", ENOTDIR: "part of that path is a file, not a folder", EACCES: "permission denied", EPERM: "permission denied", EEXIST: "it already exists" };
+
+function fsErrorText(err, workspace) {
+  let root = null;
+  try { root = workspace ? fs.realpathSync(workspace) : null; } catch { /* no workspace: plain path */ }
+  const shown = (p) => (root && (p === root || p.startsWith(root + path.sep)) ? path.relative(root, p) || "." : p);
+  let text = `${FS_TEXT[err.code]}: ${shown(err.path)}`;
+  if (err.code !== "ENOENT" || !root || !(err.path === root || err.path.startsWith(root + path.sep))) return text;
+  // The nearest folder that exists, and what it holds (closest names first), so the next try is not a guess.
+  let dir = path.dirname(err.path);
+  while (dir.startsWith(root) && dir !== root && !fs.existsSync(dir)) dir = path.dirname(dir);
+  let names = [];
+  try { names = fs.readdirSync(dir, { withFileTypes: true }).filter((d) => !d.name.startsWith(".") && d.name !== "node_modules").map((d) => d.name + (d.isDirectory() ? "/" : "")); } catch { return text; }
+  const want = path.basename(err.path).toLowerCase().replace(/\.[^.]+$/, "");
+  const score = (n) => { const l = n.toLowerCase(); return l.startsWith(want) ? 0 : want && l.includes(want) ? 1 : want && want.includes(l.replace(/\/$/, "").replace(/\.[^.]+$/, "")) ? 2 : 3; };
+  names.sort((a, b) => score(a) - score(b) || a.localeCompare(b));
+  const list = names.slice(0, 12).join(", ") + (names.length > 12 ? `, … (${names.length} entries)` : "");
+  return `${text}. The nearest existing folder is ${shown(dir)}/, which holds: ${list || "nothing"}. Use list_files or grep to find the right path.`;
+}
+
+export function describeError(err, { workspace } = {}) {
   if (!err) return "unknown error";
+  if (FS_TEXT[err.code] && typeof err.path === "string") return fsErrorText(err, workspace);
   const parts = err instanceof AggregateError || Array.isArray(err.errors) ? err.errors : [err];
   const codes = [...new Set(parts.map((e) => e?.code || e?.cause?.code).filter(Boolean))];
   if (codes.length) return codes.map((c) => NET_CODES[c] || c).join("; ");
@@ -203,6 +226,27 @@ function htmlToText(html) {
 const obj = (properties, required = []) => ({ type: "object", properties, required, additionalProperties: false });
 const str = (description) => ({ type: "string", description });
 
+/**
+ * Why an edit did not apply, with what the model needs for its next try (seen 11 times in the owner's tasks as a
+ * bare "found N"): the lines of every match, or where the text appears once indentation is ignored.
+ */
+export function editMismatch(text, old, count) {
+  if (!old) return "old_string is empty: give the exact text to replace.";
+  const lineAt = (i) => text.slice(0, i).split("\n").length;
+  if (count > 1) {
+    const at = [];
+    for (let i = text.indexOf(old); i !== -1 && at.length < 10; i = text.indexOf(old, i + 1)) at.push(lineAt(i));
+    return `old_string must occur exactly once; found ${count}, at lines ${at.join(", ")}${count > at.length ? ", …" : ""}. Include a few surrounding lines in old_string so it matches only the place you mean.`;
+  }
+  const first = old.split("\n").map((l) => l.trim()).find(Boolean);
+  const lines = text.split("\n");
+  const near = first ? lines.findIndex((l) => l.trim() === first) : -1;
+  const loose = near === -1 && first ? lines.findIndex((l) => l.includes(first.slice(0, 40))) : -1;
+  const hit = near !== -1 ? near : loose;
+  if (hit !== -1) return `old_string was not found exactly. Its first line appears${near !== -1 ? " (ignoring indentation)" : " in part"} at line ${hit + 1}: "${lines[hit].trim().slice(0, 120)}". Read the file around that line and copy the text exactly, including spaces, tabs and line breaks.`;
+  return "old_string was not found in the file (found 0). The file may have changed since you read it: read it again and copy the exact text.";
+}
+
 export const BUILTIN_TOOLS = [
   {
     name: "read_file", access: "read",
@@ -219,6 +263,7 @@ export const BUILTIN_TOOLS = [
     name: "list_files", access: "read",
     description: "List files under a workspace directory (recursive, skips node_modules and .git).",
     parameters: obj({ path: str("Directory relative to the workspace; default '.'") }),
+    normalize: (a) => (a.path === "" ? { ...a, path: "." } : a),
     run: ({ path: p = "." }, ctx) => {
       const d = resolveInWorkspace(ctx.workspace, p);
       const out = [];
@@ -277,7 +322,7 @@ export const BUILTIN_TOOLS = [
       const f = resolveInWorkspace(ctx.workspace, p);
       const text = fs.readFileSync(f, "utf8");
       const count = old_string ? text.split(old_string).length - 1 : 0;
-      if (count !== 1) throw new ToolError(`old_string must occur exactly once; found ${count}`);
+      if (count !== 1) throw new ToolError(editMismatch(text, old_string, count));
       fs.writeFileSync(f, text.replace(old_string, () => new_string));
       return `edited ${p}`;
     },
@@ -340,6 +385,13 @@ export const BUILTIN_TOOLS = [
     name: "todo_write", access: "state",
     description: "Replace the task list shown to the user. Use it to plan multi-step work and track progress.",
     parameters: obj({ todos: { type: "array", items: obj({ content: str("Task"), status: { type: "string", enum: ["pending", "in_progress", "completed"] } }, ["content", "status"]) } }, ["todos"]),
+    // Seen in real tasks: the list sent as JSON text, and items with extra fields (a playbook's "receipt").
+    normalize: (a) => {
+      let todos = a.todos;
+      if (typeof todos === "string") { try { todos = JSON.parse(todos); } catch { return a; } }
+      if (!Array.isArray(todos)) return a;
+      return { ...a, todos: todos.map((t) => (t && typeof t === "object" ? { content: t.content, status: t.status } : t)) };
+    },
     run: ({ todos }, ctx) => {
       ctx.session.todos = todos;
       ctx.emit({ type: "todos", todos });
