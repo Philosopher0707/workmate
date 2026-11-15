@@ -7,7 +7,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 APP="$ROOT/desktop/dist/WorkMate.app/Contents/Resources/app/workmate"
 PAT="dist/WorkMate.app/Contents/Resources/app/workmate/bin/workmate.js serve"
-D=$(pgrep -f "$PAT" || true)
+D=$(ps -ww -eo pid,command | grep -F "$PAT" | grep -v grep | awk '{print $1}' | head -1 || true)
 if [ -n "$D" ]; then
   PORT=$(lsof -nP -a -p "$D" -iTCP -sTCP:LISTEN | awk 'NR>1{print $9}' | sed 's/.*://' | head -1)
   BUSY=$(python3 - "$PORT" <<'PY'
@@ -33,6 +33,6 @@ for d in bin src public skills; do /bin/rm -rf "${APP:?}/$d"; ditto "$SRC/$d" "$
 diff -rq "$SRC/src" "$APP/src" >/dev/null && echo "deployed $REF $(git -C "$ROOT" rev-parse --short "$REF")"
 if [ -n "$D" ]; then
   kill -TERM "$D"
-  for _ in $(seq 1 40); do N=$(pgrep -f "$PAT" || true); [ -n "$N" ] && [ "$N" != "$D" ] && { echo "daemon restarted ($D -> $N)"; exit 0; }; /bin/sleep 0.5; done
+  for _ in $(seq 1 40); do N=$(ps -ww -eo pid,command | grep -F "$PAT" | grep -v grep | awk '{print $1}' | head -1 || true); [ -n "$N" ] && [ "$N" != "$D" ] && { echo "daemon restarted ($D -> $N)"; exit 0; }; /bin/sleep 0.5; done
   echo "daemon did not come back; open WorkMate again" >&2; exit 1
 fi
