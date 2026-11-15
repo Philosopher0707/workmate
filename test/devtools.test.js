@@ -257,8 +257,8 @@ test("sqlite_query: schema and reads; writes, ATTACH, setting pragmas and severa
 test("mode policy: Ask and Plan get the reading developer tools, not git, test_run or http_probe", () => {
   const names = (mode) => toolsForMode(mode, [...BUILTIN_TOOLS, ...DEV_TOOLS]).map((t) => t.name);
   for (const mode of ["ask", "plan"]) {
-    for (const n of ["code_outline", "find_symbol", "port_inspect", "sqlite_query", "secret_scan", "eval_code", "agent_review"]) assert.ok(names(mode).includes(n), `${mode} lacks ${n}`);
-    for (const n of ["git", "test_run", "http_probe", "git_worktree"]) assert.ok(!names(mode).includes(n), `${mode} has ${n}`);
+    for (const n of ["code_outline", "find_symbol", "port_inspect", "sqlite_query", "secret_scan", "agent_review"]) assert.ok(names(mode).includes(n), `${mode} lacks ${n}`);
+    for (const n of ["git", "test_run", "http_probe", "git_worktree", "eval_code"]) assert.ok(!names(mode).includes(n), `${mode} has ${n}`);
   }
 });
 
@@ -273,9 +273,12 @@ test("eval_code: evaluates expressions in VM context, captures console output, r
   const out2 = await e.run({ code: "({ name: 'WorkMate', active: true })" }, ctx);
   assert.match(out2, /"name": "WorkMate"/);
 
-  // Process isolation
-  const out3 = await e.run({ code: "typeof process" }, ctx);
-  assert.match(out3, /Result \(\d+ms\):\nundefined/);
+  // Isolation: node:vm is not a boundary, so a known escape must reach only a sandboxed child, never WorkMate itself.
+  const out3 = await e.run({ code: `console.log.constructor("return process")().pid` }, ctx);
+  assert.doesNotMatch(out3, new RegExp(`\\n${process.pid}$`), "the escape reached WorkMate's own process");
+  const out5 = await e.run({ code: `const p = console.log.constructor("return process")(); let r; try { p.getBuiltinModule("fs").writeFileSync(p.env.HOME + "/wm-eval-probe", "x"); r = "WROTE"; } catch (err) { r = err.code; } r` }, ctx);
+  assert.match(out5, /\nEPERM$/, "the child is in the OS sandbox: no writes outside the workspace");
+  assert.equal(e.access, "write", "running code is gated like bash");
 
   // Timeout handling
   const t0 = Date.now();

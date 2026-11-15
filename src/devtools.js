@@ -525,10 +525,10 @@ export const DEV_TOOLS = [
     },
   },
   {
-    name: "eval_code", access: "read",
-    description: "Evaluate a JavaScript expression or script in-process using an isolated VM context. Safe, fast (0-1ms), and zero subprocess overhead. Useful for calculations, testing regexes, formatting data, or inspecting objects without writing files or calling bash.",
+    name: "eval_code", access: "write", // runs code: gated like bash (src/eval.js says why)
+    description: "Evaluate JavaScript (calculations, testing a regex, reshaping data) in a separate sandboxed Node process with no network. Returns console output and the last value. Needs approval like bash.",
     parameters: obj({ code: str("JavaScript code to evaluate"), timeout_ms: { type: "integer", description: "Execution timeout in ms (default 3000, max 10000)" } }, ["code"]),
-    run: ({ code, timeout_ms }) => evalCode(code, timeout_ms),
+    run: ({ code, timeout_ms }, ctx) => evalCode(code, timeout_ms, { workspace: ctx.workspace, config: ctx.config, signal: ctx.signal }),
   },
   {
     name: "git_worktree", access: "write",

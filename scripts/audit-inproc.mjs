@@ -67,8 +67,10 @@ for (const ref of ["--output=/tmp/wm-audit-pwn", "-p", "main --upload-pack=x", "
   const out = await devTry("git", { action: "diff", ref });
   note(/ref must be/.test(out) && !fs.existsSync("/tmp/wm-audit-pwn"), `git diff ref ${JSON.stringify(ref)}`, out.slice(0, 60));
 }
-const evalOut = await devTry("eval_code", { code: "typeof process" });
-note(evalOut.includes("undefined"), "eval_code isolates process", evalOut);
+// "typeof process" said undefined while `console.log.constructor("return process")()` returned WorkMate's own process:
+// probe the escape itself (2026-11-15).
+const evalOut = await devTry("eval_code", { code: `console.log.constructor("return process")().pid` });
+note(!evalOut.endsWith(`\n${process.pid}`) && dev("eval_code").access === "write", "eval_code: a vm escape reaches only a sandboxed child, and the tool is gated", evalOut.slice(-40));
 const wtBad = await devTry("git_worktree", { action: "enter", name: "../escape" });
 note(wtBad.startsWith("ERR"), "git_worktree rejects path traversal", wtBad);
 note(dev("git").readOnly({ action: "commit" }) === false && dev("test_run").access === "write" && dev("http_probe").readOnly({ method: "POST" }) === false && dev("git_worktree").access === "write" && dev("git_worktree").readOnly({ action: "enter" }) === false, "commit, test_run, git_worktree enter and non-GET http_probe go through the approval gate");

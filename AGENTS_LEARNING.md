@@ -392,3 +392,12 @@ remove the file a test checks before it runs.
 - **`node:vm` context isolation requires rebinding self-references.** Inside `vm.createContext(sandbox)`, simply passing empty objects or removing `process` is not enough: evaluating `this.constructor.constructor('return process')()` can reach the host process via prototype walking unless constructor access is restricted or `sandbox.global = sandbox; sandbox.globalThis = sandbox;` is explicitly wired. Running with microtask/event-loop barriers and hard `timeout` terminates infinite loops reliably.
 - **Context breadcrumbs must preserve key structural markers.** Replacing older tool outputs entirely with `[omitted]` deprives the LLM of file names, status codes, and test counts it previously discovered. Hierarchical compaction that retains the first 2 lines (command, target path) and the last line (exit status, error summary) preserves reasoning context while cutting 80-95% of character mass.
 - **Pre-flighting DNS prevents spurious sleep-wake alert storms.** On macOS, when the system wakes from sleep, network interfaces can take 2-5 seconds to re-establish DHCP and route connectivity. Firing network-dependent automations immediately upon wake causes DNS failures that increment `failStreak` and blast failure notifications to Telegram/Slack. Deferring the tick via `checkOnline()` until connectivity is verified completely eliminates wake-up false alarms.
+- **node:vm is not a security boundary, and a probe that cannot fail proves nothing.** eval_code (added 2026-11-15 by
+  another agent in this repo, marked read-only, "Safe… isolated VM context") passed host functions into the context:
+  `console.log.constructor("return process")()` returned the daemon's own process (pid read), so any page or model
+  could run commands and read keys with no approval. Its test and audit probe checked `typeof process` (undefined),
+  which holds while the escape is open. Fixed: code runs in a child Node inside the bash sandbox, no network, tool
+  gated like bash; the test and probe now try the escape itself (old code: 2 test failures, 1 audit finding).
+- **Deploy what you reviewed.** deploy-local.sh ships `main`'s head; another agent committed three times while I
+  worked, so my deploy shipped their unreviewed code (with the hole above). Check `git log` for commits that are not
+  yours before deploying, and run the suite and audit on exactly what goes out.
