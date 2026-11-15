@@ -122,7 +122,10 @@ const text = (c) => (typeof c === "string" ? c : Array.isArray(c) ? c.map((x) =>
  * conventions; `runApproved` is the user's per-run yes (engines that cannot ask per action).
  */
 export function engineArgs(id, { mode, config, resumeId, prompt, workspace, guidelines = "", runApproved = false }) {
-  const full = config.engineApproval === "full";
+  // No engine runs with its own checks switched off: the task's permission mode (src/permissions.js) answers its
+  // questions, so every action stays visible and recorded. (engineApproval "full" used to bypass them; it now only
+  // sets the default mode to Auto-approve, see config.js.)
+  const full = false;
   if (id === "workbuddy") {
     // Not approved (or not Agent mode): plan mode, i.e. read-only, as the user was told.
     const perm = mode === "agent" && (full || runApproved) ? "bypassPermissions" : "plan";
@@ -384,10 +387,10 @@ export async function runEngineTurn({ engine, session, text: prompt, mode = "age
   const remember = (key) => { allowed.add(key); session.allowedTools = [...allowed]; };
   // One approval per run for engines that cannot ask per action.
   let runApproved = false;
-  if (RUN_SCOPE[engine] && mode === "agent" && config.engineApproval !== "full") {
+  if (RUN_SCOPE[engine] && mode === "agent") {
     if (allowed.has(`${engine}:run`)) runApproved = true;
     else if (approve) {
-      const answer = await approve({ id: `${engine}-run-${Date.now()}`, name: `${label} · run`, args: { engine: label, may: RUN_SCOPE[engine], folder: session.workspace, task: prompt.slice(0, 300) } });
+      const answer = await approve({ id: `${engine}-run-${Date.now()}`, name: `${label} · run`, args: { engine: label, may: RUN_SCOPE[engine], folder: session.workspace, task: prompt.slice(0, 300), sandboxed: engine === "codex" || (engine === "copilot" && sandboxAvailable(config)) } });
       if (answer === "always") remember(`${engine}:run`);
       runApproved = answer === true || answer === "always";
       if (!runApproved) emit({ type: "notice", message: `Not allowed: ${label} runs read-only this time (it can read and answer, not change anything).${soft(engine, config)}` });

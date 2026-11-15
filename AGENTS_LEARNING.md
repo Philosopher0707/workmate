@@ -377,3 +377,10 @@ remove the file a test checks before it runs.
 - **Mask secrets at discovery, never emit them into tool results.** When `secret_scan` or `git commit` detects an API key or token,
   it reports the file, line number, and credential kind (e.g., `openrouter-key`, `github-token`), but never the character sequence.
   Emitting the secret text into the tool output would otherwise leak the secret directly into LLM transcripts and session files.
+- **Two settings for one decision confuse the owner and each other.** "Why do we have separate rules for Claude in
+  WorkMate?": the engine-only `engineApproval` (edits/full, from v0.3.0) predated the permission modes, and "full"
+  switched Claude Code's own checks off (bypassPermissions) whatever the task's mode said. Now the task's permission
+  mode is the one rule for WorkMate and every engine: engines never run with their checks off, their questions are
+  answered by the mode (visible and recorded); an engine that asks once per run passes on Auto-edit only when a sandbox
+  holds it to the folder (Codex, Copilot). Old "full" carries over as the Auto-approve default. ui-check-permissions
+  failed once in 7 runs right after the full suite (output not kept; 5/5 since): cause unknown, watch it.

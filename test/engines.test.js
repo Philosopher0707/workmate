@@ -48,8 +48,10 @@ test("Claude Code engine: its tools, text and task list reach the UI; the next m
 test("modes map to the engines' own permission settings", async () => {
   await run("claude", "plan it", { mode: "plan" });
   assert.equal(call("fake-claude-call.json").args[call("fake-claude-call.json").args.indexOf("--permission-mode") + 1], "plan");
+  // The old "full" setting no longer switches Claude Code's checks off: its questions go to the task's permission mode.
   await run("claude", "go", { cfg: { engineApproval: "full" } });
-  assert.ok(call("fake-claude-call.json").args.includes("bypassPermissions"));
+  assert.ok(!call("fake-claude-call.json").args.includes("bypassPermissions"));
+  assert.equal(call("fake-claude-call.json").args[call("fake-claude-call.json").args.indexOf("--permission-mode") + 1], "default");
   await run("codex", "look", { mode: "ask" });
   assert.ok(call("fake-codex-call.json").args.includes('sandbox_mode="read-only"'));
   const unattended = await run("codex", "do", {});

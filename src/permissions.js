@@ -10,6 +10,7 @@
 // Still asked in every mode: controlling the Mac (computer_*), spending money (image_gen), changing WorkMate itself
 // (skills, connectors, automations), and a shell command after this run read web or connector content (the request
 // carries that warning: a page may have planted it). Only attended runs use a mode: an automation keeps its own list.
+// Engines (Claude Code, Codex, Copilot, …) follow the same mode: it is the one setting for what runs without asking.
 
 export const APPROVAL_MODES = ["ask", "auto_edit", "auto"];
 export const APPROVAL_LABELS = { ask: "Ask every time", auto_edit: "Auto-edit", auto: "Auto-approve" };
@@ -33,6 +34,9 @@ export function autoAllows(mode, req = {}) {
   const engineTool = name.includes(" · ") ? name.split(" · ").pop() : null;
   const tool = engineTool ?? name;
   if (req.note && SHELL.test(tool)) return false; // web content was read earlier in this run
+  // Engines that cannot ask per action ask once per run ("Codex · run"): Auto-edit allows it only when the engine's
+  // work is held to the folder by a sandbox (Codex's own, Copilot under macOS's); the others act as your user.
+  if (engineTool === "run") return mode === "auto" || req.args?.sandboxed === true;
   if (mode === "auto_edit") return engineTool !== null ? ENGINE_EDIT.test(engineTool) : EDIT_TOOLS.has(name);
   return true;
 }

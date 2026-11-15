@@ -127,7 +127,8 @@ export function loadConfig(overrides = {}) {
     // Coding-agent engines (Claude Code, Codex): what they may do in Agent mode ("edits": edit files in the
     // workspace; "full": everything, no prompts), where their programs are, which model each uses.
     engineApproval: get("WORKMATE_ENGINE_APPROVAL") || "edits",
-    approvalMode: get("WORKMATE_APPROVAL_MODE") || "ask",
+    // One permission setting for WorkMate and engines. The old engine-only "full" carries over as Auto-approve.
+    approvalMode: get("WORKMATE_APPROVAL_MODE") || (get("WORKMATE_ENGINE_APPROVAL") === "full" ? "auto" : "ask"),
     claudeBin: get("WORKMATE_CLAUDE_BIN") || "",
     codexBin: get("WORKMATE_CODEX_BIN") || "",
     claudeModel: get("WORKMATE_CLAUDE_MODEL") || "",

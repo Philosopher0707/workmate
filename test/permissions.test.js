@@ -75,3 +75,41 @@ test("an automation (nobody present) ignores the mode: its own permission list s
   assert.deepEqual(r.asked, ["write_file", "bash_unsandboxed"], "the automation's approver was asked for each");
   assert.ok(!r.events.some((e) => e.gate === "auto"));
 });
+
+test("engines follow the same mode: a per-run question passes on Auto-edit only for a sandboxed engine", () => {
+  const runReq = (label, sandboxed) => ({ name: `${label} · run`, args: { may: "run commands and edit files", sandboxed } });
+  assert.equal(autoAllows("ask", runReq("Codex", true)), false);
+  assert.equal(autoAllows("auto_edit", runReq("Codex", true)), true, "Codex's own sandbox holds it to the folder");
+  assert.equal(autoAllows("auto_edit", runReq("WorkBuddy (CodeBuddy)", false)), false, "acts as your user: asks");
+  assert.equal(autoAllows("auto", runReq("WorkBuddy (CodeBuddy)", false)), true);
+});
+
+test("the old engine-only 'full' setting carries over as Auto-approve; an explicit mode wins", async () => {
+  const { loadConfig } = await import("../src/config.js");
+  const keep = { a: process.env.WORKMATE_ENGINE_APPROVAL, m: process.env.WORKMATE_APPROVAL_MODE };
+  try {
+    process.env.WORKMATE_ENGINE_APPROVAL = "full"; delete process.env.WORKMATE_APPROVAL_MODE;
+    assert.equal(loadConfig().approvalMode, "auto");
+    process.env.WORKMATE_APPROVAL_MODE = "auto_edit";
+    assert.equal(loadConfig().approvalMode, "auto_edit");
+    process.env.WORKMATE_ENGINE_APPROVAL = "edits"; delete process.env.WORKMATE_APPROVAL_MODE;
+    assert.equal(loadConfig().approvalMode, "ask");
+  } finally {
+    for (const [k, v] of [["WORKMATE_ENGINE_APPROVAL", keep.a], ["WORKMATE_APPROVAL_MODE", keep.m]]) if (v === undefined) delete process.env[k]; else process.env[k] = v;
+  }
+});
+
+test("through the app: a Codex task on Auto-edit starts with folder write access without asking; on Ask it asks", async () => {
+  const { fileURLToPath } = await import("node:url");
+  const FIX = path.join(path.dirname(fileURLToPath(import.meta.url)), "fixtures");
+  const app = createApp({ workspace: dirs.workspace, config: { ...testConfig("http://127.0.0.1:9/v1"), codexBin: path.join(FIX, "fake-codex.cjs") } });
+  const go = async (mode) => {
+    const s = Object.assign(createSession(dirs.workspace), { engine: "codex", ...(mode ? { approvalMode: mode } : {}) });
+    const asked = [];
+    await app.runTurn({ session: s, text: "do it", mode: "agent", emit: () => {}, approve: async (r) => { asked.push(r.name); return true; }, ask: async () => "" });
+    const args = JSON.parse(fs.readFileSync(path.join(dirs.workspace, "fake-codex-call.json"), "utf8")).args;
+    return { asked, write: args.includes('sandbox_mode="workspace-write"'), journal: s.activity.filter((x) => x.k === "approval").map((x) => x.by) };
+  };
+  assert.deepEqual(await go("auto_edit"), { asked: [], write: true, journal: ["auto"] });
+  assert.deepEqual(await go(null), { asked: ["Codex · run"], write: true, journal: ["you"] });
+});
