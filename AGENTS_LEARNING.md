@@ -361,3 +361,19 @@ remove the file a test checks before it runs.
   The approval card's "Allow everything in this task" switches the live task. Rows and the journal say "auto".
 - **Confirm which product before changing permissions.** "auto-approve karo" meant WorkMate; I first widened Claude
   Code's own settings, whose sandbox then blocked local ports and broke 220 tests. Restored from the backup.
+
+## Developer tools security and ergonomics (2026-11-15)
+
+- **Git commands in tools must sanitize repo hooks and options.** A repository can configure `core.fsmonitor` or `diff.external`
+  to execute arbitrary executables on simple status or diff calls. Passing `GIT_SAFE` (`-c core.fsmonitor=false -c core.pager=cat --no-pager`)
+  and stripping `GIT_*` environment variables ensures read-only git operations never execute untrusted scripts or target foreign git directories.
+- **Nested `node:test` execution requires deleting `NODE_TEST_CONTEXT`.** When testing a tool that itself runs `node --test`
+  inside a test suite, Node passes `NODE_TEST_CONTEXT` to child processes, causing inner test files to be silently skipped.
+  Deleting `NODE_TEST_CONTEXT` in the runner's execution environment allows the inner harness to run and report genuine counts.
+- **SQLite isolation in Node.** Using `node:sqlite` directly in the main daemon loop risks process freezing on runaway queries
+  (e.g., recursive CTEs) or unintended database locks. Running queries in a dedicated child worker process (`src/sqlite-worker.js`)
+  with strict `setAuthorizer` rules and hard timeout termination ensures the main agent process remains responsive and completely
+  immune to denial-of-service queries.
+- **Mask secrets at discovery, never emit them into tool results.** When `secret_scan` or `git commit` detects an API key or token,
+  it reports the file, line number, and credential kind (e.g., `openrouter-key`, `github-token`), but never the character sequence.
+  Emitting the secret text into the tool output would otherwise leak the secret directly into LLM transcripts and session files.

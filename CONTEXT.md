@@ -206,3 +206,15 @@ Owner: "sandbox ki cmd ne baar baar pooch kar dukhi kar diya". `src/permissions.
 default in Settings (`approvalMode`, WORKMATE_APPROVAL_MODE), per task next to Send, "Allow everything in this task"
 on the approval card. Checks: `test/permissions.test.js` (mutation-checked), `scripts/ui-check-permissions.mjs`.
 The composer row now wraps (Send was pushed off-screen at 800 px).
+
+## Developer tools round (2026-11-15)
+
+Added 8 zero-dependency developer tools (`src/devtools.js`) directly addressing code intelligence, test verification, git hygiene, and local debugging:
+- **`code_outline` & `find_symbol`**: AST/pattern symbol extraction (JS/TS, Python, Go, Rust, Ruby, Java/C++/C#/Swift, Markdown) with line numbers and signatures; fast word-boundary symbol search separating definitions from references.
+- **`test_run`**: Sandboxed test sensor auto-detecting runners (node:test, pytest, vitest, jest, mocha, cargo, go) or executing custom commands, returning compact structured summaries (pass/fail/skip counts, failed test names, failure snippets) and stripping passing noise.
+- **`git`**: Status, diff, log, and pre-flight checked commit. Read-only actions strip `GIT_*` env vars and disable `core.fsmonitor` / `diff.external` to prevent arbitrary hook execution. `commit` verifies staged changes against secret patterns and `.env` files before committing.
+- **`port_inspect`**: Inspects listening TCP sockets via `lsof -nP -iTCP -sTCP:LISTEN -Fpcn` to diagnose port collisions (`EADDRINUSE`).
+- **`http_probe`**: Loopback-only HTTP client (localhost, 127.0.0.1, [::1]) for probing local dev servers and APIs with custom methods, headers, and payloads; marks local responses untrusted and taints the run.
+- **`sqlite_query`**: Read-only SQLite inspector using a child worker (`src/sqlite-worker.js`) with an authorizer blocking ATTACH, extensions, PRAGMA mutations, and statement chaining; enforcing timeouts.
+- **`secret_scan`**: Scans workspace files or git staged lines for API keys, private keys, bearer tokens, and credentials without returning the secret values.
+- **Checks**: 243 tests pass (13 new in `test/devtools.test.js`), `npm run audit:security` passes with all probes holding, `live-smoke.mjs` case added.
