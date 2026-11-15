@@ -352,3 +352,12 @@ remove the file a test checks before it runs.
   own argument values from the error first.
 - **A flaky check is a bug in the check.** audit-xss clicked the task list before it loaded (about 1 run in 3 failed
   with "null.click"); a bounded wait fixed it (4/4). Rerunning until green would have hidden it.
+- **Count the questions before designing permissions.** The owner's journal (2026-11-12..14): 50 of 50
+  `bash_unsandboxed` questions answered Allow, 43 of them plain commands (git status, ruff, tests) in `~/active/buddy`,
+  next to the chosen folder, where the sandbox cannot write; and that question had no "yes for this task". Now three
+  modes in one authority (`src/permissions.js`, applied in `app.runTurn` to WorkMate's tools and engines' requests):
+  Ask, Auto-edit (edits + sandboxed shell), Auto-approve (also unsandboxed shell, web, browser). Always asked:
+  computer control, image_gen, skills/connectors/automations, and shell after web content. Automations ignore modes.
+  The approval card's "Allow everything in this task" switches the live task. Rows and the journal say "auto".
+- **Confirm which product before changing permissions.** "auto-approve karo" meant WorkMate; I first widened Claude
+  Code's own settings, whose sandbox then blocked local ports and broke 220 tests. Restored from the backup.

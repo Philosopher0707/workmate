@@ -357,7 +357,7 @@ export async function startServer({ workspace, config, port = 4317, host = "127.
         if (req.method === "PATCH" && !action) {
           if (app.busy.has(id) && !runs.has(id)) return json(res, 409, { error: "this task is running in a channel; try again when it finishes" });
           const body = await readBody(req);
-          const meta = { title: body.title, pinned: body.pinned, engine: body.engine, account: body.account, allowedTools: body.allowedTools };
+          const meta = { title: body.title, pinned: body.pinned, engine: body.engine, account: body.account, allowedTools: body.allowedTools, approvalMode: body.approvalMode };
           const live = runs.get(id)?.session;
           if (live) applyMeta(live, meta);
           return json(res, 200, updateSessionMeta(id, meta));

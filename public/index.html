@@ -122,10 +122,12 @@ dialog.sheet::backdrop { background: rgba(0,0,0,.35); }
 #todos .todo-list div.completed { text-decoration: line-through; color: var(--muted); }
 footer { padding: 12px max(16px, calc(50% - 380px)) 18px; }
 .composer { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 8px; }
+.composer > .row { flex-wrap: wrap; row-gap: 6px; } .composer > .row > div:last-child { margin-left: auto; white-space: nowrap; }
 textarea { width: 100%; border: 0; outline: 0; resize: none; background: transparent; color: var(--ink); font: inherit; min-height: 52px; max-height: 240px; padding: 4px 6px; }
 .row { display: flex; align-items: center; gap: 8px; justify-content: space-between; }
 .modes { display: flex; gap: 2px; background: var(--code); border-radius: 8px; padding: 2px; }
 .modes button { border: 0; background: transparent; padding: 4px 10px; }
+#approval { padding: 3px 6px; border-radius: 8px; } #approval[data-m="auto"] { border-color: #d68a00; } #approval[data-m="auto_edit"] { border-color: var(--ok); }
 .modes button.on { background: var(--panel); box-shadow: 0 1px 2px rgba(0,0,0,.12); }
 #banner { padding: 8px 16px; background: var(--warn-bg); border-bottom: 1px solid var(--line); display: none; }
 .empty { color: var(--muted); text-align: center; margin-top: 14vh; }
@@ -232,6 +234,7 @@ pre.mem { white-space: pre-wrap; background: var(--code); padding: 10px; border-
           <button data-mode="plan" title="Think first, do second">Plan</button>
           <button data-mode="ask" title="Talk only, hands off">Ask</button>
         </div>
+        <select id="approval" title="Permissions for this task: what runs without asking"><option value="ask">🔒 Ask every time</option><option value="auto_edit">✎ Auto-edit</option><option value="auto">⚡ Auto-approve</option></select>
         <span id="scope"></span>
         <button id="runOn" title="Run on: the engine and account this task uses"><span class="dot"></span><span class="t">WorkMate</span><span>▾</span></button>
         <div><button id="stop" style="display:none">Stop</button> <button class="primary" id="send">Send</button></div>
@@ -277,6 +280,7 @@ pre.mem { white-space: pre-wrap; background: var(--code); padding: 10px; border-
       <label>Backup models, tried in order when the main one is retired, rate-limited or failing (comma separated)</label><input name="fallbackModels">
       <label>Local addresses WorkMate may open without asking (your own dev servers, e.g. localhost:3000, localhost:3001)</label><input name="localOrigins">
       <div class="row"><span style="flex:1"><label>Max tokens per reply</label><input name="maxTokens"></span><span style="flex:1"><label>Max model turns per message</label><input name="maxTurns"></span><span style="flex:1"><label>Sub-agents at once (1-8)</label><input name="subagentParallel"></span></div>
+      <div class="row"><span style="flex:1"><label>Permissions for new tasks (a task can change it next to Send)</label><select name="approvalMode"><option value="ask">Ask every time</option><option value="auto_edit">Auto-edit: file edits and sandboxed shell commands without asking</option><option value="auto">Auto-approve: also shell outside the sandbox, web pages, the browser</option></select><div class="small">Always asked, in every mode: controlling the Mac, spending money (images), changing WorkMate's skills, connectors or automations, and a shell command after the task read a web page. Automations keep their own permission list.</div></span></div>
       <div class="row"><span style="flex:1"><label>Shell sandbox (bash and background jobs; macOS)</label><select name="bashSandbox"><option value="on">On: writes only in the folder, no access to keys</option><option value="off">Off: plain bash (not recommended)</option></select></span></div>
       <div class="row"><span style="flex:1"><label>Answer style (a task can override with /style)</label><select name="outputStyle"><option value="default">Default</option><option value="concise">Concise: result first, short</option><option value="proactive">Proactive: act on reasonable assumptions</option><option value="explanatory">Explanatory: say why</option><option value="learning">Learning: teach as it goes</option></select></span></div>
     </fieldset>
@@ -414,7 +418,7 @@ function describeTool(name, a = {}) {
   if (k.startsWith("codex ")) return `Codex: ${esc(n.slice(6).replace(/_/g, " "))}`;
   const brief = a.__summary ?? JSON.stringify(a); return `${esc(n)}${brief && brief !== "{}" ? ` <span class="small">${esc(clip(brief, 80))}</span>` : ""}`;
 }
-const GATE = { you: ["you", "approved by you"], always: ["always", "always allowed in this task"], rule: ["rule", "allowed by the automation's permission list"], declined: ["declined", "declined"], refused: ["refused", "refused: nobody could approve it"] };
+const GATE = { auto: ["auto", "allowed by this task's permission mode"], you: ["you", "approved by you"], always: ["always", "always allowed in this task"], rule: ["rule", "allowed by the automation's permission list"], declined: ["declined", "declined"], refused: ["refused", "refused: nobody could approve it"] };
 const gateChip = (g) => (GATE[g] ? `<span class="chip ${GATE[g][0]}" title="Who let this step run">${esc(GATE[g][1])}</span>` : "");
 const bgChip = (x) => (x.background ? `<span class="chip bg" title="The engine ran this command in the background">${x.background === "running" ? "in the background" : `background: ${esc(x.background)}`}</span>` : "");
 const infoChips = (x) => bgChip(x) + (x.sandbox === undefined ? "" : `<span class="chip ${x.sandbox ? "" : "nosandbox"}" title="${x.sandbox ? "Ran in the OS sandbox: writes only inside the folder, no access to keys" : "Ran without the sandbox"}">${x.sandbox ? "sandbox" : "no sandbox"}</span>${x.network === false ? '<span class="chip" title="Web content was read earlier in this unattended run, so the command had no network">no network</span>' : ""}`);
@@ -604,7 +608,19 @@ function runSummary(x, { host } = {}) {
 }
 
 // "Always allowed in this task", shown and revocable.
+// The task's permission mode, shown and changed next to Send; a new task uses the Settings default until it is changed.
+function renderApproval(s) {
+  const sel = $("#approval"); if (!sel) return;
+  const m = s?.approvalMode || state.pendingApproval || state.approvalDefault || "ask";
+  sel.value = m; sel.dataset.m = m;
+}
+async function setApproval(m) {
+  if (state.session) state.session = { ...state.session, ...(await patchSession(state.session.id, { approvalMode: m })) };
+  else state.pendingApproval = m;
+  renderApproval(state.session);
+}
 function renderPerms(s) {
+  renderApproval(s);
   const p = $("#perms"), list = s?.allowedTools || [];
   p.style.display = list.length ? "inline-flex" : "none";
   p.innerHTML = list.length ? `<span class="small">Always allowed here:</span>${list.map((t) => `<span class="pchip">${esc(t.replace(/:run$/, " (whole run)"))}<button data-revoke="${esc(t)}" aria-label="Take back ${esc(t)}" title="Take back: ask again next time">✕</button></span>`).join("")}` : "";
@@ -1181,7 +1197,8 @@ async function send(textArg, modeArg) {
   if (!state.session) state.session = await getJson("/api/sessions", { method: "POST" });
   if (!state.session.messages.length) {
     const acc = currentAccount();
-    state.session = await patchSession(state.session.id, { engine: currentEngine(), account: acc && !acc.default ? acc.id : null }).catch(() => state.session);
+    state.session = await patchSession(state.session.id, { engine: currentEngine(), account: acc && !acc.default ? acc.id : null, ...(state.pendingApproval ? { approvalMode: state.pendingApproval } : {}) }).catch(() => state.session);
+    state.pendingApproval = null;
   }
   if (!state.session.messages.length) $("#log").innerHTML = "";
   if (textArg === undefined) $("#input").value = "";
@@ -1206,11 +1223,13 @@ function showApproval(e) {
     : a.command ? String(a.command)
     : (a.path || a.file_path) ? `${a.path || a.file_path}${a.old_string !== undefined ? `\n\nreplace:\n${String(a.old_string).slice(0, 700)}\n\nwith:\n${String(a.new_string ?? "").slice(0, 700)}` : (a.content ?? a.new_string) !== undefined ? `\n\n${String(a.content ?? a.new_string).slice(0, 1500)}` : ""}`
     : JSON.stringify(a, null, 1);
-  const el = add(`<div><strong>Allow ${esc(e.name)}?</strong></div>${e.name === "bash_unsandboxed" ? `<div class="error">⚠ Runs OUTSIDE the sandbox: it can change files anywhere you can and read your keys. Asked every time.</div>` : ""}${e.who ? `<div class="small">Asked by ${esc(e.who)}</div>` : ""}${e.note ? `<div class="error">⚠ ${esc(e.note)}</div>` : ""}<pre>${esc(visible(detail))}</pre><div class="actions"><button class="primary" data-v="1">Allow</button>${e.name === "bash_unsandboxed" ? "" : `<button data-v="always">Always allow ${esc(e.name)} in this task</button>`}<button data-v="0">Deny</button></div>`, "card approval");
+  const el = add(`<div><strong>Allow ${esc(e.name)}?</strong></div>${e.name === "bash_unsandboxed" ? `<div class="error">⚠ Runs OUTSIDE the sandbox: it can change files anywhere you can and read your keys. Asked every time unless this task is on Auto-approve.</div>` : ""}${e.who ? `<div class="small">Asked by ${esc(e.who)}</div>` : ""}${e.note ? `<div class="error">⚠ ${esc(e.note)}</div>` : ""}<pre>${esc(visible(detail))}</pre><div class="actions"><button class="primary" data-v="1">Allow</button>${e.name === "bash_unsandboxed" ? "" : `<button data-v="always">Always allow ${esc(e.name)} in this task</button>`}<button data-v="all" title="Switch this task to Auto-approve: it stops asking for edits, shell commands and web pages (still asks for controlling the Mac, spending money and changing WorkMate)">Allow everything in this task</button><button data-v="0">Deny</button></div>`, "card approval");
   if (desktop && document.hidden) desktop.notify("WorkMate needs approval", `Allow ${e.name}?`);
   el.querySelectorAll("button").forEach((b) => b.onclick = async () => {
-    const v = b.dataset.v === "always" ? "always" : b.dataset.v === "1";
-    el.querySelector(".actions").innerHTML = `<span class="small">${v === "always" ? "Allowed for this task (shown at the top; ✕ there takes it back)" : v ? "Allowed" : "Denied"}</span>`;
+    const all = b.dataset.v === "all";
+    if (all && state.session) { try { await setApproval("auto"); } catch (err) { alert(err.message); return; } }
+    const v = b.dataset.v === "always" ? "always" : b.dataset.v === "1" || all;
+    el.querySelector(".actions").innerHTML = `<span class="small">${all ? "Allowed. This task is now on Auto-approve (change it next to Send)" : v === "always" ? "Allowed for this task (shown at the top; ✕ there takes it back)" : v ? "Allowed" : "Denied"}</span>`;
     answered();
     await answer("approvals", e.pendingId, v);
     if (v === "always" && state.session) { state.session.allowedTools = [...new Set([...(state.session.allowedTools || []), e.name])]; renderPerms(state.session); }
@@ -1261,7 +1280,7 @@ function setMode(m) { state.mode = m; document.querySelectorAll("#modes button")
 async function openSettings() {
   const s = await getJson("/api/settings");
   const f = $("#settingsForm");
-  for (const k of ["model", "fallbackModels", "briefTime", "engineApproval", "claudeModel", "codexModel", "claudeBin", "codexBin", "antigravityModel", "antigravityBin", "copilotModel", "copilotBin", "workbuddyModel", "workbuddyCli", "imageModel", "apiBase", "localOrigins", "maxTokens", "maxTurns", "subagentParallel", "searchProvider", "outputStyle", "bashSandbox"]) f[k].value = s[k] ?? "";
+  for (const k of ["model", "fallbackModels", "briefTime", "engineApproval", "approvalMode", "claudeModel", "codexModel", "claudeBin", "codexBin", "antigravityModel", "antigravityBin", "copilotModel", "copilotBin", "workbuddyModel", "workbuddyCli", "imageModel", "apiBase", "localOrigins", "maxTokens", "maxTurns", "subagentParallel", "searchProvider", "outputStyle", "bashSandbox"]) f[k].value = s[k] ?? "";
   for (const k of ["apiKey", "tavilyKey", "braveKey", "tgToken", "slApp", "slBot"]) f[k].value = "";
   $("#keyState").textContent = s.apiKey ? "(set)" : "(not set)";
   $("#tavilyState").textContent = s.tavilyKey ? "(set)" : ""; $("#braveState").textContent = s.braveKey ? "(set)" : "";
@@ -1281,9 +1300,9 @@ $("#settingsForm").addEventListener("submit", async (e) => {
   const f = e.target;
   const body = { features: { browserUse: f.browserUse.checked, computerUse: f.computerUse.checked },
     channels: { telegram: { enabled: f.tgEnabled.checked, token: f.tgToken.value.trim(), allowedChatIds: f.tgChats.value, allowedUserIds: f.tgUsers.value, notify: f.tgNotify.checked }, slack: { enabled: f.slEnabled.checked, appToken: f.slApp.value.trim(), botToken: f.slBot.value.trim(), allowedUserIds: f.slUsers.value } } };
-  for (const k of ["model", "fallbackModels", "briefTime", "engineApproval", "claudeModel", "codexModel", "claudeBin", "codexBin", "antigravityModel", "antigravityBin", "copilotModel", "copilotBin", "workbuddyModel", "workbuddyCli", "imageModel", "apiBase", "localOrigins", "maxTokens", "maxTurns", "subagentParallel", "searchProvider", "outputStyle", "bashSandbox"]) body[k] = f[k].value.trim();
+  for (const k of ["model", "fallbackModels", "briefTime", "engineApproval", "approvalMode", "claudeModel", "codexModel", "claudeBin", "codexBin", "antigravityModel", "antigravityBin", "copilotModel", "copilotBin", "workbuddyModel", "workbuddyCli", "imageModel", "apiBase", "localOrigins", "maxTokens", "maxTurns", "subagentParallel", "searchProvider", "outputStyle", "bashSandbox"]) body[k] = f[k].value.trim();
   for (const k of ["apiKey", "tavilyKey", "braveKey"]) if (f[k].value.trim()) body[k] = f[k].value.trim();
-  try { await api("/api/settings", { method: "POST", body: JSON.stringify(body) }); $("#settingsDialog").close(); refresh(); }
+  try { await api("/api/settings", { method: "POST", body: JSON.stringify(body) }); state.approvalDefault = body.approvalMode || state.approvalDefault; renderApproval(state.session); $("#settingsDialog").close(); refresh(); }
   catch (err) { $("#setErr").textContent = err.message; }
 });
 
@@ -1301,6 +1320,12 @@ $("#input").addEventListener("input", () => {
 $("#cmdhint").addEventListener("click", (e) => { const n = e.target.dataset?.cmd; if (n) { $("#input").value = `/${n} `; $("#cmdhint").style.display = "none"; $("#input").focus(); } });
 $("#input").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); } });
 $("#modes").onclick = (e) => e.target.dataset.mode && setMode(e.target.dataset.mode);
+$("#approval").onchange = async (e) => {
+  const m = e.target.value;
+  try { await setApproval(m); toast({ ask: "This task asks before every change", auto_edit: "Auto-edit: file edits and sandboxed shell commands run without asking", auto: "Auto-approve: only controlling the Mac, spending money and changing WorkMate still ask" }[m]); }
+  catch (err) { alert(err.message); renderApproval(state.session); }
+};
+getJson("/api/settings").then((s) => { state.approvalDefault = s.approvalMode || "ask"; renderApproval(state.session); }).catch(() => {});
 $("#newTask").onclick = () => { if (state.busy) return; state.session = null; emptyState(); renderTodos([]); renderPerms(null); if ($("#activity").classList.contains("open")) loadActivity(); refresh(); $("#input").focus(); };
 $("#openSettings").onclick = openSettings;
 $("#log").addEventListener("click", (e) => {

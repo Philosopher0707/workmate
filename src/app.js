@@ -14,6 +14,7 @@ import { registerSecret } from "./redact.js";
 import { registerAccountKeys } from "./accounts.js";
 import { journalRecorder } from "./journal.js";
 import { saveSession } from "./sessions.js";
+import { approvalModeOf, autoAllows } from "./permissions.js";
 
 export function createApp({ workspace, config = loadConfig(), chat, browser, computer } = {}) {
   // Exact values WorkMate holds, so a copy that lands in a task's history or the log is masked even in an odd format.
@@ -61,7 +62,17 @@ export function createApp({ workspace, config = loadConfig(), chat, browser, com
       // (markInterruptedRuns); cleared when it ends.
       opts.session.running = { since: new Date().toISOString(), pid: process.pid, m: opts.session.messages?.length || 0, mode: opts.mode };
       try {
-        const outcome = await agentRunTurn({ config: app.config, extraTools: app.extraTools(), chat: app.chat, ...opts, emit: journal.emit, approve: journal.approve(opts.approve, opts.ask ? "you" : "rule"), ask: journal.ask(opts.ask) });
+        // The task's permission mode answers what it covers (src/permissions.js); the rest goes to the person. Only
+        // attended runs (someone can be asked) use a mode; an automation's own permission list stays the approver.
+        const asked = journal.approve(opts.approve, opts.ask ? "you" : "rule");
+        const approve = asked && opts.ask ? async (req) => {
+          const mode = approvalModeOf(opts.session, app.config);
+          if (!autoAllows(mode, req)) return asked(req);
+          req.auto = mode; // the step's row says who let it run
+          journal.auto(req, mode);
+          return true;
+        } : asked;
+        const outcome = await agentRunTurn({ config: app.config, extraTools: app.extraTools(), chat: app.chat, ...opts, emit: journal.emit, approve, ask: journal.ask(opts.ask) });
         journal.end(outcome);
         // Stopped because WorkMate is quitting, not by the person: say so on the task.
         if (outcome === "aborted" && app.closing) {

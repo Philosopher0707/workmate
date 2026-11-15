@@ -98,10 +98,10 @@ const trashDir = () => path.join(userDir(), "trash", "sessions");
 export const TRASH_DAYS = 30;
 
 /** Rename or pin a saved session. Returns the updated session, or null when there is none. */
-export function updateSessionMeta(id, { title, pinned, engine, account, allowedTools } = {}) {
+export function updateSessionMeta(id, { title, pinned, engine, account, allowedTools, approvalMode } = {}) {
   const s = getSession(id);
   if (!s) return null;
-  applyMeta(s, { title, pinned, engine, account, allowedTools });
+  applyMeta(s, { title, pinned, engine, account, allowedTools, approvalMode });
   // The list is ordered by activity (file time); renaming or pinning is not activity, so keep the old time.
   const f = path.join(dir(), `${id}.json`);
   const before = fs.statSync(f).mtime;
@@ -111,7 +111,12 @@ export function updateSessionMeta(id, { title, pinned, engine, account, allowedT
 }
 
 /** Validate and apply title/pinned to a session object (also used on a running session's live object). */
-export function applyMeta(s, { title, pinned, engine, account, allowedTools } = {}) {
+export function applyMeta(s, { title, pinned, engine, account, allowedTools, approvalMode } = {}) {
+  // The task's permission mode is the person's explicit choice in the window (null: back to the Settings default).
+  if (approvalMode !== undefined) {
+    if (approvalMode !== null && !["ask", "auto_edit", "auto"].includes(approvalMode)) throw new Error("approvalMode must be ask, auto_edit or auto");
+    s.approvalMode = approvalMode || undefined;
+  }
   // "Always allow" can only be taken back here, never widened: granting stays an answer to an approval card.
   if (allowedTools !== undefined) {
     if (!Array.isArray(allowedTools) || allowedTools.some((t) => typeof t !== "string")) throw new Error("allowedTools must be a list of tool names");

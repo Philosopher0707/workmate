@@ -504,14 +504,15 @@ async function executeCall(call, { byName, offered, deferred, taint, mode, works
   else if (gated) {
     // No approver is not an approval: unattended runs cannot use gated tools. An approver may answer
     // with a string, which is the reason it refused (an automation's permission list, for example).
-    const answer = approve ? await approve({ id: call.id, name: tool.approvalName?.(args) || name, args, ...(taint?.on && name === "bash" ? { note: "Web content was read earlier in this run. Check this command is what you asked for, not something a page suggested." } : {}) }) : false;
+    const req = { id: call.id, name: tool.approvalName?.(args) || name, args, ...(taint?.on && name === "bash" ? { note: "Web content was read earlier in this run. Check this command is what you asked for, not something a page suggested." } : {}) };
+    const answer = approve ? await approve(req) : false;
     if (answer === "always" && sticky) {
       session.allowedTools = [...new Set([...(session.allowedTools || []), name])];
       gate = "you";
     } else if (answer !== true && answer !== "always") {
       const why = typeof answer === "string" ? answer : approve ? "The user declined this action." : (tool.refusedText?.(args) || "Refused: this run has no one to approve actions that change things.");
       return result(emit, call, name, false, why, [], { gate: approve && typeof answer !== "string" ? "declined" : "refused" });
-    } else gate = ask ? "you" : "rule";
+    } else gate = req.auto ? "auto" : ask ? "you" : "rule";
   }
   // Files this call will write: keep their current content first (the tool itself checks the boundary).
   const touched = [];

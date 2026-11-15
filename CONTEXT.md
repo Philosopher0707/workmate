@@ -199,3 +199,10 @@ shared from tools.js, audit-xss race fixed. Measured and recorded, not changed:
 - `public/index.html` is one 1,400-line file (no build step by design); split into modules only with a CSP review.
 - ~45 exports used only inside their own file (constants mostly): harmless, left.
 - Owed: whole-run time limit for attended tasks; spend limits (deferred by the owner).
+
+## Permission modes (2026-11-15)
+
+Owner: "sandbox ki cmd ne baar baar pooch kar dukhi kar diya". `src/permissions.js` (Ask / Auto-edit / Auto-approve),
+default in Settings (`approvalMode`, WORKMATE_APPROVAL_MODE), per task next to Send, "Allow everything in this task"
+on the approval card. Checks: `test/permissions.test.js` (mutation-checked), `scripts/ui-check-permissions.mjs`.
+The composer row now wraps (Send was pushed off-screen at 800 px).

@@ -93,6 +93,8 @@ export function journalRecorder(session, emit = () => {}, { m = session.messages
       entry.answer = answerText(v);
       return v;
     }),
+    /** A request the task's permission mode allowed without asking. */
+    auto: (req, mode) => add({ k: "approval", id: req.id, name: req.name, args: argSummary(req.name, req.args), by: "auto", mode, answer: "allowed", ...(req.who ? { who: String(req.who).slice(0, 300) } : {}) }),
     ask: (fn) => fn && (async (req) => {
       const entry = add({ k: "question", question: String(req.question || req.form?.title || "").slice(0, 300) });
       const v = await fn(req);

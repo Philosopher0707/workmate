@@ -75,6 +75,7 @@ export const SETTING_KEYS = {
   fallbackModels: "WORKMATE_FALLBACK_MODELS",
   briefTime: "WORKMATE_BRIEF_TIME",
   engineApproval: "WORKMATE_ENGINE_APPROVAL",
+  approvalMode: "WORKMATE_APPROVAL_MODE",
   claudeBin: "WORKMATE_CLAUDE_BIN",
   codexBin: "WORKMATE_CODEX_BIN",
   claudeModel: "WORKMATE_CLAUDE_MODEL",
@@ -126,6 +127,7 @@ export function loadConfig(overrides = {}) {
     // Coding-agent engines (Claude Code, Codex): what they may do in Agent mode ("edits": edit files in the
     // workspace; "full": everything, no prompts), where their programs are, which model each uses.
     engineApproval: get("WORKMATE_ENGINE_APPROVAL") || "edits",
+    approvalMode: get("WORKMATE_APPROVAL_MODE") || "ask",
     claudeBin: get("WORKMATE_CLAUDE_BIN") || "",
     codexBin: get("WORKMATE_CODEX_BIN") || "",
     claudeModel: get("WORKMATE_CLAUDE_MODEL") || "",
@@ -156,6 +158,7 @@ export function saveSettings(changes) {
     // paid model variant (HTTP 402) while the free model was meant.
     if (["model", "imageModel"].includes(k) && s && !MODEL_ID.test(s)) throw new Error(`${k} must be a model id like provider/model or provider/model:free (no spaces or trailing punctuation)`);
     if (k === "engineApproval" && s && !["edits", "full"].includes(s)) throw new Error("engineApproval must be edits or full");
+    if (k === "approvalMode" && s && !["ask", "auto_edit", "auto"].includes(s)) throw new Error("approvalMode must be ask, auto_edit or auto");
     if ((k === "claudeBin" || k === "codexBin" || k === "antigravityBin" || k === "copilotBin" || k === "workbuddyCli") && s && !s.startsWith("/")) throw new Error(`${k} must be an absolute path`);
     if (k === "briefTime" && s && !/^([01]?\d|2[0-3]):[0-5]\d$/.test(s)) throw new Error("briefTime must be HH:MM (24-hour), or empty for none");
     if (k === "fallbackModels" && s && !s.split(/[\s,]+/).filter(Boolean).every((m) => MODEL_ID.test(m))) throw new Error("fallbackModels must be model ids like provider/model, separated by commas");
