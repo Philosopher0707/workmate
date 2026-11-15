@@ -1388,6 +1388,58 @@
       "log": [
         "2026-11-14 proposed; owner: note for future consideration, do not build yet"
       ]
+    },
+    {
+      "id": "uniform-changes",
+      "title": "Same change tracking for every agent: workspace baseline at turn start, diff at turn end",
+      "deps": [],
+      "gate": "GO",
+      "steps": [
+        "workspace tracker module: git repos use HEAD + dirty set (dirty files copied at start, bounded); other folders a bounded stat manifest",
+        "turn end: every file that changed by any means (tool or shell) goes into the run's checkpoint; old content exact or marked unknown (listed, no undo)",
+        "wire into WorkMate's own loop and runEngineTurn, replacing nothing that already gives exact old content",
+        "tests: shell edit by an engine and by WorkMate counted; unknown start listed without undo; budget overrun is said, not silent",
+        "then evaluate layer 2: WorkMate tools to engines over MCP (Claude Code, Copilot)"
+      ],
+      "done_when": "a shell-made edit shows on the Changes card for WorkMate and every engine fake; npm test + audit green; live agy run",
+      "status": "done",
+      "log": [
+        "2026-11-15 owner asked why agents do not all work under the same rules; layer 1 started (session be5a7045)",
+        "2026-11-15 done: src/watch.js wired into agent.js and engines.js; 264 tests, audit green, live agy (tool edit + shell edit, exact). Found and fixed: git filter ran outside the sandbox via the git tool."
+      ]
+    },
+    {
+      "id": "engine-mcp-tools",
+      "title": "Layer 2: WorkMate's own tools offered to engines over MCP (same approvals, journal, checkpoints)",
+      "deps": [
+        "uniform-changes"
+      ],
+      "gate": "GO",
+      "steps": [
+        "design doc first: which engines can switch off built-in file/shell tools (Claude Code, Copilot verified; Codex, agy unknown)",
+        "WorkMate MCP server bridged to the running task (executeCall, approvals, journal)",
+        "trial on Claude Code and Copilot behind a setting; measure task quality against built-in tools"
+      ],
+      "done_when": "an engine's edits and commands go through executeCall in a live run, with approval cards and journal entries; setting off by default until measured",
+      "status": "todo",
+      "log": [
+        "2026-11-15 proposed as layer 2 after uniform-changes"
+      ]
+    },
+    {
+      "id": "worktree-sandbox",
+      "title": "git_worktree runs git inside the sandbox (planted hooks/filters)",
+      "deps": [],
+      "gate": "GO",
+      "steps": [
+        "run worktree git calls via sandboxedCommand with workspace write, no network",
+        "test with a planted post-checkout hook and clean filter"
+      ],
+      "done_when": "planted hook and filter do not run outside the sandbox on enter/leave; test + audit probe",
+      "status": "todo",
+      "log": [
+        "2026-11-15 residual from uniform-changes security finding"
+      ]
     }
   ],
   "goal_history": [

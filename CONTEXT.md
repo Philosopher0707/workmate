@@ -248,3 +248,14 @@ Fixed tool descriptions, fallback result outputs, and file change checkpoints ac
 - Checks: 256 tests pass (3 new; two deliberate breaks caught), `npm run audit:security` green, one live agy 1.5.9 run
   counted note.txt +1 −1 and new.txt created. Not verified live: Codex (account rejects every model), Copilot (no
   live run; `create`/`edit` argument names assumed to be `path` like `view`).
+
+## Same change tracking for every agent (2026-11-15, node uniform-changes)
+
+- `src/watch.js` (takeBaseline / changedSince / settleChanges): every turn of WorkMate's own agent and of every engine
+  compares the workspace with its start, so files changed by any tool or shell command reach the Changes card. The
+  per-engine git code added earlier today was folded into it (one authority). Card: "earlier content unknown" rows, a
+  line when the workspace could not be compared, "…and N more" past 500 files.
+- Security: git reads of the working files (git tool status/diff, secret_scan diff, the comparison) run sandboxed; a
+  repository-config filter can no longer run outside the sandbox (test + audit probe, control included).
+- Checks: 264 tests, audit green, two mutation probes per new guard, live agy run. Next: layer 2 (WorkMate's tools
+  offered to engines over MCP, so approvals and journal are the same too); `git_worktree` sandboxing (residual).

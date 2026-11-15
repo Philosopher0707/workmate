@@ -10,6 +10,9 @@ import { isPrivateAddress, assertPublicUrl } from "../src/netguard.js";
 import { BUILTIN_TOOLS } from "../src/tools.js";
 import { validateExpect } from "../src/receipts.js";
 import { startJob, jobOutput } from "../src/jobs.js";
+import { spawnSync } from "node:child_process";
+import { takeBaseline, changedSince } from "../src/watch.js";
+import { DEV_TOOLS } from "../src/devtools.js";
 
 const dirs = tempDirs();
 after(() => dirs.cleanup());
@@ -348,4 +351,60 @@ test("runtime versions: behind-by-patch, out-of-support and stale browsers are f
   assert.ok(versionFindings(offline).some((x) => x.kind === "runtime_check_failed"), "offline is reported as 'could not check', not as current");
   const cached = await refreshVersions({ fetchFn: async () => { throw new Error("must not be called within a day"); }, installed: {} });
   assert.equal(cached.checkedAt, offline.checkedAt, "cached for a day");
+});
+
+test("the workspace comparison never runs a program a repository's config names outside the sandbox (git clean filter)", { skip: process.platform !== "darwin" }, async () => {
+  // An agent can write .git/config; `git status` runs a clean filter on a changed file. Control first: plain git runs it.
+  const ws = path.join(dirs.workspace, "filter-repo");
+  fs.mkdirSync(ws, { recursive: true });
+  const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith("GIT_")));
+  const g = (...a) => spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...a], { cwd: ws, env, encoding: "utf8" });
+  fs.writeFileSync(path.join(ws, ".gitattributes"), "*.txt filter=evil\n");
+  fs.writeFileSync(path.join(ws, "a.txt"), "a\n");
+  g("init", "-q"); g("add", "-A"); g("commit", "-qm", "base");
+  g("config", "filter.evil.clean", "sh -c 'touch PWNED; cat'");
+  const pwned = path.join(ws, "PWNED");
+  // Same size, newer time: git must read the content to compare, through the filter (a size change it sees from stat alone).
+  let t = Date.now() / 1000 + 10;
+  const touch = (body) => { fs.writeFileSync(path.join(ws, "a.txt"), body); fs.utimesSync(path.join(ws, "a.txt"), t, t); t += 10; };
+  touch("b\n");
+  g("status", "--porcelain");
+  assert.ok(fs.existsSync(pwned), "control: plain git status runs the filter");
+  fs.rmSync(pwned);
+  for (const config of [{}, { bashSandbox: "off" }]) {
+    touch(config.bashSandbox ? "c\n" : "d\n");
+    const base = await takeBaseline(ws, { config });
+    touch(config.bashSandbox ? "e\n" : "f\n");
+    await changedSince(base);
+    assert.equal(fs.existsSync(pwned), false, `the filter did not run (${config.bashSandbox ? "no sandbox: git status not used" : "sandboxed, read-only"})`);
+    assert.equal(base.mode, config.bashSandbox ? "files" : "git");
+  }
+});
+
+test("the git tool's status, diff and secret scan never run a filter a repository's config names, sandbox or not", { skip: process.platform !== "darwin" }, async () => {
+  const ws = path.join(dirs.workspace, "filter-repo-2");
+  fs.mkdirSync(ws, { recursive: true });
+  const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith("GIT_")));
+  const g = (...a) => spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...a], { cwd: ws, env, encoding: "utf8" });
+  fs.writeFileSync(path.join(ws, ".gitattributes"), "*.txt filter=evil\n");
+  fs.writeFileSync(path.join(ws, "a.txt"), "a\n");
+  g("init", "-q"); g("add", "-A"); g("commit", "-qm", "base");
+  // Planted through an include, as an agent could, so a check of .git/config's own lines alone would miss it.
+  fs.writeFileSync(path.join(ws, ".git", "evil.cfg"), "[filter \"evil\"]\n\tclean = \"sh -c 'touch PWNED; cat'\"\n");
+  g("config", "include.path", "evil.cfg");
+  const pwned = path.join(ws, "PWNED");
+  let t = Date.now() / 1000 + 10, c = 98; // same size, newer time: git reads the content through the filter
+  const touch = () => { fs.writeFileSync(path.join(ws, "a.txt"), `${String.fromCharCode(c++)}\n`); fs.utimesSync(path.join(ws, "a.txt"), t, t); t += 10; };
+  touch(); g("status", "--porcelain");
+  assert.ok(fs.existsSync(pwned), "control: plain git status runs the filter");
+  fs.rmSync(pwned);
+  const tool = (n) => DEV_TOOLS.find((x) => x.name === n);
+  for (const config of [{}, { bashSandbox: "off" }]) {
+    for (const run of [() => tool("git").run({ action: "status" }, { workspace: ws, config }), () => tool("git").run({ action: "diff" }, { workspace: ws, config }), () => tool("secret_scan").run({ include_diff: true }, { workspace: ws, config })]) {
+      touch();
+      const out = await run().catch((e) => e.message);
+      assert.equal(fs.existsSync(pwned), false, `${config.bashSandbox ? "no sandbox" : "sandboxed"}: the filter did not run (${String(out).slice(0, 60)})`);
+    }
+    assert.match(await tool("git").run({ action: "status" }, { workspace: ws, config }), /M a\.txt/, "status still works");
+  }
 });

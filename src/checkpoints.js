@@ -2,8 +2,9 @@
 // writes a file, its old content is kept; after, the new content. Contents live once each in
 // ~/.workmate/checkpoints/blobs/<sha256>; each session's runs are listed in ~/.workmate/checkpoints/<id>.json.
 // Undo restores the old content only if the file still holds what the task wrote: anything changed since
-// (by the user or a later task) is reported as a conflict and left alone. Shell commands cannot be traced
-// file by file; they are listed so the user knows what undo does not cover.
+// (by the user or a later task) is reported as a conflict and left alone. Files changed some other way (a shell
+// command, an engine's own tool) are found by comparing the workspace with its state at the turn's start (watch.js);
+// a file whose old content is not known there is listed as "unknown", without a diff or undo.
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
@@ -37,6 +38,9 @@ function snapshot(abs) {
   } catch { return null; }
 }
 
+/** Old content to keep: read now (undefined), absent (null), or given. */
+const keep = (abs, known) => (known === undefined ? snapshot(abs) : known === null ? null : known.length > MAX_FILE ? "big" : putBlob(known));
+
 /** Records one run's file changes. */
 export function createRecorder({ sessionId, workspace, prompt = "" }) {
   const files = new Map(); // rel -> { before, after, tool, exact }
@@ -49,17 +53,30 @@ export function createRecorder({ sessionId, workspace, prompt = "" }) {
     before(abs, known, exact = false) {
       const r = rel(abs);
       const f = files.get(r);
-      const old = () => (known === undefined ? snapshot(abs) : known === null ? null : known.length > MAX_FILE ? "big" : putBlob(known));
-      if (!f) files.set(r, { before: old(), after: undefined, tool: null, exact });
-      else if (exact && !f.exact && known !== undefined) { f.before = old(); f.exact = true; }
+      if (!f) files.set(r, { before: keep(abs, known), after: undefined, tool: null, exact });
+      else if (exact && !f.exact && known !== undefined) { f.before = keep(abs, known); f.exact = true; }
     },
     after(abs, tool) { const f = files.get(rel(abs)); if (f) { f.after = snapshot(abs); f.tool = tool; } },
+    // From the workspace comparison at the end of the turn (watch.js): `old` is the content when the turn started
+    // (exact, replaces anything a tool reported) or undefined when not known (a tool's report, if any, stays).
+    settle(abs, old, tool) {
+      const r = rel(abs);
+      if (r.startsWith("..")) return;
+      let f = files.get(r);
+      if (!f) { f = { before: old === undefined ? "unknown" : keep(abs, old), after: undefined, tool: null, exact: old !== undefined }; files.set(r, f); }
+      else if (old !== undefined) { f.before = keep(abs, old); f.exact = true; }
+      f.after = snapshot(abs);
+      f.tool ||= tool;
+    },
+    /** Absolute paths recorded so far. */
+    paths() { return [...files.keys()].map((r) => path.join(root, r)); },
     command(cmd) { commands.push(String(cmd).slice(0, 300)); },
     /** Save the run if it changed anything; returns its summary (or null). */
-    finish() {
+    // `unwatched`: why changes made outside tools could not be looked for this time (shown on the card).
+    finish({ unwatched = null, more = 0 } = {}) {
       const changed = [...files].filter(([, f]) => f.after !== undefined && f.after !== f.before);
       if (!changed.length && !commands.length) return null;
-      const run = { id: crypto.randomBytes(4).toString("hex"), at: new Date().toISOString(), prompt: String(prompt).slice(0, 120), workspace: root, files: Object.fromEntries(changed.map(([p, f]) => [p, { before: f.before, after: f.after, tool: f.tool }])), commands, undone: {} };
+      const run = { id: crypto.randomBytes(4).toString("hex"), at: new Date().toISOString(), prompt: String(prompt).slice(0, 120), workspace: root, files: Object.fromEntries(changed.map(([p, f]) => [p, { before: f.before, after: f.after, tool: f.tool }])), commands, undone: {}, ...(unwatched ? { unwatched } : {}), ...(more ? { more } : {}) };
       const list = readJsonFile(listFile(sessionId), []);
       list.push(run);
       writeJsonFile(listFile(sessionId), list.slice(-KEEP_RUNS));
@@ -85,11 +102,12 @@ function counts(before, after) {
 
 function summarize(run) {
   return {
-    id: run.id, at: run.at, prompt: run.prompt, commands: run.commands,
+    id: run.id, at: run.at, prompt: run.prompt, commands: run.commands, watched: !run.unwatched, ...(run.unwatched ? { unwatched: run.unwatched } : {}), ...(run.more ? { more: run.more } : {}),
     files: Object.entries(run.files).map(([p, f]) => ({
       path: p, tool: f.tool, undone: Boolean(run.undone[p]),
       status: f.before === null ? "created" : f.after === null ? "deleted" : "modified",
-      big: f.before === "big" || f.after === "big", ...counts(f.before, f.after),
+      big: f.before === "big" || f.after === "big",
+      ...(f.before === "unknown" ? { unknown: true, added: 0, removed: 0 } : counts(f.before, f.after)),
     })),
   };
 }
@@ -123,6 +141,7 @@ export function fileDiff(sessionId, runId, rel) {
   const f = run?.files[rel];
   if (!f) return null;
   if (f.before === "big" || f.after === "big") return `${rel}: too large to show (over ${MAX_FILE / 1e6} MB)`;
+  if (f.before === "unknown") return `${rel}: changed in this task; what it held before is not known (not in git, and no tool reported it), so there is no diff`;
   const a = lines(f.before), b = lines(f.after);
   if (a.length > DIFF_MAX_LINES || b.length > DIFF_MAX_LINES) return `${rel}: too long to diff here (${a.length} → ${b.length} lines)`;
   const ops = diffOps(a, b);
@@ -154,6 +173,7 @@ export function undoChanges(sessionId, runId, onlyPath) {
     const abs = path.join(run.workspace, rel);
     if (path.relative(run.workspace, abs).startsWith("..")) { result.conflicts.push({ path: rel, reason: "outside the workspace" }); continue; }
     if (f.before === "big" || f.after === "big") { result.conflicts.push({ path: rel, reason: "too large to have been kept" }); continue; }
+    if (f.before === "unknown") { result.conflicts.push({ path: rel, reason: "what it held before is not known, so it cannot be restored" }); continue; }
     const now = snapshot(abs);
     if (now !== f.after) { result.conflicts.push({ path: rel, reason: "changed since this task wrote it (by you or a later task); left as it is" }); continue; }
     if (f.before === null) fs.rmSync(abs, { force: true });
@@ -179,7 +199,7 @@ export function pruneCheckpoints(now = Date.now()) {
       const file = path.join(base(), f);
       const list = readJsonFile(file, []).filter((r) => now - Date.parse(r.at) < KEEP_DAYS * 86400000);
       if (list.length) writeJsonFile(file, list); else fs.rmSync(file, { force: true });
-      for (const r of list) for (const x of Object.values(r.files)) for (const h of [x.before, x.after]) if (h && h !== "big") used.add(h);
+      for (const r of list) for (const x of Object.values(r.files)) for (const h of [x.before, x.after]) if (h && h !== "big" && h !== "unknown") used.add(h);
     }
     for (const h of fs.existsSync(blobDir()) ? fs.readdirSync(blobDir()) : []) if (!used.has(h)) fs.rmSync(path.join(blobDir(), h), { force: true });
   } catch { /* nothing kept yet */ }

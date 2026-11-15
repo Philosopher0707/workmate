@@ -3,7 +3,7 @@
 // mode; the program uses its own login and subscription. WorkMate never reads or copies their credentials.
 // The agent's events are translated into WorkMate's (text, tool calls, results, task list), and the next
 // message continues the same agent session.
-import { spawn, execFile, execFileSync } from "node:child_process";
+import { spawn, execFile } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -13,7 +13,7 @@ import { argSummary } from "./journal.js";
 import { sandboxedCommand, sandboxAvailable } from "./sandbox.js";
 import { createRecorder } from "./checkpoints.js";
 import { resolveInWorkspace } from "./tools.js";
-import { GIT_SAFE, gitEnv } from "./devtools.js";
+import { takeBaseline, settleChanges } from "./watch.js";
 
 const HOME = os.homedir();
 // The desktop app starts with a minimal PATH; these are where these programs are usually installed.
@@ -198,12 +198,12 @@ const pick = (o, ...names) => { for (const n of names) if (o && o[n] !== undefin
 
 // File writes an engine reports, for the Changes card: the old content is kept when the write starts and the new one
 // when it ends, keyed by the call (one call can write several files). Paths outside the workspace are not ours to undo.
-// The old content, best source first: what the engine reported (`known`), what git says the file held when the turn
-// started, and last a copy read now (which an engine that writes before WorkMate reads its announcement can beat).
+// A copy read at the announcement is a first guess (an engine that writes before WorkMate reads the line beats it);
+// at the end of the turn the workspace comparison (watch.js) replaces it with the exact old content when it knows it.
 function writeStarted(st, callId, p, tool, known) {
   if (!st?.recorder || !st.workspace || typeof p !== "string" || !p) return;
   let abs; try { abs = resolveInWorkspace(st.workspace, p); } catch { return; }
-  st.recorder.before(abs, known === undefined ? gitOldContent(st, abs) : known);
+  st.recorder.before(abs, known);
   const list = (st.writes ||= new Map()).get(callId) || [];
   if (!list.some((w) => w.abs === abs)) list.push({ abs, tool });
   st.writes.set(callId, list);
@@ -218,35 +218,6 @@ const COPILOT_WRITES = new Set(["create", "edit", "apply_patch"]);
 /** Files named in an apply_patch body (`*** Add File: p`, `*** Update File: p`, `*** Delete File: p`, `*** Move to: p`). */
 const patchPaths = (args) => Object.values(args || {}).filter((v) => typeof v === "string")
   .flatMap((v) => [...v.matchAll(/^\*\*\* (?:Add File|Update File|Delete File|Move to): (.+)$/gm)].map((m) => m[1].trim()));
-
-/**
- * What a file held when the turn started, from git: its committed content when it was clean then; null when it was
- * neither committed, changed, untracked nor ignored (it did not exist). undefined when git cannot say.
- */
-function gitOldContent(st, abs) {
-  const g = st.gitBase;
-  if (!g) return undefined;
-  let rel;
-  try { rel = path.relative(g.top, path.join(fs.realpathSync(path.dirname(abs)), path.basename(abs))); } catch { return undefined; }
-  if (!rel || rel.startsWith("..") || g.dirty.has(rel)) return undefined;
-  const opts = { cwd: g.top, env: gitEnv(), timeout: 5000, maxBuffer: 6_000_000, stdio: ["ignore", "pipe", "ignore"] };
-  try { return execFileSync("git", [...GIT_SAFE, "cat-file", "blob", `${g.head}:${rel}`], opts); } catch { /* not committed */ }
-  try { execFileSync("git", [...GIT_SAFE, "check-ignore", "-q", "--", rel], opts); return undefined; } catch (err) { return err.status === 1 ? null : undefined; }
-}
-
-/** HEAD and the paths not clean at the start of a Codex turn (read-only git; null when the workspace is not in a repository). */
-async function gitBaseline(workspace) {
-  const run = (args) => new Promise((resolve, reject) => execFile("git", [...GIT_SAFE, ...args], { cwd: workspace, env: gitEnv(), timeout: 5000, maxBuffer: 20_000_000 }, (err, out) => (err ? reject(err) : resolve(out))));
-  try {
-    const top = fs.realpathSync((await run(["rev-parse", "--show-toplevel"])).trim());
-    const head = (await run(["rev-parse", "--verify", "-q", "HEAD"])).trim();
-    const status = await run(["-C", top, "status", "--porcelain", "-z", "--untracked-files=all"]);
-    // -z entries: "XY path"; a rename is followed by its old path as its own entry.
-    const dirty = new Set(); const parts = status.split("\0");
-    for (let i = 0; i < parts.length; i++) { const e = parts[i]; if (!e) continue; dirty.add(e.slice(3)); if (/^[RC]/.test(e)) dirty.add(parts[++i]); }
-    return head ? { top, head, dirty } : null;
-  } catch { return null; }
-}
 
 /**
  * Translate one line of an engine's JSON output into WorkMate events. `st` holds per-turn state
@@ -426,16 +397,13 @@ export function translate(id, e, st, emit) {
       if (it.type === "agent_message" && it.text) { emit({ type: "text", delta: it.text }); emit({ type: "assistant_done" }); st.final = it.text; }
       else if (it.type === "command_execution") emit({ type: "tool_result", id: it.id, name: "shell", ok: it.exit_code === 0 || it.status === "completed", output: String(it.aggregated_output ?? "").slice(0, 4000), images: 0 });
       else if (it.type === "file_change") {
-        const unknown = [];
-        const announced = Boolean(st.writes?.get(it.id)?.length); // at item.started: old content already kept
-        for (const c of announced ? [] : it.changes || []) {
-          // Reported only after the write: a new file had nothing; otherwise git may know (a copy read now would be the new content).
-          let abs; try { abs = resolveInWorkspace(st.workspace, c.path); } catch { continue; }
-          const old = c.kind === "add" ? null : gitOldContent(st, abs);
-          if (old === undefined) unknown.push(c.path); else writeStarted(st, it.id, c.path, "edit", old);
+        // Reported only after the write: a new file had nothing; otherwise the old content is left to the workspace
+        // comparison at the end of the turn (a copy read now would be the new content).
+        const announced = Boolean(st.writes?.get(it.id)?.length);
+        for (const c of announced || !st.recorder ? [] : it.changes || []) {
+          try { st.recorder.settle(resolveInWorkspace(st.workspace, c.path), c.kind === "add" ? null : undefined, "edit"); } catch { /* outside the workspace */ }
         }
         writeEnded(st, it.id);
-        if (unknown.length && st.recorder) emit({ type: "notice", message: `Codex changed ${unknown.join(", ")}; what the file held before is not known (not committed in git), so it is not on the Changes card and undo cannot restore it.` });
         emit({ type: "tool_call", id: it.id, name: "edit", args: { files: (it.changes || []).map((c) => `${c.kind} ${c.path}`) } });
         emit({ type: "tool_result", id: it.id, name: "edit", ok: it.status !== "failed", output: (it.changes || []).map((c) => `${c.kind} ${c.path}`).join("\n"), images: 0 });
       } else if (it.type === "todo_list" && Array.isArray(it.items)) emit({ type: "todos", todos: it.items.map((t) => ({ content: t.text, status: t.completed ? "completed" : "pending" })) });
@@ -501,11 +469,15 @@ export async function runEngineTurn({ engine, session, text: prompt, mode = "age
   emit({ type: "context", engine: label, system: [{ tag: "workmate_guidelines", chars: guidelines.length }, ...(handoff ? [{ tag: "workmate_context", chars: handoff.length }] : [])], memory: built.memory, skills: [], tools: [], deferred: [], messages: 1, omitted: 0, imagesDropped: 0, chars: guidelines.length + handoff.length + prompt.length });
   const { args, stdin, keepStdinOpen } = engineArgs(engine, { mode, config, resumeId, prompt: handoff + prompt, workspace: session.workspace, guidelines, runApproved });
   const recorder = session.workspace ? createRecorder({ sessionId: session.id, workspace: session.workspace, prompt }) : null;
+  // The workspace as the turn starts: whatever the engine changes, by any tool or command, is found against it.
+  const base = recorder ? await takeBaseline(session.workspace, { config }) : null;
   // A write still open (the engine stopped mid-tool) is read as it was left.
-  const finishChanges = () => { for (const id of [...(st.writes?.keys() || [])]) writeEnded(st, id); const c = recorder?.finish(); if (c) emit({ type: "changes", ...c }); };
-  // What git held when the turn started: the exact old content of files an engine changes (see writeStarted).
-  const gitBase = recorder ? await gitBaseline(session.workspace) : null;
-  const st = { tools: new Map(), sessionId: null, final: "", outcome: null, error: null, recorder, workspace: session.workspace, gitBase, onSubDone: (rec) => keepSubagent(session, rec) };
+  const finishChanges = async () => {
+    for (const id of [...(st.writes?.keys() || [])]) writeEnded(st, id);
+    const c = recorder?.finish(await settleChanges(recorder, base, label));
+    if (c) emit({ type: "changes", ...c });
+  };
+  const st = { tools: new Map(), sessionId: null, final: "", outcome: null, error: null, recorder, workspace: session.workspace, onSubDone: (rec) => keepSubagent(session, rec) };
   let launch = enforce ? sandboxed(run, session.workspace) : run;
   // Copilot always runs in the OS sandbox: writes only in the workspace (none when read-only) and its own state folder; it signs in through
   // GitHub CLI's credentials and the keychain, so those stay readable for it and nothing else changes.
@@ -578,7 +550,7 @@ export async function runEngineTurn({ engine, session, text: prompt, mode = "age
   if (st.final) session.messages.push({ role: "assistant", content: st.final });
   // upto: how much of the conversation this engine has seen, so its next turn gets only what came after.
   if (st.sessionId) session.engineSession = { engine, account: account?.id || null, id: st.sessionId, upto: session.messages.length };
-  finishChanges();
+  await finishChanges();
   if (signal?.aborted) { persist(); emit({ type: "done", reason: "aborted" }); return "aborted"; }
   const failed = st.outcome !== "completed" || st.error;
   if (failed) {

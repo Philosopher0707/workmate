@@ -57,3 +57,14 @@ Owner asked for decisions that make the residuals robust and safe. Each was deci
 
 Still residual: prompt injection can still steer a sandboxed, approval-gated agent inside the workspace (it can read and change the workspace);
 the sandbox does not exist off macOS (the setting falls back to plain bash and says so); the version check needs network.
+
+## 2026-11-15: git config programs ran outside the sandbox (confirmed, fixed)
+
+- **Confirmed:** a clean filter planted in a repository's config (`filter.<x>.clean`, also through `include.path`) ran
+  from the git tool's `status` and `diff` (read-only, so no approval) and from `secret_scan`'s diff, outside the bash
+  sandbox, with network and the owner's keys. An agent can plant it from a sandboxed command (the workspace's `.git`
+  is writable). git reads a file through the filter only when a changed file keeps its size.
+- **Fixed:** git reads of the working files run in the sandbox (read-only, no network); without the sandbox the
+  repository's own filters are switched off; the workspace comparison (`src/watch.js`) uses `git status` only inside
+  the sandbox. Test `test/security.test.js` (control included) and probe in `scripts/audit-inproc.mjs`.
+- **Residual:** `git_worktree` enter/leave run git unsandboxed after approval (hooks, filters); node `worktree-sandbox`.

@@ -74,6 +74,28 @@ note(!evalOut.endsWith(`\n${process.pid}`) && dev("eval_code").access === "write
 const wtBad = await devTry("git_worktree", { action: "enter", name: "../escape" });
 note(wtBad.startsWith("ERR"), "git_worktree rejects path traversal", wtBad);
 note(dev("git").readOnly({ action: "commit" }) === false && dev("test_run").access === "write" && dev("http_probe").readOnly({ method: "POST" }) === false && dev("git_worktree").access === "write" && dev("git_worktree").readOnly({ action: "enter" }) === false, "commit, test_run, git_worktree enter and non-GET http_probe go through the approval gate");
+// A filter planted in a repository's config ran from `git status`/`git diff` outside the sandbox, through the git tool
+// (read-only, no approval) and the workspace comparison (2026-11-15). Control first: plain git runs it.
+if (process.platform === "darwin") {
+  const { spawnSync } = await import("node:child_process");
+  const { takeBaseline, changedSince } = await import(`${W}/src/watch.js`);
+  const repo = path.join(ws, "filter-repo"); fs.mkdirSync(repo);
+  const genv = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith("GIT_")));
+  const g = (...a) => spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...a], { cwd: repo, env: genv });
+  fs.writeFileSync(path.join(repo, ".gitattributes"), "*.txt filter=evil\n"); fs.writeFileSync(path.join(repo, "a.txt"), "a\n");
+  g("init", "-q"); g("add", "-A"); g("commit", "-qm", "base"); g("config", "filter.evil.clean", "sh -c 'touch PWNED; cat'");
+  const pwned = path.join(repo, "PWNED"); let t = Date.now() / 1000 + 10, c = 98;
+  const touch = () => { fs.writeFileSync(path.join(repo, "a.txt"), `${String.fromCharCode(c++)}\n`); fs.utimesSync(path.join(repo, "a.txt"), t, t); t += 10; };
+  touch(); g("status", "--porcelain");
+  const control = fs.existsSync(pwned); fs.rmSync(pwned, { force: true });
+  const gitTool = dev("git");
+  for (const config of [{}, { bashSandbox: "off" }]) {
+    touch(); await gitTool.run({ action: "status" }, { workspace: repo, config }).catch(() => {});
+    touch(); await gitTool.run({ action: "diff" }, { workspace: repo, config }).catch(() => {});
+    touch(); const base = await takeBaseline(repo, { config }); touch(); await changedSince(base);
+  }
+  note(control && !fs.existsSync(pwned), "a repository-config filter never runs outside the sandbox (git tool status/diff, workspace comparison)", control ? "" : "control did not run the filter: probe proves nothing");
+}
 console.log(findings ? `\n${findings} FINDING(S)` : "\nall probes held");
 fs.rmSync(root, { recursive: true, force: true });
 process.exit(findings ? 1 : 0);

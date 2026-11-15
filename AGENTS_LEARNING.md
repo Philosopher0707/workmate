@@ -418,3 +418,22 @@ remove the file a test checks before it runs.
   Fakes that write at once (no gap) are the test for this. Live: agy 1.5.9 announces ACTIVE before writing (one run,
   non-git folder, note.txt +1 −1 and new.txt created). Codex could not be run live: this ChatGPT account rejects every
   model (gpt-6-sol, gpt-6.1-sol, gpt-5.5), so its shape is the fake's (item.completed only).
+
+## Same change tracking for every agent: the workspace comparison (2026-11-15)
+
+- **2026-11-15 · Each engine's file changes depended on how it reports its tools, and shell edits were invisible for
+  all of them (WorkMate's own agent included).** Cause: changes were recorded from tool events, one parser per engine.
+  Rule now: `src/watch.js` takes a baseline when a turn starts (git: HEAD, the not-clean paths and a copy of them;
+  elsewhere a bounded list of sizes and times) and compares it at the end, for WorkMate and every engine alike. Old
+  content is exact in git; outside git a new file is exact and a changed one is listed as "earlier content unknown"
+  (no diff, no undo) instead of a wrong diff. A folder too large to list (the owner's ~/active: 0.8 s to give up) is
+  said on the card and not re-listed for 30 min. Live agy 1.5.9 in a git folder: an edit-tool change and a shell
+  `echo >>` change both on the card with exact diffs.
+- **2026-11-15 · `git status` and `git diff` run programs a repository's config names (a clean filter), and the git
+  tool ran them outside the sandbox with no approval (read-only).** Seen: a planted `filter.evil.clean` ran from the git
+  tool's status and diff, and would have from the new comparison; git only reads content through the filter when a
+  changed file keeps its size (a size change is seen from stat alone), and `;` starts a comment in a git config file,
+  so two first probes proved nothing until fixed. Rule now: git reads of the working files run in the OS sandbox
+  (read-only, no network); without the sandbox the repository's own filters (`--local --includes`) are switched off;
+  the workspace comparison does not use `git status` at all without the sandbox. Residual: `git_worktree` (approval
+  gated) still runs git unsandboxed, so a planted hook or filter runs on an approved enter/leave.

@@ -12,6 +12,7 @@ import { findSecrets } from "./redact.js";
 import { isAllowedLocal } from "./netguard.js";
 import { worktreeList, worktreeEnter, worktreeLeave } from "./worktree.js";
 import { evalCode } from "./eval.js";
+import { sandboxedCommand, sandboxAvailable } from "./sandbox.js";
 
 const FILE_LIMIT = 1_000_000; // source files larger than this are skipped by outline, symbol search and the secret scan
 const WALK_LIMIT = 5000;
@@ -214,9 +215,19 @@ export const GIT_SAFE = ["-c", "core.fsmonitor=false", "-c", "core.pager=cat", "
 // the command at another repository than the workspace's.
 export const gitEnv = () => Object.fromEntries(Object.entries(shellEnv({ GIT_TERMINAL_PROMPT: "0", GIT_OPTIONAL_LOCKS: "0" })).filter(([k]) => !k.startsWith("GIT_") || k === "GIT_TERMINAL_PROMPT" || k === "GIT_OPTIONAL_LOCKS"));
 const UNSET_GIT = "unset $(env | sed -n 's/^\\(GIT_[A-Za-z0-9_]*\\)=.*/\\1/p'); ";
-export function git(args, cwd, signal) {
+// A repository's own config can name programs git runs while reading the working files (a clean filter on a changed
+// file, seen running from `git status` and `git diff`), and an agent can write .git/config from a sandboxed command.
+// Readers pass `box` (the config): git then runs in the OS sandbox (read-only, no network); where there is no sandbox,
+// the filters the repository's own config defines are switched off instead (the owner's global ones, like LFS, stay).
+async function repoFiltersOff(cwd, signal) {
+  const out = await new Promise((resolve) => execFile("git", [...GIT_SAFE, "config", "--local", "--includes", "--get-regexp", "^filter\\."], { cwd, env: gitEnv(), timeout: 10000, signal }, (err, o) => resolve(err ? "" : o)));
+  return out.split("\n").map((l) => l.split(" ")[0]).filter((k) => /^filter\..+\.(clean|smudge|process)$/i.test(k)).flatMap((k) => ["-c", `${k}=`]);
+}
+export async function git(args, cwd, signal, { box } = {}) {
+  const full = [...GIT_SAFE, ...(box && !sandboxAvailable(box) ? await repoFiltersOff(cwd, signal) : []), ...args];
+  const run = box ? sandboxedCommand("git", full, { workspace: cwd, config: box, network: false, writeWorkspace: false }) : { cmd: "git", args: full };
   return new Promise((resolve, reject) => {
-    execFile("git", [...GIT_SAFE, ...args], { cwd, env: gitEnv(), timeout: 30000, maxBuffer: 20_000_000, signal }, (err, stdout, stderr) => {
+    execFile(run.cmd, run.args, { cwd, env: gitEnv(), timeout: 30000, maxBuffer: 20_000_000, signal }, (err, stdout, stderr) => {
       if (err && typeof err.code !== "number") return reject(new ToolError(err.code === "ENOENT" ? "git is not installed" : `git failed: ${err.message}`));
       if (err) return reject(new ToolError(`git ${args[0]}: ${(stderr || stdout).trim().slice(0, 1000) || `exit ${err.code}`}`));
       resolve(stdout);
@@ -391,19 +402,20 @@ export const DEV_TOOLS = [
     approvalName: (args) => (args.action === "commit" ? "git_commit" : "git"),
     run: async (args, ctx) => {
       const cwd = fs.realpathSync(ctx.workspace);
+      const box = { box: ctx.config || {} }; // reads run sandboxed (see git())
       const limit = args.path ? ["--", path.relative(cwd, resolveInWorkspace(cwd, args.path)) || "."] : [];
       if (args.ref !== undefined && !/^[\w./~^@{}-]+(?:\.\.\.?[\w./~^@{}-]+)?$/.test(args.ref) || /^-/.test(args.ref || "")) throw new ToolError("ref must be a commit, branch, tag or range (no spaces or options)");
       if (args.action === "status") {
-        const [st, unstaged, staged] = await Promise.all([git(["status", "--short", "--branch"], cwd, ctx.signal), git(["diff", "--stat", ...DIFF_FLAGS], cwd, ctx.signal), git(["diff", "--cached", "--stat", ...DIFF_FLAGS], cwd, ctx.signal)]);
+        const [st, unstaged, staged] = await Promise.all([git(["status", "--short", "--branch"], cwd, ctx.signal, box), git(["diff", "--stat", ...DIFF_FLAGS], cwd, ctx.signal, box), git(["diff", "--cached", "--stat", ...DIFF_FLAGS], cwd, ctx.signal, box)]);
         return [st.trimEnd() || "clean", staged.trim() && `\nStaged:\n${staged.trimEnd()}`, unstaged.trim() && `\nNot staged:\n${unstaged.trimEnd()}`].filter(Boolean).join("\n");
       }
       if (args.action === "diff") {
-        const out = await git(["diff", ...DIFF_FLAGS, ...(args.staged ? ["--cached"] : []), ...(args.ref ? [args.ref] : []), ...limit], cwd, ctx.signal);
+        const out = await git(["diff", ...DIFF_FLAGS, ...(args.staged ? ["--cached"] : []), ...(args.ref ? [args.ref] : []), ...limit], cwd, ctx.signal, box);
         return out.trim() ? cap(out, 30000) : `no ${args.staged ? "staged " : ""}changes${args.ref ? ` against ${args.ref}` : ""}`;
       }
       if (args.action === "log") {
         const n = Math.max(1, Math.min(200, args.count ?? 20));
-        return (await git(["log", "--no-color", "--decorate", "--date=short", "--format=%h %ad %an%d %s", `-n${n}`, ...limit], cwd, ctx.signal)).trimEnd() || "no commits";
+        return (await git(["log", "--no-color", "--decorate", "--date=short", "--format=%h %ad %an%d %s", `-n${n}`, ...limit], cwd, ctx.signal, box)).trimEnd() || "no commits";
       }
       // commit: staging and committing run through the sandboxed shell (hooks are the project's code); the checks run in between.
       if (!args.message?.trim()) throw new ToolError("message is required for commit");
@@ -574,9 +586,9 @@ export const DEV_TOOLS = [
       if (include_diff) {
         try {
           const limit = p ? ["--", path.relative(root, resolveInWorkspace(root, p)) || "."] : [];
-          diff = await git(["diff", ...DIFF_FLAGS, ...limit], root, ctx.signal);
+          diff = await git(["diff", ...DIFF_FLAGS, ...limit], root, ctx.signal, { box: ctx.config || {} });
           if (!diff.trim()) {
-            const staged = await git(["diff", "--cached", ...DIFF_FLAGS, ...limit], root, ctx.signal);
+            const staged = await git(["diff", "--cached", ...DIFF_FLAGS, ...limit], root, ctx.signal, { box: ctx.config || {} });
             diff = staged.trim() ? staged : "";
           }
         } catch { /* not in git: diff stays empty */ }

@@ -13,6 +13,7 @@ import { schemaProblem } from "./schema.js";
 import { noteUrls } from "./provenance.js";
 import { chatWithFallback, modelChain } from "./models.js";
 import { createRecorder } from "./checkpoints.js";
+import { takeBaseline, settleChanges } from "./watch.js";
 import { resolveInWorkspace } from "./tools.js";
 import { runEngineTurn } from "./engines.js";
 import { accountFor, envFor, configFor } from "./accounts.js";
@@ -338,7 +339,9 @@ export async function runTurn(o) {
   // What this turn changes in the workspace is recorded so it can be reviewed and undone (top level only:
   // sub-agents cannot write).
   const recorder = depth === 0 && workspace ? createRecorder({ sessionId: session.id, workspace, prompt: text }) : null;
-  const finishChanges = () => { const c = recorder?.finish(); if (c) emit({ type: "changes", ...c }); };
+  // The workspace as the turn starts, so files a shell command changes are found too (watch.js; same for every engine).
+  const base = recorder ? await takeBaseline(workspace, { config }) : null;
+  const finishChanges = async () => { const c = recorder?.finish(await settleChanges(recorder, base, "command")); if (c) emit({ type: "changes", ...c }); };
   if (session.messages.length === 0 && session.title === "New task") session.title = text.slice(0, 60);
   // A message WorkMate wrote (a playbook step, a command's expanded prompt) is marked, so the page never shows it as typed by the user.
   const mark = o.playbookStep ? { by: "workmate", kind: "playbook_step" } : text !== rawText ? { by: "workmate", kind: "command", typed: String(rawText).slice(0, 200) } : null;
@@ -353,7 +356,7 @@ export async function runTurn(o) {
   let stuckFinal = false;
   for (let turn = 1; turn <= config.maxTurns; turn++) {
     if (deferOn) refreshTools(); // tools loaded by tool_search last turn are offered now
-    if (signal?.aborted) { finishChanges(); emit({ type: "done", reason: "aborted" }); return "aborted"; }
+    if (signal?.aborted) { await finishChanges(); emit({ type: "done", reason: "aborted" }); return "aborted"; }
     // Past 60% of the context budget the older turns are summarized (twice at most per message, so it cannot loop).
     if (depth === 0 && compactions < 2 && contextSize(session.messages) > (config.contextChars || CONTEXT_CHARS) * COMPACT_TRIGGER) {
       compactions++;
@@ -361,7 +364,7 @@ export async function runTurn(o) {
         const r = await compactSession(session, { chat, config, signal });
         if (r) { persist(); emit({ type: "notice", message: `Long conversation: ${r.replaced} earlier messages were summarized to save context (${Math.round(r.before / 1000)}k → ${Math.round(r.after / 1000)}k characters). The originals are archived.` }); }
       } catch (err) {
-        if (signal?.aborted) { finishChanges(); emit({ type: "done", reason: "aborted" }); return "aborted"; }
+        if (signal?.aborted) { await finishChanges(); emit({ type: "done", reason: "aborted" }); return "aborted"; }
         emit({ type: "diagnostic", kind: "compact_failed", message: String(err.message).slice(0, 200) }); // fitContext still applies
       }
     }
@@ -395,9 +398,9 @@ export async function runTurn(o) {
         },
       });
     } catch (err) {
-      if (signal?.aborted) { finishChanges(); emit({ type: "done", reason: "aborted" }); return "aborted"; }
+      if (signal?.aborted) { await finishChanges(); emit({ type: "done", reason: "aborted" }); return "aborted"; }
       emit({ type: "error", message: err.message });
-      finishChanges();
+      await finishChanges();
       emit({ type: "done", reason: "error" });
       persist();
       return "error";
@@ -411,7 +414,7 @@ export async function runTurn(o) {
       persist();
       const why = stuckFinal ? `Stopped: ${watch.stuck.name} kept failing the same way ("${watch.stuck.error.slice(0, 120)}"), so WorkMate ended the run instead of letting it repeat.` : `Stopped after ${config.maxTurns} model turns (the per-message limit in Settings).`;
       emit({ type: reply.content ? "notice" : "error", message: `${why}${reply.content ? " The answer above is what was found so far." : " No final answer was produced."}` });
-      finishChanges();
+      await finishChanges();
       const reason = stuckFinal ? "stuck" : "turn_limit";
       emit({ type: "done", reason });
       return reason;
@@ -439,7 +442,7 @@ export async function runTurn(o) {
         }
       }
       persist();
-      finishChanges();
+      await finishChanges();
       emit({ type: "done", reason: "completed" });
       return "completed";
     }
@@ -474,7 +477,7 @@ export async function runTurn(o) {
     if (watch.stuck) stuckFinal = true; // next turn writes the answer instead of more tool calls
     persist();
   }
-  finishChanges();
+  await finishChanges();
   emit({ type: "error", message: `Stopped after ${config.maxTurns} model turns without a final answer (WORKMATE_MAX_TURNS).` });
   emit({ type: "done", reason: "turn_limit" });
   return "turn_limit";

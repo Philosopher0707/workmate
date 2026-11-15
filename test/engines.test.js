@@ -12,7 +12,7 @@ import { createSession, getSession } from "../src/sessions.js";
 import { startServer } from "../src/server.js";
 import { detectEngines, explainEngineError } from "../src/engines.js";
 import { sandboxedCommand } from "../src/sandbox.js";
-import { listChanges } from "../src/checkpoints.js";
+import { listChanges, undoChanges } from "../src/checkpoints.js";
 
 const dirs = tempDirs();
 after(() => dirs.cleanup());
@@ -154,17 +154,19 @@ test("Antigravity engine: records file changes, provides fallback output for wri
     assert.equal(result.output, "wrote agy-wrote.txt");
     const changesEvent = events.find((e) => e.type === "changes");
     assert.ok(changesEvent, "changes event emitted");
-    assert.equal(changesEvent.files.length, 1);
-    assert.equal(changesEvent.files[0].path, "agy-wrote.txt");
+    assert.deepEqual(changesEvent.files.filter(ownFiles).map((f) => [f.path, f.status, f.added]), [["agy-wrote.txt", "created", 2]]);
     const recorded = listChanges(s.id);
     assert.equal(recorded.length, 1);
-    assert.equal(recorded[0].files[0].path, "agy-wrote.txt");
+    assert.deepEqual(recorded[0].files.filter(ownFiles).map((f) => f.path), ["agy-wrote.txt"]);
   } finally {
     fs.rmSync(path.join(dirs.workspace, "agy-wrote.txt"), { force: true });
   }
 });
 
-const changed = (events) => (events.find((e) => e.type === "changes")?.files || []).map((f) => [f.path, f.status, f.added, f.removed]).sort();
+// Each fake writes a record of how it was called (fake-*-call.json): a real write, found by the workspace comparison
+// like any other, and left out here so each test states only the files its scenario is about.
+const ownFiles = (f) => !/^fake-[a-z]+-call\.json$/.test(f.path);
+const changed = (events) => (events.find((e) => e.type === "changes")?.files || []).filter(ownFiles).map((f) => [f.path, f.status, f.added, f.removed]).sort();
 
 // A git workspace: what git held when the turn started is the exact old content of the files an engine changes.
 const gitWorkspace = (name, files) => {
@@ -177,17 +179,27 @@ const gitWorkspace = (name, files) => {
   return ws;
 };
 
-test("Codex changes reach the Changes card: a new file, a file clean in git, and an announced change; an unknown starting point is said, not counted", async () => {
+test("Codex changes reach the Changes card with exact old content from the workspace comparison: new, committed, untracked, announced", async () => {
   const ws = gitWorkspace("codex-git", { "tracked.txt": "one\ntwo\n" });
-  fs.writeFileSync(path.join(ws, "loose.txt"), "x\n"); // not in git: what it held before Codex wrote it is not known
+  fs.writeFileSync(path.join(ws, "loose.txt"), "x\n"); // untracked: its content is copied when the turn starts
   const s = Object.assign(createSession(ws), { engine: "codex" });
   const first = await run("codex", "CODEX_EDIT", { session: s, approve: async () => true });
   assert.equal(first.outcome, "completed");
-  assert.deepEqual(changed(first.events), [["new.txt", "created", 2, 0], ["tracked.txt", "modified", 1, 1]]);
-  assert.match(first.events.find((e) => e.type === "notice" && /not on the Changes card/.test(e.message)).message, /loose\.txt/);
+  assert.deepEqual(changed(first.events), [["loose.txt", "modified", 1, 0], ["new.txt", "created", 2, 0], ["tracked.txt", "modified", 1, 1]]);
   const second = await run("codex", "CODEX_ANNOUNCE", { session: getSession(s.id), approve: async () => true });
   assert.deepEqual(changed(second.events), [["loose.txt", "modified", 1, 1]]);
   assert.equal(listChanges(s.id).length, 2);
+});
+
+test("an engine's shell command that edits a file is on the Changes card too, with its diff and undo", async () => {
+  const ws = gitWorkspace("codex-shell", { "tracked.txt": "one\ntwo\n" });
+  const s = Object.assign(createSession(ws), { engine: "codex" });
+  const { events } = await run("codex", "CODEX_SHELL", { session: s, approve: async () => true });
+  assert.deepEqual(changed(events), [["tracked.txt", "modified", 1, 1]]);
+  const ch = events.find((e) => e.type === "changes");
+  assert.equal(ch.files.find((f) => f.path === "tracked.txt").tool, "Codex");
+  assert.deepEqual(undoChanges(s.id, ch.id, "tracked.txt").restored, ["tracked.txt"]);
+  assert.equal(fs.readFileSync(path.join(ws, "tracked.txt"), "utf8"), "one\ntwo\n");
 });
 
 test("Copilot changes reach the Changes card under its own tool names, apply_patch files read from the patch", async () => {

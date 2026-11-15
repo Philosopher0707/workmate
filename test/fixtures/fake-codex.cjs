@@ -17,6 +17,12 @@ if (/CODEX_EDIT/.test(prompt)) { // reported after the writes, as codex-cli prin
   out({ type: "item.completed", item: { id: "f1", type: "file_change", changes: [{ path: "new.txt", kind: "add" }, { path: path.resolve("tracked.txt"), kind: "update" }, { path: "loose.txt", kind: "update" }], status: "completed" } });
   out({ type: "item.completed", item: { id: "m1", type: "agent_message", text: "edited" } }); out({ type: "turn.completed", usage: {} }); process.exit(0);
 }
+if (/CODEX_SHELL/.test(prompt)) { // a change made by a shell command: no file_change event at all
+  out({ type: "item.started", item: { id: "c9", type: "command_execution", command: "sed -i '' s/two/2/ tracked.txt", status: "in_progress" } });
+  fs.writeFileSync("tracked.txt", "one\n2\n");
+  out({ type: "item.completed", item: { id: "c9", type: "command_execution", command: "sed -i '' s/two/2/ tracked.txt", aggregated_output: "", exit_code: 0, status: "completed" } });
+  out({ type: "item.completed", item: { id: "m1", type: "agent_message", text: "edited" } }); out({ type: "turn.completed", usage: {} }); process.exit(0);
+}
 if (/CODEX_ANNOUNCE/.test(prompt)) { // a version that announces the change before making it (a file git cannot vouch for: the
   // copy WorkMate reads at the announcement is the old content only if it reads before the write, hence the gap)
   out({ type: "item.started", item: { id: "f2", type: "file_change", changes: [{ path: "loose.txt", kind: "update" }], status: "in_progress" } });
