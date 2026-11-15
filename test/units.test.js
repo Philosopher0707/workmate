@@ -4,7 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { tempDirs } from "./helpers.js";
 import { resolveInWorkspace, BUILTIN_TOOLS } from "../src/tools.js";
-import { nextRun, parseRRule, automationUpdate, loadAutomations, recordRun } from "../src/automations.js";
+import { nextRun, parseRRule, automationUpdate, loadAutomations, recordRun, checkOnline } from "../src/automations.js";
 import { writeMemory, loadMemory, LONG_TERM_LIMIT } from "../src/memory.js";
 import { listSkills, loadSkill } from "../src/skills.js";
 import { buildSystemPrompt } from "../src/prompt.js";
@@ -309,4 +309,9 @@ test("tasks saved before masking existed are scrubbed once at start, untouched f
   assert.match(getSession(leaky.id).messages[0].content, /redacted:openrouter-key/);
   assert.equal(fs.statSync(path.join(dirOf, `${clean.id}.json`)).mtimeMs, cleanBefore, "clean task not rewritten");
   assert.equal(scrubStoredSessions(), 0, "runs once per rule version");
+});
+
+test("checkOnline resolves real host and fails on non-existent domain", async () => {
+  assert.equal(await checkOnline("localhost"), true);
+  assert.equal(await checkOnline("non-existent-domain-xyz-12345.invalid", 1000), false);
 });

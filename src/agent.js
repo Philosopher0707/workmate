@@ -246,10 +246,28 @@ export function forModel(messages) {
   });
 }
 
+export function summarizeToolBreadcrumb(content) {
+  if (typeof content !== "string" || content.length < 500) return content;
+  const lines = content.split("\n");
+  const first = lines.slice(0, 2).join("\n").slice(0, 180);
+  const last = lines.length > 2 ? lines.at(-1).slice(0, 140) : "";
+  return `${first}\n… [${lines.length} lines, ${content.length} chars total; older tool output omitted to save context] …${last ? `\n${last}` : ""}`;
+}
+
 export function fitContext(messages, budget = CONTEXT_CHARS) {
   let total = messages.reduce((n, m) => n + sizeOf(m), 0);
   if (total <= budget) return messages;
   const out = messages.slice();
+  // Pass 1: compress older large tool results into informative breadcrumbs (keeping first & last lines)
+  for (let i = 0; i < out.length - KEEP_RECENT && total > budget; i++) {
+    const m = out[i];
+    if (m.role !== "tool" || typeof m.content !== "string" || m.content.length < 600) continue;
+    const crumb = summarizeToolBreadcrumb(m.content);
+    total -= m.content.length - crumb.length;
+    out[i] = { ...m, content: crumb };
+  }
+  if (total <= budget) return out;
+  // Pass 2: if still over budget, omit older tool results
   for (let i = 0; i < out.length - KEEP_RECENT && total > budget; i++) {
     const m = out[i];
     if (m.role !== "tool" || typeof m.content !== "string" || m.content.length < 400) continue;

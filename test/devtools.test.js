@@ -257,7 +257,109 @@ test("sqlite_query: schema and reads; writes, ATTACH, setting pragmas and severa
 test("mode policy: Ask and Plan get the reading developer tools, not git, test_run or http_probe", () => {
   const names = (mode) => toolsForMode(mode, [...BUILTIN_TOOLS, ...DEV_TOOLS]).map((t) => t.name);
   for (const mode of ["ask", "plan"]) {
-    for (const n of ["code_outline", "find_symbol", "port_inspect", "sqlite_query", "secret_scan"]) assert.ok(names(mode).includes(n), `${mode} lacks ${n}`);
-    for (const n of ["git", "test_run", "http_probe"]) assert.ok(!names(mode).includes(n), `${mode} has ${n}`);
+    for (const n of ["code_outline", "find_symbol", "port_inspect", "sqlite_query", "secret_scan", "eval_code", "agent_review"]) assert.ok(names(mode).includes(n), `${mode} lacks ${n}`);
+    for (const n of ["git", "test_run", "http_probe", "git_worktree"]) assert.ok(!names(mode).includes(n), `${mode} has ${n}`);
   }
+});
+
+test("eval_code: evaluates expressions in VM context, captures console output, respects timeout, isolates process", async () => {
+  const e = tool("eval_code");
+  const ctx = ctxFor(".");
+  const out1 = await e.run({ code: "const a = [1, 2, 3]; console.log('summing'); a.reduce((s, x) => s + x, 0)" }, ctx);
+  assert.match(out1, /Console output:\nsumming/);
+  assert.match(out1, /Result \(\d+ms\):\n6/);
+
+  // Object formatting
+  const out2 = await e.run({ code: "({ name: 'WorkMate', active: true })" }, ctx);
+  assert.match(out2, /"name": "WorkMate"/);
+
+  // Process isolation
+  const out3 = await e.run({ code: "typeof process" }, ctx);
+  assert.match(out3, /Result \(\d+ms\):\nundefined/);
+
+  // Timeout handling
+  const t0 = Date.now();
+  const out4 = await e.run({ code: "while (true) {}", timeout_ms: 200 }, ctx);
+  assert.match(out4, /Execution error/);
+  assert.match(out4, /timed out/i);
+  assert.ok(Date.now() - t0 < 3000);
+});
+
+test("git_worktree: list, enter, isolate workspace, and leave with discard and merge", async () => {
+  const dirs = tempDirs();
+  try {
+    const ws = dirs.workspace;
+    const wt = tool("git_worktree");
+    gitIn(ws, "init", "-q", "-b", "main");
+    gitIn(ws, "config", "user.name", "t"); gitIn(ws, "config", "user.email", "t@t");
+    write(ws, "base.txt", "initial\n");
+    gitIn(ws, "add", "base.txt"); gitIn(ws, "commit", "-qm", "initial commit");
+
+    // List initial
+    const session = { id: "s1", workspace: ws };
+    const ctx = ctxFor(ws, { session });
+    const list1 = await wt.run({ action: "list" }, ctx);
+    assert.match(list1, /● \(active\) main/);
+
+    // Enter worktree
+    const enterRes = await wt.run({ action: "enter", name: "exp1", branch: "feat-exp1" }, ctx);
+    assert.match(enterRes, /Entered isolated worktree "exp1"/);
+    assert.equal(session.workspace.includes(".workmate/worktrees/exp1"), true);
+    assert.equal(session.worktree?.name, "exp1");
+
+    // Making changes in worktree
+    write(session.workspace, "worktree-only.txt", "speculative\n");
+    assert.equal(fs.existsSync(path.join(ws, "worktree-only.txt")), false, "main workspace must remain clean");
+    assert.equal(fs.existsSync(path.join(session.workspace, "worktree-only.txt")), true);
+
+    // List while inside
+    const list2 = await wt.run({ action: "list" }, ctx);
+    assert.match(list2, /feat-exp1/);
+
+    // Cannot enter another worktree while already in one
+    await assert.rejects(wt.run({ action: "enter", name: "exp2" }, ctx), /already inside worktree/);
+
+    // Leave with discard
+    const leaveRes = await wt.run({ action: "leave", leave_action: "discard" }, ctx);
+    assert.match(leaveRes, /Discarded and removed worktree "exp1"/);
+    assert.equal(session.workspace, ws);
+    assert.equal(session.worktree, undefined);
+    assert.equal(fs.existsSync(path.join(ws, ".workmate", "worktrees", "exp1")), false);
+
+    // Enter again and leave with merge
+    await wt.run({ action: "enter", name: "exp2", branch: "feat-exp2" }, ctx);
+    write(session.workspace, "feature.txt", "shipped\n");
+    const mergeRes = await wt.run({ action: "leave", leave_action: "merge", message: "merge exp2 feature" }, ctx);
+    assert.match(mergeRes, /Merged branch "feat-exp2"/);
+    assert.equal(session.workspace, ws);
+    assert.equal(fs.existsSync(path.join(ws, "feature.txt")), true, "merged file should exist in main workspace");
+  } finally { dirs.cleanup(); }
+});
+
+test("agent_review: generates structured peer review prompts for clean and dirty diffs", async () => {
+  const dirs = tempDirs();
+  try {
+    const ws = dirs.workspace;
+    const rev = tool("agent_review");
+    const ctx = ctxFor(ws);
+    gitIn(ws, "init", "-q", "-b", "main");
+    write(ws, "app.js", "function run() {}\n");
+    gitIn(ws, "add", "app.js"); gitIn(ws, "commit", "-qm", "init");
+
+    // Clean diff without path
+    const cleanOut = await rev.run({}, ctx);
+    assert.match(cleanOut, /No changes found to review/);
+
+    // Clean diff with path reads file
+    const pathOut = await rev.run({ path: "app.js" }, ctx);
+    assert.match(pathOut, /<peer_review_request engine="auto">/);
+    assert.match(pathOut, /File content of app\.js/);
+
+    // With modifications
+    write(ws, "app.js", "function run() { eval(userInput); }\n");
+    const dirtyOut = await rev.run({ engine: "claude", prompt: "check for eval injection" }, ctx);
+    assert.match(dirtyOut, /<peer_review_request engine="claude">/);
+    assert.match(dirtyOut, /User focus:\ncheck for eval injection/);
+    assert.match(dirtyOut, /\+function run\(\) \{ eval\(userInput\); \}/);
+  } finally { dirs.cleanup(); }
 });

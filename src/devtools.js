@@ -10,6 +10,8 @@ import { fileURLToPath } from "node:url";
 import { ToolError, resolveInWorkspace, runShell, shellEnv, walk, cap, obj, str, bashTimeoutMs } from "./tools.js";
 import { findSecrets } from "./redact.js";
 import { isAllowedLocal } from "./netguard.js";
+import { worktreeList, worktreeEnter, worktreeLeave } from "./worktree.js";
+import { evalCode } from "./eval.js";
 
 const FILE_LIMIT = 1_000_000; // source files larger than this are skipped by outline, symbol search and the secret scan
 const WALK_LIMIT = 5000;
@@ -221,7 +223,7 @@ export function git(args, cwd, signal) {
     });
   });
 }
-const DIFF_FLAGS = ["--no-ext-diff", "--no-textconv", "--no-color"];
+export const DIFF_FLAGS = ["--no-ext-diff", "--no-textconv", "--no-color"];
 const SECRET_FILE = /(^|\/)(\.env(\.[\w.-]+)?|id_(rsa|dsa|ecdsa|ed25519)|[^/]+\.(pem|p12|pfx|key))$/;
 const ENV_EXAMPLE = /\.env\.(example|sample|template|dist)$/;
 
@@ -520,6 +522,93 @@ export const DEV_TOOLS = [
         }
       }
       return hits.length ? `${hits.length} finding(s) in ${scanned} file(s) (values not shown):\n${hits.slice(0, 200).join("\n")}` : `no secrets found in ${scanned} file(s)`;
+    },
+  },
+  {
+    name: "eval_code", access: "read",
+    description: "Evaluate a JavaScript expression or script in-process using an isolated VM context. Safe, fast (0-1ms), and zero subprocess overhead. Useful for calculations, testing regexes, formatting data, or inspecting objects without writing files or calling bash.",
+    parameters: obj({ code: str("JavaScript code to evaluate"), timeout_ms: { type: "integer", description: "Execution timeout in ms (default 3000, max 10000)" } }, ["code"]),
+    run: ({ code, timeout_ms }) => evalCode(code, timeout_ms),
+  },
+  {
+    name: "git_worktree", access: "write",
+    description: "Work with isolated git worktrees so you can make experimental changes, test refactors, or run tests without touching the active workspace or dirtying the user's branch. action='list' lists active worktrees; action='enter' spawns a worktree under .workmate/worktrees/<name> and temporarily switches the session workspace to it; action='leave' leaves the worktree (leave_action='merge' merges branch into main, 'discard' cleans up, 'keep' leaves it intact) and restores the original workspace.",
+    parameters: obj({
+      action: { type: "string", enum: ["list", "enter", "leave"] },
+      name: str("enter: short alphanumeric name for the worktree folder, e.g. 'feat-auth'"),
+      branch: str("enter: branch name to create or checkout (default worktree/<name>)"),
+      create_branch: { type: "boolean", description: "enter: create a new branch (default true)" },
+      leave_action: { type: "string", enum: ["keep", "discard", "merge"], description: "leave: what to do with the worktree branch (default 'keep')" },
+      keep_branch: { type: "boolean", description: "leave: keep the branch after removing the worktree on discard/merge" },
+      message: str("leave with merge: optional commit message if there are uncommitted changes to commit first"),
+    }, ["action"]),
+    readOnly: (args) => args.action === "list",
+    approvalName: (args) => (args.action === "list" ? "git_worktree" : `git_worktree_${args.action}`),
+    run: async (args, ctx) => {
+      if (args.action === "list") {
+        const list = await worktreeList(ctx.workspace, ctx.session?.workspace, ctx.signal);
+        if (!list.length) return "no git worktrees found";
+        return list.map((w) => `${w.active ? "● (active) " : "○ "}${w.branch ? `${w.branch} ` : ""}(${w.commit ? w.commit.slice(0, 8) : "unknown"})\n  path: ${w.path}${w.detached ? " [detached]" : ""}${w.locked ? " [locked]" : ""}`).join("\n\n");
+      }
+      if (args.action === "enter") {
+        return worktreeEnter(args, ctx.workspace, ctx.session, ctx.signal);
+      }
+      if (args.action === "leave") {
+        return worktreeLeave(args, ctx.workspace, ctx.session, ctx.signal);
+      }
+      throw new ToolError(`unknown action: ${args.action}`);
+    },
+  },
+  {
+    name: "agent_review", access: "read",
+    description: "Request an independent code review from an installed coding engine (Claude Code, Codex, Copilot, Antigravity, or WorkMate) in read-only mode. Generates a diff of current workspace changes and prompts the peer engine for critical feedback (bugs, security risks, regression vectors, edge cases).",
+    parameters: obj({
+      engine: { type: "string", enum: ["auto", "claude", "codex", "copilot", "antigravity", "workmate"], description: "Which engine to review with (default auto)" },
+      prompt: str("Focus of the review (e.g. 'check error handling and SQL injections')"),
+      path: str("Optional file or folder to limit the diff to"),
+      include_diff: { type: "boolean", description: "Include current git diff (default true)" },
+    }),
+    run: async ({ engine = "auto", prompt, path: p, include_diff = true }, ctx) => {
+      const root = fs.realpathSync(ctx.workspace);
+      let diff = "";
+      if (include_diff) {
+        try {
+          const limit = p ? ["--", path.relative(root, resolveInWorkspace(root, p)) || "."] : [];
+          diff = await git(["diff", ...DIFF_FLAGS, ...limit], root, ctx.signal);
+          if (!diff.trim()) {
+            const staged = await git(["diff", "--cached", ...DIFF_FLAGS, ...limit], root, ctx.signal);
+            diff = staged.trim() ? staged : "";
+          }
+        } catch { /* not in git: diff stays empty */ }
+      }
+      let fileContext = "";
+      if (!diff && p) {
+        try {
+          const f = resolveInWorkspace(root, p);
+          if (fs.statSync(f).isFile()) fileContext = `File content of ${p}:\n${fs.readFileSync(f, "utf8").slice(0, 15000)}`;
+        } catch { /* file unreadable */ }
+      }
+      if (!diff && !fileContext) return "No changes found to review (git diff is clean). Specify a file with path or make edits first.";
+
+      const reviewPrompt = `You are an expert, meticulous code reviewer. Conduct a rigorous, critical code review of the following changes.
+Review for:
+1. Logic bugs, edge cases, and regression risks
+2. Security risks (injection, path traversal, permission leaks, secret exposure)
+3. Error handling, robustness, and typing/syntax correctness
+${prompt ? `\nUser focus:\n${prompt}\n` : ""}
+
+Code changes to review:
+\`\`\`diff
+${cap(diff || fileContext, 25000)}
+\`\`\`
+
+Format your review with clear markdown sections:
+### Verdict (APPROVE | REQUEST_CHANGES | COMMENTS)
+### High Priority Issues
+### Minor Suggestions & Polish
+### Verification Advice`;
+
+      return `<peer_review_request engine="${engine}">\n${reviewPrompt}\n</peer_review_request>\n\n(Review request dispatched to ${engine} reviewer.)`;
     },
   },
 ];

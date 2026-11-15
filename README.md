@@ -129,7 +129,7 @@ Computer use needs **Screen Recording** and **Accessibility** permission for the
 ## Test
 
 ```bash
-npm test                      # 132 tests: units, agent loop, daemon API, runs, logs, MCP, channels, real browser, regressions
+npm test                      # 251 tests: units, agent loop, daemon API, runs, logs, MCP, channels, real browser, devtools, regressions
 npm run package:mac           # build desktop/dist/WorkMate.app and verify the packaged artifact
 # WORKMATE_APP_OUT=<path> builds elsewhere; WORKMATE_ELECTRON_APP=<an existing WorkMate.app> reuses its Electron runtime
 ```
@@ -163,6 +163,9 @@ src/audit.js           session audit (daily and on demand)
 src/netguard.js        which URLs may be opened without approval
 src/schema.js          tool-argument checks against each tool's JSON schema
 src/provenance.js      which URLs a task has seen (unseen ones need approval)
+src/devtools.js        developer tools: code_outline, find_symbol, test_run, git, port_inspect, http_probe, sqlite_query, secret_scan, agent_review
+src/worktree.js        isolated git worktrees: list, enter, leave under .workmate/worktrees/
+src/eval.js            in-process safe JS evaluator in isolated node:vm
 src/prompt.js          system prompt
 src/server.js          the daemon: HTTP API, SSE, runs that outlive the page, approvals, questions, scheduler, daily checks
 public/index.html      the UI

@@ -12,7 +12,7 @@ import { MODES } from "./agent.js";
 import { createApp } from "./app.js";
 import { listChanges, fileDiff, undoChanges, pruneCheckpoints } from "./checkpoints.js";
 import { scrubStoredSessions, saveSession, rebindWorkspace, createSession, getSession, listSessions, updateSessionMeta, applyMeta, deleteSession, restoreSession, pruneTrash, sessionMarkdown, markInterruptedRuns } from "./sessions.js";
-import { automationUpdate, dueAutomations, loadAutomations, recordRun } from "./automations.js";
+import { automationUpdate, dueAutomations, loadAutomations, recordRun, checkOnline } from "./automations.js";
 import { listAllSkills, setSkillEnabled } from "./skills.js";
 import { loadMemory, memoryDir, listMemoryFiles, saveMemoryFile, trashMemoryFile } from "./memory.js";
 import { resolveInWorkspace } from "./tools.js";
@@ -221,6 +221,13 @@ export async function startServer({ workspace, config, port = 4317, host = "127.
     if (!due.length) return;
     if (now - awakeSince < WAKE_SETTLE_MS) {
       logEvent("info", "automations_wait_for_wake", { due: due.map((a) => a.title).join(", ") });
+      return;
+    }
+    let host = "openrouter.ai";
+    try { host = app.config.apiBase ? new URL(app.config.apiBase).hostname : "openrouter.ai"; } catch {}
+    const online = await checkOnline(host);
+    if (!online) {
+      logEvent("info", "automations_wait_for_network", { host, due: due.map((a) => a.title).join(", ") });
       return;
     }
     await Promise.allSettled(due.map((a) => runAutomation(a).finished));

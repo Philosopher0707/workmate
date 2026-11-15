@@ -169,3 +169,18 @@ export function recordRun(id, at = new Date(), outcome = "ok", problems = [], su
 export function dueAutomations(now = new Date()) {
   return loadAutomations().filter((a) => a.enabled && a.nextRunAt && new Date(a.nextRunAt) <= now);
 }
+
+/** Check internet connectivity with a lightweight DNS lookup. */
+export async function checkOnline(host = "openrouter.ai", timeoutMs = 4000) {
+  try {
+    const { lookup } = await import("node:dns/promises");
+    await Promise.race([
+      lookup(host),
+      new Promise((_, reject) => setTimeout(() => reject(new Error("dns timeout")), timeoutMs)),
+    ]);
+    return true;
+  } catch {
+    return false;
+  }
+}
+

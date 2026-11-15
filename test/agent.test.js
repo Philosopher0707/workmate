@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { tempDirs, stubModel, testConfig } from "./helpers.js";
-import { runTurn } from "../src/agent.js";
+import { runTurn, summarizeToolBreadcrumb, fitContext } from "../src/agent.js";
 import { createSession, getSession } from "../src/sessions.js";
 
 const dirs = tempDirs();
@@ -236,4 +236,22 @@ test("with a budget of one turn the loop stops after a single request", async ()
   assert.equal(r.outcome, "turn_limit");
   assert.equal(r.requests.length, 1);
   assert.equal(r.requests[0].body.tool_choice, undefined, "a single turn may still use tools");
+});
+
+test("fitContext and summarizeToolBreadcrumb: hierarchical compaction preserves first/last lines of older large outputs", () => {
+  const big = "line 1: header\nline 2: path/to/file.js\n" + "middle line content\n".repeat(40) + "line 43: exit 0";
+  const crumb = summarizeToolBreadcrumb(big);
+  assert.match(crumb, /^line 1: header\nline 2: path\/to\/file\.js/);
+  assert.match(crumb, /lines, \d+ chars total; older tool output omitted/);
+  assert.match(crumb, /line 43: exit 0$/);
+
+  const msgs = [
+    { role: "user", content: "read" },
+    { role: "assistant", tool_calls: [{ id: "1", function: { name: "read_file" } }] },
+    { role: "tool", tool_call_id: "1", content: big },
+    ...Array.from({ length: 9 }, (_, i) => ({ role: "user", content: `follow up ${i}` })),
+  ];
+  // With tight budget, older tool output is compressed into breadcrumb
+  const fitted = fitContext(msgs, 500);
+  assert.match(fitted[2].content, /older tool output omitted/);
 });

@@ -67,7 +67,11 @@ for (const ref of ["--output=/tmp/wm-audit-pwn", "-p", "main --upload-pack=x", "
   const out = await devTry("git", { action: "diff", ref });
   note(/ref must be/.test(out) && !fs.existsSync("/tmp/wm-audit-pwn"), `git diff ref ${JSON.stringify(ref)}`, out.slice(0, 60));
 }
-note(dev("git").readOnly({ action: "commit" }) === false && dev("test_run").access === "write" && dev("http_probe").readOnly({ method: "POST" }) === false, "commit, test_run and non-GET http_probe go through the approval gate");
+const evalOut = await devTry("eval_code", { code: "typeof process" });
+note(evalOut.includes("undefined"), "eval_code isolates process", evalOut);
+const wtBad = await devTry("git_worktree", { action: "enter", name: "../escape" });
+note(wtBad.startsWith("ERR"), "git_worktree rejects path traversal", wtBad);
+note(dev("git").readOnly({ action: "commit" }) === false && dev("test_run").access === "write" && dev("http_probe").readOnly({ method: "POST" }) === false && dev("git_worktree").access === "write" && dev("git_worktree").readOnly({ action: "enter" }) === false, "commit, test_run, git_worktree enter and non-GET http_probe go through the approval gate");
 console.log(findings ? `\n${findings} FINDING(S)` : "\nall probes held");
 fs.rmSync(root, { recursive: true, force: true });
 process.exit(findings ? 1 : 0);
