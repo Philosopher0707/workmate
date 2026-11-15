@@ -87,7 +87,7 @@ export const UNSEEN_URL = {
   refusedText: () => "Refused: this URL did not come from the user, a search result or a page you read, and nobody is here to approve it. Use URLs exactly as they appeared.",
 };
 
-const cap = (s, n = OUTPUT_LIMIT) => (s.length > n ? `${s.slice(0, n)}\n…[truncated ${s.length - n} characters]` : s);
+export const cap = (s, n = OUTPUT_LIMIT) => (s.length > n ? `${s.slice(0, n)}\n…[truncated ${s.length - n} characters]` : s);
 
 /** Resolve a path inside the workspace; refuse anything that escapes it, including through symlinks. */
 /** The environment a command the agent runs gets: ours minus WorkMate's own keys (a prompt-injected `env` or `echo $KEY` must not read them). */
@@ -116,7 +116,7 @@ export function resolveInWorkspace(workspace, p) {
 
 const lexists = (p) => { try { fs.lstatSync(p); return true; } catch { return false; } };
 
-function walk(dir, out, limit) {
+export function walk(dir, out, limit) {
   for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
     if (out.length >= limit) return;
     if (e.isDirectory() && SKIP_DIRS.has(e.name)) continue;
@@ -225,7 +225,7 @@ function htmlToText(html) {
 }
 
 export const obj = (properties, required = []) => ({ type: "object", properties, required, additionalProperties: false });
-const str = (description) => ({ type: "string", description });
+export const str = (description) => ({ type: "string", description });
 
 /**
  * Why an edit did not apply, with what the model needs for its next try (seen 11 times in the owner's tasks as a

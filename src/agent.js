@@ -7,6 +7,7 @@ import { parseCommand, runCommand } from "./commands.js";
 import { missingClaims } from "./claims.js";
 import { screenUntrusted, injectionNote } from "./injection.js";
 import { BUILTIN_TOOLS, ToolError, toSchema, describeError } from "./tools.js";
+import { DEV_TOOLS } from "./devtools.js";
 import { saveSession } from "./sessions.js";
 import { schemaProblem } from "./schema.js";
 import { noteUrls } from "./provenance.js";
@@ -193,7 +194,7 @@ const sizeOf = (m) => (typeof m.content === "string" ? m.content.length : (m.con
  * short note until the rest fits. Messages are never dropped, so every tool call keeps its result.
  */
 // Tools whose output comes from outside (web pages, search results, connectors): once one has run, the run is tainted.
-const isUntrustedSource = (name) => /^(web_fetch|web_search|browser_|mcp__)/.test(name);
+const isUntrustedSource = (name) => /^(web_fetch|web_search|http_probe|browser_|mcp__)/.test(name);
 
 const TOOL_SEARCH_CHARS = 8000; // MCP tool schemas beyond this many characters are loaded on demand
 
@@ -296,7 +297,7 @@ export async function runTurn(o) {
       text = r.prompt;
     }
   }
-  const all = [...BUILTIN_TOOLS, ...extraTools, ...(depth === 0 ? [taskTool(o)] : [])];
+  const all = [...BUILTIN_TOOLS, ...DEV_TOOLS, ...extraTools, ...(depth === 0 ? [taskTool(o)] : [])];
   const tools = toolsForMode(mode, all);
   const byName = new Map(all.map((t) => [t.name, t]));
   // Tool search: a connector with dozens of tools would put all their schemas in every request. Past a size threshold

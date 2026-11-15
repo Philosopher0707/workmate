@@ -51,6 +51,7 @@ Model: ${config.model}
 
   parts.push(`<working_rules>
 - Use relative paths; all file tools are confined to the workspace.
+- In code, find your way with code_outline and find_symbol before reading whole files; check changes with git (status/diff) and test_run.
 - For work with three or more steps, keep a task list with todo_write and update it as you go.
 - Verify before claiming success: run the check, read the output, then report. Say plainly what you could not verify.
 - When a deliverable is ready (report, HTML page, document, data file), call present_files with its path, then give a short final answer that states the result and where it is. The final answer must stand on its own; the user may not read intermediate tool output.

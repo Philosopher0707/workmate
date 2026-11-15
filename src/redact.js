@@ -34,5 +34,23 @@ export function redactSecrets(text) {
   return out;
 }
 
+/** Where secrets are in a text, by the same patterns: [{ kind, index, length }], sorted by position. The values are not returned. */
+export function findSecrets(text) {
+  if (typeof text !== "string" || text.length < 8) return [];
+  const out = [];
+  for (const v of known) for (let i = text.indexOf(v); i !== -1; i = text.indexOf(v, i + v.length)) out.push({ kind: "configured-key", index: i, length: v.length });
+  for (const [re, kind, prefixKind] of PATTERNS) {
+    for (const m of text.matchAll(re)) {
+      const skip = kind ? 0 : m[1].length; // the name part of NAME=value stays out of the match
+      out.push({ kind: kind || prefixKind, index: m.index + skip, length: m[0].length - skip });
+    }
+  }
+  // One secret can match two patterns (an OpenRouter key is also an "sk-" key): keep the first, most specific one.
+  out.sort((a, b) => a.index - b.index); // stable: at one position the earlier (more specific) pattern stays first
+  const kept = [];
+  for (const f of out) if (!kept.length || f.index >= kept.at(-1).index + kept.at(-1).length) kept.push(f);
+  return kept;
+}
+
 /** JSON.stringify that masks every string value (works on real text, not on JSON escapes such as "\\nKEY=..."). */
 export const stringifyRedacted = (value, space) => JSON.stringify(value, (k, v) => (typeof v === "string" ? redactSecrets(v) : v), space);
