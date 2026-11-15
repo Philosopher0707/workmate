@@ -3,7 +3,7 @@
 // mode; the program uses its own login and subscription. WorkMate never reads or copies their credentials.
 // The agent's events are translated into WorkMate's (text, tool calls, results, task list), and the next
 // message continues the same agent session.
-import { spawn, execFile } from "node:child_process";
+import { spawn, execFile, execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -13,6 +13,7 @@ import { argSummary } from "./journal.js";
 import { sandboxedCommand, sandboxAvailable } from "./sandbox.js";
 import { createRecorder } from "./checkpoints.js";
 import { resolveInWorkspace } from "./tools.js";
+import { GIT_SAFE, gitEnv } from "./devtools.js";
 
 const HOME = os.homedir();
 // The desktop app starts with a minimal PATH; these are where these programs are usually installed.
@@ -195,13 +196,56 @@ const soft = (engine, config = {}) => (canEnforceReadOnly(engine, config) ? ENFO
 /** First present field among names (agy's stream fields are read tolerantly). */
 const pick = (o, ...names) => { for (const n of names) if (o && o[n] !== undefined && o[n] !== null && o[n] !== "") return o[n]; return undefined; };
 
-function engineTouch(st, p, tool, isAfter = false) {
-  if (!st?.recorder || !st?.workspace || !p || typeof p !== "string") return;
+// File writes an engine reports, for the Changes card: the old content is kept when the write starts and the new one
+// when it ends, keyed by the call (one call can write several files). Paths outside the workspace are not ours to undo.
+// The old content, best source first: what the engine reported (`known`), what git says the file held when the turn
+// started, and last a copy read now (which an engine that writes before WorkMate reads its announcement can beat).
+function writeStarted(st, callId, p, tool, known) {
+  if (!st?.recorder || !st.workspace || typeof p !== "string" || !p) return;
+  let abs; try { abs = resolveInWorkspace(st.workspace, p); } catch { return; }
+  st.recorder.before(abs, known === undefined ? gitOldContent(st, abs) : known);
+  const list = (st.writes ||= new Map()).get(callId) || [];
+  if (!list.some((w) => w.abs === abs)) list.push({ abs, tool });
+  st.writes.set(callId, list);
+}
+function writeEnded(st, callId) {
+  for (const w of st.writes?.get(callId) || []) st.recorder.after(w.abs, w.tool);
+  st.writes?.delete(callId);
+}
+const CLAUDE_WRITES = new Set(["Edit", "Write", "MultiEdit", "NotebookEdit"]);
+const AGY_WRITES = /^(write|edit|replace|multi_replace|create)/i;
+const COPILOT_WRITES = new Set(["create", "edit", "apply_patch"]);
+/** Files named in an apply_patch body (`*** Add File: p`, `*** Update File: p`, `*** Delete File: p`, `*** Move to: p`). */
+const patchPaths = (args) => Object.values(args || {}).filter((v) => typeof v === "string")
+  .flatMap((v) => [...v.matchAll(/^\*\*\* (?:Add File|Update File|Delete File|Move to): (.+)$/gm)].map((m) => m[1].trim()));
+
+/**
+ * What a file held when the turn started, from git: its committed content when it was clean then; null when it was
+ * neither committed, changed, untracked nor ignored (it did not exist). undefined when git cannot say.
+ */
+function gitOldContent(st, abs) {
+  const g = st.gitBase;
+  if (!g) return undefined;
+  let rel;
+  try { rel = path.relative(g.top, path.join(fs.realpathSync(path.dirname(abs)), path.basename(abs))); } catch { return undefined; }
+  if (!rel || rel.startsWith("..") || g.dirty.has(rel)) return undefined;
+  const opts = { cwd: g.top, env: gitEnv(), timeout: 5000, maxBuffer: 6_000_000, stdio: ["ignore", "pipe", "ignore"] };
+  try { return execFileSync("git", [...GIT_SAFE, "cat-file", "blob", `${g.head}:${rel}`], opts); } catch { /* not committed */ }
+  try { execFileSync("git", [...GIT_SAFE, "check-ignore", "-q", "--", rel], opts); return undefined; } catch (err) { return err.status === 1 ? null : undefined; }
+}
+
+/** HEAD and the paths not clean at the start of a Codex turn (read-only git; null when the workspace is not in a repository). */
+async function gitBaseline(workspace) {
+  const run = (args) => new Promise((resolve, reject) => execFile("git", [...GIT_SAFE, ...args], { cwd: workspace, env: gitEnv(), timeout: 5000, maxBuffer: 20_000_000 }, (err, out) => (err ? reject(err) : resolve(out))));
   try {
-    const abs = resolveInWorkspace(st.workspace, p);
-    if (isAfter) st.recorder.after(abs, tool);
-    else st.recorder.before(abs);
-  } catch { /* ignore paths outside workspace */ }
+    const top = fs.realpathSync((await run(["rev-parse", "--show-toplevel"])).trim());
+    const head = (await run(["rev-parse", "--verify", "-q", "HEAD"])).trim();
+    const status = await run(["-C", top, "status", "--porcelain", "-z", "--untracked-files=all"]);
+    // -z entries: "XY path"; a rename is followed by its old path as its own entry.
+    const dirty = new Set(); const parts = status.split("\0");
+    for (let i = 0; i < parts.length; i++) { const e = parts[i]; if (!e) continue; dirty.add(e.slice(3)); if (/^[RC]/.test(e)) dirty.add(parts[++i]); }
+    return head ? { top, head, dirty } : null;
+  } catch { return null; }
 }
 
 /**
@@ -243,9 +287,7 @@ export function translate(id, e, st, emit) {
         if (c.type === "thinking" && c.thinking) emit({ type: "thinking", text: String(c.thinking).slice(0, 8000) });
         if (c.type === "tool_use") {
           st.tools.set(c.id, c.name);
-          const p = c.input?.file_path || c.input?.path;
-          if (p) (st.toolPaths ||= new Map()).set(c.id, p);
-          if (p && ["Edit", "Write", "MultiEdit"].includes(c.name)) engineTouch(st, p, c.name, false);
+          if (CLAUDE_WRITES.has(c.name)) writeStarted(st, c.id, c.input?.file_path || c.input?.notebook_path || c.input?.path, c.name);
           if (c.name === "Bash" && c.input?.command) st.recorder?.command(c.input.command);
           emit({ type: "tool_call", id: c.id, name: c.name, args: c.input || {} });
           if (c.name === "TodoWrite" && Array.isArray(c.input?.todos)) emit({ type: "todos", todos: c.input.todos.map((t) => ({ content: t.content, status: t.status })) });
@@ -258,8 +300,12 @@ export function translate(id, e, st, emit) {
       for (const c of e.message?.content || []) {
         if (c?.type !== "tool_result") continue;
         const toolName = st.tools.get(c.tool_use_id) || "tool";
-        const targetPath = st.toolPaths?.get(c.tool_use_id);
-        if (targetPath && ["Edit", "Write", "MultiEdit"].includes(toolName)) engineTouch(st, targetPath, toolName, true);
+        // The CLI reports what the file held before (originalFile; null for a new file): exact, so it replaces any earlier copy.
+        const r = e.tool_use_result;
+        if (r && typeof r === "object" && "originalFile" in r && st.writes?.has(c.tool_use_id)) {
+          for (const w of st.writes.get(c.tool_use_id)) st.recorder.before(w.abs, r.originalFile === null ? null : Buffer.from(String(r.originalFile)), true);
+        }
+        writeEnded(st, c.tool_use_id);
         emit({ type: "tool_result", id: c.tool_use_id, name: toolName, ok: !c.is_error, output: text(c.content).slice(0, 4000), images: 0 });
         // A sub-agent that runs in the background answers "launched" at once; its result comes later (notification).
         if (st.subtrack?.has(c.tool_use_id) && !e.tool_use_result?.isAsync) st.subtrack.finish(c.tool_use_id, { status: c.is_error ? "error" : "completed", report: text(c.content) });
@@ -294,20 +340,18 @@ export function translate(id, e, st, emit) {
         const cmd = params.CommandLine ?? params.command ?? params.cmd;
         if (!st.tools.has(key)) {
           st.tools.set(key, name);
-          if (p) (st.toolPaths ||= new Map()).set(key, p);
-          if (p && /^(write|edit|replace|create)/i.test(name)) engineTouch(st, p, name, false);
+          if (AGY_WRITES.test(name)) writeStarted(st, key, p, name);
           if (cmd && /^(run_command|bash|shell)/i.test(name)) st.recorder?.command(cmd);
           emit({ type: "tool_call", id: key, name, args: params });
         }
         if (done && !st.tools.get(`${key}:done`)) {
           st.tools.set(`${key}:done`, true);
-          const targetPath = p || st.toolPaths?.get(key);
-          if (targetPath && /^(write|edit|replace|create)/i.test(name)) engineTouch(st, targetPath, name, true);
+          writeEnded(st, key);
           let out = ti.output ?? ti.error;
           if (out === undefined || out === null || out === "") {
             if (ti.error) out = ti.error;
-            else if (/write|create/i.test(name)) out = `wrote ${targetPath || "file"}`;
-            else if (/edit|replace/i.test(name)) out = `edited ${targetPath || "file"}`;
+            else if (/write|create/i.test(name)) out = `wrote ${p || "file"}`;
+            else if (/edit|replace/i.test(name)) out = `edited ${p || "file"}`;
             else out = "success";
           }
           emit({ type: "tool_result", id: key, name, ok: !ti.error, output: (typeof out === "string" ? out : JSON.stringify(out)).slice(0, 4000), images: 0 });
@@ -342,9 +386,7 @@ export function translate(id, e, st, emit) {
     if (e.type === "tool.execution_start") {
       st.tools.set(d.toolCallId, nice[d.toolName] || d.toolName);
       const args = d.arguments && typeof d.arguments === "object" ? d.arguments : { input: String(d.arguments ?? "").slice(0, 4000) };
-      const p = args.path || args.file_path || args.filePath;
-      if (p) (st.toolPaths ||= new Map()).set(d.toolCallId, p);
-      if (p && ["create", "edit", "apply_patch"].includes(d.toolName)) engineTouch(st, p, d.toolName, false);
+      if (COPILOT_WRITES.has(d.toolName)) for (const p of [args.path || args.file_path || args.filePath, ...patchPaths(args)]) writeStarted(st, d.toolCallId, p, d.toolName);
       if (d.toolName === "bash" && args.command) st.recorder?.command(args.command);
       emit({ type: "tool_call", id: d.toolCallId, name: st.tools.get(d.toolCallId), args });
       if (d.toolName === "task") engineSubagents(st, emit, { engine: ENGINES[id]?.label, argSummary }).start(d.toolCallId, { description: args.description, prompt: args.prompt, kind: args.agent_type });
@@ -352,8 +394,7 @@ export function translate(id, e, st, emit) {
     }
     if (e.type === "tool.execution_complete") {
       const toolName = st.tools.get(d.toolCallId) || "tool";
-      const p = st.toolPaths?.get(d.toolCallId);
-      if (p && ["create", "edit", "apply_patch"].includes(toolName)) engineTouch(st, p, toolName, true);
+      writeEnded(st, d.toolCallId);
       const out = d.success ? (d.result?.content ?? "") : (d.error?.message ?? d.result?.content ?? "failed");
       const shown = (typeof out === "string" ? out : JSON.stringify(out)).slice(0, 4000);
       emit({ type: "tool_result", id: d.toolCallId, name: toolName, ok: Boolean(d.success), output: shown, images: 0 });
@@ -374,6 +415,8 @@ export function translate(id, e, st, emit) {
   if (id === "codex") {
     if (e.type === "thread.started") { st.sessionId = e.thread_id; return; }
     const it = e.item || {};
+    // In case a Codex version announces the change before making it: the old content is then read from the file.
+    if (e.type === "item.started" && it.type === "file_change") { for (const c of it.changes || []) writeStarted(st, it.id, c.path, "edit"); return; }
     if (e.type === "item.started" && it.type === "command_execution") {
       if (it.command) st.recorder?.command(it.command);
       emit({ type: "tool_call", id: it.id, name: "shell", args: { command: it.command } });
@@ -383,10 +426,16 @@ export function translate(id, e, st, emit) {
       if (it.type === "agent_message" && it.text) { emit({ type: "text", delta: it.text }); emit({ type: "assistant_done" }); st.final = it.text; }
       else if (it.type === "command_execution") emit({ type: "tool_result", id: it.id, name: "shell", ok: it.exit_code === 0 || it.status === "completed", output: String(it.aggregated_output ?? "").slice(0, 4000), images: 0 });
       else if (it.type === "file_change") {
-        for (const c of it.changes || []) {
-          engineTouch(st, c.path, "edit", false);
-          engineTouch(st, c.path, "edit", true);
+        const unknown = [];
+        const announced = Boolean(st.writes?.get(it.id)?.length); // at item.started: old content already kept
+        for (const c of announced ? [] : it.changes || []) {
+          // Reported only after the write: a new file had nothing; otherwise git may know (a copy read now would be the new content).
+          let abs; try { abs = resolveInWorkspace(st.workspace, c.path); } catch { continue; }
+          const old = c.kind === "add" ? null : gitOldContent(st, abs);
+          if (old === undefined) unknown.push(c.path); else writeStarted(st, it.id, c.path, "edit", old);
         }
+        writeEnded(st, it.id);
+        if (unknown.length && st.recorder) emit({ type: "notice", message: `Codex changed ${unknown.join(", ")}; what the file held before is not known (not committed in git), so it is not on the Changes card and undo cannot restore it.` });
         emit({ type: "tool_call", id: it.id, name: "edit", args: { files: (it.changes || []).map((c) => `${c.kind} ${c.path}`) } });
         emit({ type: "tool_result", id: it.id, name: "edit", ok: it.status !== "failed", output: (it.changes || []).map((c) => `${c.kind} ${c.path}`).join("\n"), images: 0 });
       } else if (it.type === "todo_list" && Array.isArray(it.items)) emit({ type: "todos", todos: it.items.map((t) => ({ content: t.text, status: t.completed ? "completed" : "pending" })) });
@@ -452,8 +501,11 @@ export async function runEngineTurn({ engine, session, text: prompt, mode = "age
   emit({ type: "context", engine: label, system: [{ tag: "workmate_guidelines", chars: guidelines.length }, ...(handoff ? [{ tag: "workmate_context", chars: handoff.length }] : [])], memory: built.memory, skills: [], tools: [], deferred: [], messages: 1, omitted: 0, imagesDropped: 0, chars: guidelines.length + handoff.length + prompt.length });
   const { args, stdin, keepStdinOpen } = engineArgs(engine, { mode, config, resumeId, prompt: handoff + prompt, workspace: session.workspace, guidelines, runApproved });
   const recorder = session.workspace ? createRecorder({ sessionId: session.id, workspace: session.workspace, prompt }) : null;
-  const finishChanges = () => { const c = recorder?.finish(); if (c) emit({ type: "changes", ...c }); };
-  const st = { tools: new Map(), sessionId: null, final: "", outcome: null, error: null, recorder, workspace: session.workspace, onSubDone: (rec) => keepSubagent(session, rec) };
+  // A write still open (the engine stopped mid-tool) is read as it was left.
+  const finishChanges = () => { for (const id of [...(st.writes?.keys() || [])]) writeEnded(st, id); const c = recorder?.finish(); if (c) emit({ type: "changes", ...c }); };
+  // What git held when the turn started: the exact old content of files an engine changes (see writeStarted).
+  const gitBase = recorder ? await gitBaseline(session.workspace) : null;
+  const st = { tools: new Map(), sessionId: null, final: "", outcome: null, error: null, recorder, workspace: session.workspace, gitBase, onSubDone: (rec) => keepSubagent(session, rec) };
   let launch = enforce ? sandboxed(run, session.workspace) : run;
   // Copilot always runs in the OS sandbox: writes only in the workspace (none when read-only) and its own state folder; it signs in through
   // GitHub CLI's credentials and the keychain, so those stay readable for it and nothing else changes.

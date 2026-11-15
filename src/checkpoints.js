@@ -39,19 +39,27 @@ function snapshot(abs) {
 
 /** Records one run's file changes. */
 export function createRecorder({ sessionId, workspace, prompt = "" }) {
-  const files = new Map(); // rel -> { before, after, tool }
+  const files = new Map(); // rel -> { before, after, tool, exact }
   const commands = [];
   const root = fs.realpathSync(workspace);
   const rel = (abs) => path.relative(root, abs);
   return {
-    before(abs) { const r = rel(abs); if (!files.has(r)) files.set(r, { before: snapshot(abs), after: undefined, tool: null }); },
+    // `known`: the old content when it was learned another way (null: the file did not exist), for a write reported
+    // after it happened. `exact`: the engine itself reported it, so it replaces a copy taken earlier in this run.
+    before(abs, known, exact = false) {
+      const r = rel(abs);
+      const f = files.get(r);
+      const old = () => (known === undefined ? snapshot(abs) : known === null ? null : known.length > MAX_FILE ? "big" : putBlob(known));
+      if (!f) files.set(r, { before: old(), after: undefined, tool: null, exact });
+      else if (exact && !f.exact && known !== undefined) { f.before = old(); f.exact = true; }
+    },
     after(abs, tool) { const f = files.get(rel(abs)); if (f) { f.after = snapshot(abs); f.tool = tool; } },
     command(cmd) { commands.push(String(cmd).slice(0, 300)); },
     /** Save the run if it changed anything; returns its summary (or null). */
     finish() {
       const changed = [...files].filter(([, f]) => f.after !== undefined && f.after !== f.before);
       if (!changed.length && !commands.length) return null;
-      const run = { id: crypto.randomBytes(4).toString("hex"), at: new Date().toISOString(), prompt: String(prompt).slice(0, 120), workspace: root, files: Object.fromEntries(changed), commands, undone: {} };
+      const run = { id: crypto.randomBytes(4).toString("hex"), at: new Date().toISOString(), prompt: String(prompt).slice(0, 120), workspace: root, files: Object.fromEntries(changed.map(([p, f]) => [p, { before: f.before, after: f.after, tool: f.tool }])), commands, undone: {} };
       const list = readJsonFile(listFile(sessionId), []);
       list.push(run);
       writeJsonFile(listFile(sessionId), list.slice(-KEEP_RUNS));

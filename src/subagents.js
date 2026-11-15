@@ -50,7 +50,7 @@ export function engineSubagents(st, emit, { engine = "The engine", argSummary = 
   const get = (sub) => {
     let r = subs.get(sub);
     if (!r) {
-      r = { sub, index: subs.size, description: "sub-agent", prompt: "", started: Date.now(), tools: 0, turns: 0, steps: [], transcript: [], text: "", lastText: "", final: false, childSt: { tools: new Map(), final: "", outcome: null, error: null } };
+      r = { sub, index: subs.size, description: "sub-agent", prompt: "", started: Date.now(), tools: 0, turns: 0, steps: [], transcript: [], text: "", lastText: "", final: false, childSt: { tools: new Map(), final: "", outcome: null, error: null, recorder: st.recorder, workspace: st.workspace, gitBase: st.gitBase } };
       subs.set(sub, r);
     }
     return r;

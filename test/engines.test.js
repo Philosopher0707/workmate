@@ -164,6 +164,50 @@ test("Antigravity engine: records file changes, provides fallback output for wri
   }
 });
 
+const changed = (events) => (events.find((e) => e.type === "changes")?.files || []).map((f) => [f.path, f.status, f.added, f.removed]).sort();
+
+// A git workspace: what git held when the turn started is the exact old content of the files an engine changes.
+const gitWorkspace = (name, files) => {
+  const ws = path.join(dirs.workspace, name);
+  fs.mkdirSync(ws, { recursive: true });
+  const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith("GIT_")));
+  const git = (...a) => assert.equal(spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...a], { cwd: ws, env }).status, 0, a.join(" "));
+  for (const [f, body] of Object.entries(files)) fs.writeFileSync(path.join(ws, f), body);
+  git("init", "-q"); git("add", "-A"); git("commit", "-qm", "base");
+  return ws;
+};
+
+test("Codex changes reach the Changes card: a new file, a file clean in git, and an announced change; an unknown starting point is said, not counted", async () => {
+  const ws = gitWorkspace("codex-git", { "tracked.txt": "one\ntwo\n" });
+  fs.writeFileSync(path.join(ws, "loose.txt"), "x\n"); // not in git: what it held before Codex wrote it is not known
+  const s = Object.assign(createSession(ws), { engine: "codex" });
+  const first = await run("codex", "CODEX_EDIT", { session: s, approve: async () => true });
+  assert.equal(first.outcome, "completed");
+  assert.deepEqual(changed(first.events), [["new.txt", "created", 2, 0], ["tracked.txt", "modified", 1, 1]]);
+  assert.match(first.events.find((e) => e.type === "notice" && /not on the Changes card/.test(e.message)).message, /loose\.txt/);
+  const second = await run("codex", "CODEX_ANNOUNCE", { session: getSession(s.id), approve: async () => true });
+  assert.deepEqual(changed(second.events), [["loose.txt", "modified", 1, 1]]);
+  assert.equal(listChanges(s.id).length, 2);
+});
+
+test("Copilot changes reach the Changes card under its own tool names, apply_patch files read from the patch", async () => {
+  // The fake writes right after announcing each tool, before WorkMate can read the file: git supplies the old content.
+  const cfg = { copilotBin: path.join(FIX, "fake-copilot.cjs") };
+  const ws = gitWorkspace("copilot-git", { "cop-edit.txt": "old\n" });
+  const { events, outcome } = await run("copilot", "COPILOT_EDIT", { session: Object.assign(createSession(ws), { engine: "copilot" }), cfg, approve: async () => true });
+  assert.equal(outcome, "completed");
+  assert.deepEqual(events.filter((e) => e.type === "tool_call").map((e) => e.name), ["write_file", "edit_file"]);
+  assert.deepEqual(changed(events), [["cop-edit.txt", "modified", 1, 1], ["cop-new.txt", "created", 2, 0]]);
+});
+
+test("Claude Code changes reach the Changes card (old content kept when the Write is announced)", async () => {
+  try {
+    const { events, outcome } = await run("claude", "CLAUDE_WRITE");
+    assert.equal(outcome, "completed");
+    assert.deepEqual(changed(events), [["cc-wrote.txt", "created", 1, 0]]);
+  } finally { fs.rmSync(path.join(dirs.workspace, "cc-wrote.txt"), { force: true }); }
+});
+
 test("Antigravity: an ERROR result (real shape: bad model) is a failed run with agy's own message", async () => {
   const cfg = { antigravityBin: path.join(FIX, "fake-agy.cjs") };
   const { events, outcome } = await run("antigravity", "BADMODEL", { cfg });

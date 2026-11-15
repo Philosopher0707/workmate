@@ -407,3 +407,14 @@ remove the file a test checks before it runs.
 - **External engines must hook into checkpoint recorders.** External coding CLIs (Antigravity `agy`, Claude Code, Codex, Copilot) run as child processes. If WorkMate only calls `createRecorder` in its own internal loop, tasks run on engines never generate file checkpoints, leaving `GET /api/sessions/:id/changes` empty ("No file changes recorded") and disabling review diffs and undo. Hooking `engineTouch` at tool start (`ACTIVE`) and finish (`DONE`) snapshots files before/after edits and allows full parity across all engines.
 - **Normalize tool parameter casing across agents.** Different LLM CLI agents use different JSON conventions: Claude Code uses `file_path` / `command` in snake_case, whereas Google Antigravity (`agy`) uses `Path` / `CommandLine` in PascalCase. UI decoders (`describeTool`, `argSummary`, `showApproval`) must accept both uppercase and lowercase keys; otherwise paths evaluate to undefined and tool rows render empty tags or generic fallback text.
 - **Synthesize missing success output for quiet tools.** Antigravity's stream-json protocol omits the `output` field in `tool_info` on successful file writes and edits (`ti.output` is undefined). If WorkMate translates missing output as `""`, the tool result row renders an empty box. Synthesizing a concise fallback message (`wrote <path>` / `edited <path>`) provides a clean visual indicator matching Claude Code's verbose outputs.
+- **2026-11-15 · The engine Changes card still said 0 for Codex and Copilot after a779651.** Cause: Codex reports a
+  file change only after it is written (its old and new copies were both read afterwards and matched); Copilot's tools
+  were stored under display names (`edit_file`), so the end-of-write check for `edit`/`create` never matched; and a copy
+  read when a tool is announced loses the race whenever the engine writes before WorkMate reads the line (the fakes
+  showed it at once). Rule now: take a write's old content from an exact source first: what the engine reports (Claude
+  Code's `tool_use_result.originalFile`), then what git held at turn start (`gitBaseline`: committed content of a
+  file clean then; absent if neither committed, dirty, untracked nor ignored); a copy read at the announcement is the
+  last resort, and a write with no known start is announced as a notice, never counted from a wrong starting point.
+  Fakes that write at once (no gap) are the test for this. Live: agy 1.5.9 announces ACTIVE before writing (one run,
+  non-git folder, note.txt +1 −1 and new.txt created). Codex could not be run live: this ChatGPT account rejects every
+  model (gpt-6-sol, gpt-6.1-sol, gpt-5.5), so its shape is the fake's (item.completed only).

@@ -23,6 +23,17 @@ if (/SUBAGENT/.test(prompt)) {
   process.stdout.write(fs.readFileSync(path.join(__dirname, "recorded", "copilot-1.0.107-subagent.jsonl"), "utf8"));
   process.exit(0);
 }
+if (/COPILOT_EDIT/.test(prompt)) {
+  out("tool.execution_start", { toolCallId: "w1", toolName: "create", arguments: { path: "cop-new.txt", file_text: "n1\nn2\n" } });
+  fs.writeFileSync("cop-new.txt", "n1\nn2\n");
+  out("tool.execution_complete", { toolCallId: "w1", success: true, result: { content: "Created file cop-new.txt" } });
+  out("tool.execution_start", { toolCallId: "w2", toolName: "apply_patch", arguments: { input: "*** Begin Patch\n*** Update File: cop-edit.txt\n@@\n-old\n+new\n*** End Patch" } });
+  fs.writeFileSync("cop-edit.txt", "new\n");
+  out("tool.execution_complete", { toolCallId: "w2", success: true, result: { content: "Done" } });
+  out("assistant.message", { messageId: "m2", content: "edited", toolRequests: [] });
+  process.stdout.write(JSON.stringify({ type: "result", sessionId: "cop-777", exitCode: 0 }) + "\n");
+  process.exit(0);
+}
 out("user.message", { content: prompt });
 out("assistant.turn_start", { turnId: "0" });
 out("assistant.message", { content: "", toolRequests: [{ toolCallId: "call_1", name: "view", arguments: { path: "note.txt" }, type: "function", toolTitle: "Viewing file" }] });

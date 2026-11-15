@@ -237,3 +237,14 @@ Fixed tool descriptions, fallback result outputs, and file change checkpoints ac
 - **Engine File Change Checkpoints (`src/engines.js`)**: Wrapped `runEngineTurn` with `createRecorder`. Tool calls touching files (`engineTouch` on start and completion) now snapshot files before/after execution for Antigravity, Claude Code, Codex, and Copilot. When the engine run finishes, `finishChanges()` commits the checkpoint and emits `{ type: "changes" }`, activating the `Changes` card (`📝 Changed N file(s) +X −Y`) with interactive diffs and undo capability.
 - **Antigravity Tool Result Fallback (`src/engines.js`)**: Antigravity's `stream-json` format omits `output` on successful `write_file`/`edit_file` executions. WorkMate now generates informative fallback outputs (`wrote <path>` / `edited <path>`) rather than emitting empty strings.
 - **Checks**: 253 tests pass (`npm test`), `npm run audit:security` 100% green.
+
+## Engine Changes card: exact old content (2026-11-15, follow-up)
+
+- Codex and Copilot still recorded 0 changed files after the round above (Codex reports a change only after writing it;
+  Copilot's tools were looked up under display names). `engineTouch` is replaced by `writeStarted`/`writeEnded` keyed by
+  call, for every engine and its sub-agents. Old content, best source first: Claude Code's `originalFile`, then git at turn
+  start (`gitBaseline`/`gitOldContent`, read-only, no index writes), then a copy read at the announcement. Codex writes
+  with no known start get a notice instead of a count. Copilot `apply_patch` files are read from the patch body.
+- Checks: 256 tests pass (3 new; two deliberate breaks caught), `npm run audit:security` green, one live agy 1.5.9 run
+  counted note.txt +1 −1 and new.txt created. Not verified live: Codex (account rejects every model), Copilot (no
+  live run; `create`/`edit` argument names assumed to be `path` like `view`).

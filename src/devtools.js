@@ -209,10 +209,10 @@ export function formatTestReport(command, raw, exit) {
 
 // Read-only git: no fsmonitor hook (a repo's config can name a program to run), no pager, no optional index writes,
 // no external diff or textconv programs.
-const GIT_SAFE = ["-c", "core.fsmonitor=false", "-c", "core.pager=cat", "--no-pager"];
+export const GIT_SAFE = ["-c", "core.fsmonitor=false", "-c", "core.pager=cat", "--no-pager"];
 // Every GIT_* variable is dropped: when WorkMate (or its tests) runs under a git hook, GIT_DIR and friends would point
 // the command at another repository than the workspace's.
-const gitEnv = () => Object.fromEntries(Object.entries(shellEnv({ GIT_TERMINAL_PROMPT: "0", GIT_OPTIONAL_LOCKS: "0" })).filter(([k]) => !k.startsWith("GIT_") || k === "GIT_TERMINAL_PROMPT" || k === "GIT_OPTIONAL_LOCKS"));
+export const gitEnv = () => Object.fromEntries(Object.entries(shellEnv({ GIT_TERMINAL_PROMPT: "0", GIT_OPTIONAL_LOCKS: "0" })).filter(([k]) => !k.startsWith("GIT_") || k === "GIT_TERMINAL_PROMPT" || k === "GIT_OPTIONAL_LOCKS"));
 const UNSET_GIT = "unset $(env | sed -n 's/^\\(GIT_[A-Za-z0-9_]*\\)=.*/\\1/p'); ";
 export function git(args, cwd, signal) {
   return new Promise((resolve, reject) => {

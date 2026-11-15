@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // A stand-in for `codex exec --json`, replaying the event shapes codex-cli 0.166.0 printed.
 const fs = require("node:fs");
+const path = require("node:path");
 const args = process.argv.slice(2);
 if (args[0] === "--version") { console.log("codex-cli 0.166.0"); process.exit(0); }
 if (args[0] === "login" && args[1] === "status") { console.log(process.env.CODEX_HOME ? "Not logged in" : "Logged in using ChatGPT"); process.exit(process.env.CODEX_HOME ? 1 : 0); }
@@ -11,6 +12,21 @@ fs.writeFileSync("fake-codex-call.json", JSON.stringify({ args, stdinIsClosed: t
 out({ type: "thread.started", thread_id: resume || "thread-abc" });
 out({ type: "turn.started" });
 if (/LIMIT/.test(prompt)) { out({ type: "error", message: "You've hit your usage limit. Upgrade to Plus to continue using Codex" }); out({ type: "turn.failed", error: { message: "usage limit" } }); process.exit(1); }
+if (/CODEX_EDIT/.test(prompt)) { // reported after the writes, as codex-cli prints file_change (item.completed only)
+  fs.writeFileSync("new.txt", "a\nb\n"); fs.writeFileSync("tracked.txt", "one\nthree\n"); fs.writeFileSync("loose.txt", "x\ny\n");
+  out({ type: "item.completed", item: { id: "f1", type: "file_change", changes: [{ path: "new.txt", kind: "add" }, { path: path.resolve("tracked.txt"), kind: "update" }, { path: "loose.txt", kind: "update" }], status: "completed" } });
+  out({ type: "item.completed", item: { id: "m1", type: "agent_message", text: "edited" } }); out({ type: "turn.completed", usage: {} }); process.exit(0);
+}
+if (/CODEX_ANNOUNCE/.test(prompt)) { // a version that announces the change before making it (a file git cannot vouch for: the
+  // copy WorkMate reads at the announcement is the old content only if it reads before the write, hence the gap)
+  out({ type: "item.started", item: { id: "f2", type: "file_change", changes: [{ path: "loose.txt", kind: "update" }], status: "in_progress" } });
+  setTimeout(() => {
+    fs.writeFileSync("loose.txt", "x\nz\n");
+    out({ type: "item.completed", item: { id: "f2", type: "file_change", changes: [{ path: "loose.txt", kind: "update" }], status: "completed" } });
+    out({ type: "item.completed", item: { id: "m1", type: "agent_message", text: "edited" } }); out({ type: "turn.completed", usage: {} }); process.exit(0);
+  }, 50);
+  return;
+}
 out({ type: "item.started", item: { id: "c1", type: "command_execution", command: "cat note.txt", status: "in_progress" } });
 out({ type: "item.completed", item: { id: "c1", type: "command_execution", command: "cat note.txt", aggregated_output: "hello\n", exit_code: 0, status: "completed" } });
 out({ type: "item.completed", item: { id: "f1", type: "file_change", changes: [{ path: "out.txt", kind: "add" }], status: "completed" } });

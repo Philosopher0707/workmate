@@ -43,6 +43,15 @@ async function run() {
   fs.writeFileSync("fake-claude-call.json", JSON.stringify({ args, prompt, cwd: process.cwd(), appendSystemPrompt: opt("--append-system-prompt"), env: { OPENROUTER_API_KEY: process.env.OPENROUTER_API_KEY ?? null, CLAUDE_CONFIG_DIR: process.env.CLAUDE_CONFIG_DIR ?? null } }));
   if (/LOGIN/.test(prompt)) { out({ type: "result", subtype: "error_during_execution", is_error: true, result: "Invalid API key · Please run /login", session_id: sid }); return; }
   if (/HANG/.test(prompt)) { setInterval(() => {}, 1000); return; }
+  if (/CLAUDE_WRITE/.test(prompt)) {
+    out({ type: "system", subtype: "init", session_id: sid, model: "fake" });
+    out({ type: "assistant", message: { content: [{ type: "tool_use", id: "tw1", name: "Write", input: { file_path: path.resolve("cc-wrote.txt"), content: "w\n" } }] } });
+    fs.writeFileSync("cc-wrote.txt", "w\n");
+    // As 2.1.x reports a write: tool_use_result carries originalFile (null for a new file).
+    out({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: "tw1", content: "File created successfully" }] }, tool_use_result: { type: "create", filePath: path.resolve("cc-wrote.txt"), content: "w\n", structuredPatch: [], originalFile: null } });
+    out({ type: "result", subtype: "success", result: "wrote it", session_id: sid });
+    return;
+  }
   // Background work, in the shapes recorded from 2.1.311 in WorkMate's mode: a command run in the background
   // (task_type local_bash) reports back during the turn; the CLI sends a result, then a follow-up turn whose Read needs
   // permission, then a second result (origin task-notification). With its input already closed, that permission
