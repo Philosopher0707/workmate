@@ -397,14 +397,15 @@ const parseArgs = (a) => { if (a && typeof a === "object") return a; try { const
 /** What a tool call does, in plain words (HTML, escaped), for WorkMate's tools and the engines' alike. */
 function describeTool(name, a = {}) {
   const n = String(name || "tool"), k = n.toLowerCase();
-  const p = a.path ?? a.file_path ?? a.filePath ?? a.notebook_path;
+  const p = a.path ?? a.Path ?? a.file_path ?? a.filePath ?? a.notebook_path;
+  const cmd = a.command ?? a.cmd ?? a.input ?? a.CommandLine;
   const code = (t, m = 90) => `<code>${esc(clip(t, m))}</code>`;
-  if (k === "bash" || k === "shell") return `Ran ${code(a.command ?? a.cmd ?? a.input ?? "")}${a.background ? " in the background" : ""}${a.unsandboxed ? " outside the sandbox" : ""}`;
-  if (["read_file", "read", "view"].includes(k)) return `Read ${code(p ?? "")}`;
-  if (["write_file", "write", "create"].includes(k)) return `Wrote ${code(p ?? "")}${a.append ? " (appended)" : ""}`;
-  if (["edit_file", "edit", "multiedit", "apply_patch", "str_replace"].includes(k)) return p ? `Edited ${code(p)}` : Array.isArray(a.files) ? `Edited ${esc(a.files.length)} file(s)` : "Edited files";
-  if (["list_files", "ls", "glob"].includes(k)) return `Listed ${code(a.pattern ?? p ?? ".")}`;
-  if (k === "grep") return `Searched files for “${esc(clip(a.pattern ?? a.query ?? "", 60))}”`;
+  if (k === "bash" || k === "shell" || k === "run_command") return `Ran ${code(cmd ?? "")}${a.background ? " in the background" : ""}${a.unsandboxed ? " outside the sandbox" : ""}`;
+  if (["read_file", "read", "view", "view_file"].includes(k)) return `Read ${code(p ?? "")}`;
+  if (["write_file", "write", "create", "write_to_file"].includes(k)) return `Wrote ${code(p ?? "")}${a.append ? " (appended)" : ""}`;
+  if (["edit_file", "edit", "multiedit", "apply_patch", "str_replace", "replace_file_content", "multi_replace_file_content"].includes(k)) return p ? `Edited ${code(p)}` : Array.isArray(a.files) ? `Edited ${esc(a.files.length)} file(s)` : "Edited files";
+  if (["list_files", "ls", "glob", "list_dir"].includes(k)) return `Listed ${code(a.pattern ?? p ?? ".")}`;
+  if (k === "grep" || k === "grep_search") return `Searched files for “${esc(clip(a.pattern ?? a.query ?? "", 60))}”`;
   if (k === "web_search" || k === "websearch") return `Searched the web for “${esc(clip(a.query ?? "", 70))}”`;
   if (k === "web_fetch" || k === "webfetch") return `Opened ${esc(shortUrl(a.url ?? ""))}`;
   if (k === "task" && a.__summary) return `Delegated to sub-agents: ${esc(clip(a.__summary, 90))}`;
@@ -1245,9 +1246,13 @@ const visible = (t) => String(t).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001
 function showApproval(e) {
   // WorkMate's tools and engines' tools (Bash, Write, Edit, …) shown the same way: the command, or the file and its new text.
   const a = e.args || {};
+  const filePath = a.path || a.Path || a.file_path || a.filePath;
+  const cmd = a.command || a.CommandLine || a.cmd;
+  const oldText = a.old_string ?? a.Target;
+  const newText = a.new_string ?? a.Replacement ?? a.Content ?? a.content;
   const detail = a.may ? `${a.engine} may ${a.may}.\nFolder: ${a.folder}\nTask: ${a.task}`
-    : a.command ? String(a.command)
-    : (a.path || a.file_path) ? `${a.path || a.file_path}${a.old_string !== undefined ? `\n\nreplace:\n${String(a.old_string).slice(0, 700)}\n\nwith:\n${String(a.new_string ?? "").slice(0, 700)}` : (a.content ?? a.new_string) !== undefined ? `\n\n${String(a.content ?? a.new_string).slice(0, 1500)}` : ""}`
+    : cmd ? String(cmd)
+    : filePath ? `${filePath}${oldText !== undefined ? `\n\nreplace:\n${String(oldText).slice(0, 700)}\n\nwith:\n${String(newText ?? "").slice(0, 700)}` : newText !== undefined ? `\n\n${String(newText).slice(0, 1500)}` : ""}`
     : JSON.stringify(a, null, 1);
   const el = add(`<div><strong>Allow ${esc(e.name)}?</strong></div>${e.name === "bash_unsandboxed" ? `<div class="error">⚠ Runs OUTSIDE the sandbox: it can change files anywhere you can and read your keys. Asked every time unless this task is on Auto-approve.</div>` : ""}${e.who ? `<div class="small">Asked by ${esc(e.who)}</div>` : ""}${e.note ? `<div class="error">⚠ ${esc(e.note)}</div>` : ""}<pre>${esc(visible(detail))}</pre><div class="actions"><button class="primary" data-v="1">Allow</button>${e.name === "bash_unsandboxed" ? "" : `<button data-v="always">Always allow ${esc(e.name)} in this task</button>`}<button data-v="all" title="Switch this task to Auto-approve: it stops asking for edits, shell commands and web pages (still asks for controlling the Mac, spending money and changing WorkMate)">Allow everything in this task</button><button data-v="0">Deny</button></div>`, "card approval");
   if (desktop && document.hidden) desktop.notify("WorkMate needs approval", `Allow ${e.name}?`);

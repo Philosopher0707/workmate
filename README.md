@@ -129,7 +129,7 @@ Computer use needs **Screen Recording** and **Accessibility** permission for the
 ## Test
 
 ```bash
-npm test                      # 251 tests: units, agent loop, daemon API, runs, logs, MCP, channels, real browser, devtools, regressions
+npm test                      # 253 tests: units, agent loop, daemon API, runs, logs, MCP, channels, real browser, devtools, regressions
 npm run package:mac           # build desktop/dist/WorkMate.app and verify the packaged artifact
 # WORKMATE_APP_OUT=<path> builds elsewhere; WORKMATE_ELECTRON_APP=<an existing WorkMate.app> reuses its Electron runtime
 ```

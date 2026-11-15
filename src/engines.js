@@ -11,6 +11,8 @@ import { engineGuidelinesParts, contextHandoff } from "./prompt.js";
 import { engineSubagents, keepSubagent } from "./subagents.js";
 import { argSummary } from "./journal.js";
 import { sandboxedCommand, sandboxAvailable } from "./sandbox.js";
+import { createRecorder } from "./checkpoints.js";
+import { resolveInWorkspace } from "./tools.js";
 
 const HOME = os.homedir();
 // The desktop app starts with a minimal PATH; these are where these programs are usually installed.
@@ -193,6 +195,15 @@ const soft = (engine, config = {}) => (canEnforceReadOnly(engine, config) ? ENFO
 /** First present field among names (agy's stream fields are read tolerantly). */
 const pick = (o, ...names) => { for (const n of names) if (o && o[n] !== undefined && o[n] !== null && o[n] !== "") return o[n]; return undefined; };
 
+function engineTouch(st, p, tool, isAfter = false) {
+  if (!st?.recorder || !st?.workspace || !p || typeof p !== "string") return;
+  try {
+    const abs = resolveInWorkspace(st.workspace, p);
+    if (isAfter) st.recorder.after(abs, tool);
+    else st.recorder.before(abs);
+  } catch { /* ignore paths outside workspace */ }
+}
+
 /**
  * Translate one line of an engine's JSON output into WorkMate events. `st` holds per-turn state
  * (tool names by id, the session id, the final text, the outcome).
@@ -232,6 +243,10 @@ export function translate(id, e, st, emit) {
         if (c.type === "thinking" && c.thinking) emit({ type: "thinking", text: String(c.thinking).slice(0, 8000) });
         if (c.type === "tool_use") {
           st.tools.set(c.id, c.name);
+          const p = c.input?.file_path || c.input?.path;
+          if (p) (st.toolPaths ||= new Map()).set(c.id, p);
+          if (p && ["Edit", "Write", "MultiEdit"].includes(c.name)) engineTouch(st, p, c.name, false);
+          if (c.name === "Bash" && c.input?.command) st.recorder?.command(c.input.command);
           emit({ type: "tool_call", id: c.id, name: c.name, args: c.input || {} });
           if (c.name === "TodoWrite" && Array.isArray(c.input?.todos)) emit({ type: "todos", todos: c.input.todos.map((t) => ({ content: t.content, status: t.status })) });
           if (c.name === "Agent" || c.name === "Task") engineSubagents(st, emit, { engine: ENGINES[id]?.label, argSummary }).start(c.id, { description: c.input?.description, prompt: c.input?.prompt, kind: c.input?.subagent_type });
@@ -242,7 +257,10 @@ export function translate(id, e, st, emit) {
     if (e.type === "user") {
       for (const c of e.message?.content || []) {
         if (c?.type !== "tool_result") continue;
-        emit({ type: "tool_result", id: c.tool_use_id, name: st.tools.get(c.tool_use_id) || "tool", ok: !c.is_error, output: text(c.content).slice(0, 4000), images: 0 });
+        const toolName = st.tools.get(c.tool_use_id) || "tool";
+        const targetPath = st.toolPaths?.get(c.tool_use_id);
+        if (targetPath && ["Edit", "Write", "MultiEdit"].includes(toolName)) engineTouch(st, targetPath, toolName, true);
+        emit({ type: "tool_result", id: c.tool_use_id, name: toolName, ok: !c.is_error, output: text(c.content).slice(0, 4000), images: 0 });
         // A sub-agent that runs in the background answers "launched" at once; its result comes later (notification).
         if (st.subtrack?.has(c.tool_use_id) && !e.tool_use_result?.isAsync) st.subtrack.finish(c.tool_use_id, { status: c.is_error ? "error" : "completed", report: text(c.content) });
       }
@@ -271,10 +289,27 @@ export function translate(id, e, st, emit) {
       if (body.step_type === "tool") {
         const ti = body.tool_info || {};
         const name = ti.name || body.tool_name || "tool";
-        if (!st.tools.has(key)) { st.tools.set(key, name); emit({ type: "tool_call", id: key, name, args: ti.parameters || {} }); }
+        const params = ti.parameters || {};
+        const p = params.Path ?? params.path ?? params.file_path ?? params.filePath;
+        const cmd = params.CommandLine ?? params.command ?? params.cmd;
+        if (!st.tools.has(key)) {
+          st.tools.set(key, name);
+          if (p) (st.toolPaths ||= new Map()).set(key, p);
+          if (p && /^(write|edit|replace|create)/i.test(name)) engineTouch(st, p, name, false);
+          if (cmd && /^(run_command|bash|shell)/i.test(name)) st.recorder?.command(cmd);
+          emit({ type: "tool_call", id: key, name, args: params });
+        }
         if (done && !st.tools.get(`${key}:done`)) {
           st.tools.set(`${key}:done`, true);
-          const out = ti.output ?? ti.error ?? "";
+          const targetPath = p || st.toolPaths?.get(key);
+          if (targetPath && /^(write|edit|replace|create)/i.test(name)) engineTouch(st, targetPath, name, true);
+          let out = ti.output ?? ti.error;
+          if (out === undefined || out === null || out === "") {
+            if (ti.error) out = ti.error;
+            else if (/write|create/i.test(name)) out = `wrote ${targetPath || "file"}`;
+            else if (/edit|replace/i.test(name)) out = `edited ${targetPath || "file"}`;
+            else out = "success";
+          }
           emit({ type: "tool_result", id: key, name, ok: !ti.error, output: (typeof out === "string" ? out : JSON.stringify(out)).slice(0, 4000), images: 0 });
         }
         return;
@@ -307,14 +342,21 @@ export function translate(id, e, st, emit) {
     if (e.type === "tool.execution_start") {
       st.tools.set(d.toolCallId, nice[d.toolName] || d.toolName);
       const args = d.arguments && typeof d.arguments === "object" ? d.arguments : { input: String(d.arguments ?? "").slice(0, 4000) };
+      const p = args.path || args.file_path || args.filePath;
+      if (p) (st.toolPaths ||= new Map()).set(d.toolCallId, p);
+      if (p && ["create", "edit", "apply_patch"].includes(d.toolName)) engineTouch(st, p, d.toolName, false);
+      if (d.toolName === "bash" && args.command) st.recorder?.command(args.command);
       emit({ type: "tool_call", id: d.toolCallId, name: st.tools.get(d.toolCallId), args });
       if (d.toolName === "task") engineSubagents(st, emit, { engine: ENGINES[id]?.label, argSummary }).start(d.toolCallId, { description: args.description, prompt: args.prompt, kind: args.agent_type });
       return;
     }
     if (e.type === "tool.execution_complete") {
+      const toolName = st.tools.get(d.toolCallId) || "tool";
+      const p = st.toolPaths?.get(d.toolCallId);
+      if (p && ["create", "edit", "apply_patch"].includes(toolName)) engineTouch(st, p, toolName, true);
       const out = d.success ? (d.result?.content ?? "") : (d.error?.message ?? d.result?.content ?? "failed");
       const shown = (typeof out === "string" ? out : JSON.stringify(out)).slice(0, 4000);
-      emit({ type: "tool_result", id: d.toolCallId, name: st.tools.get(d.toolCallId) || "tool", ok: Boolean(d.success), output: shown, images: 0 });
+      emit({ type: "tool_result", id: d.toolCallId, name: toolName, ok: Boolean(d.success), output: shown, images: 0 });
       if (st.subtrack?.has(d.toolCallId)) st.subtrack.finish(d.toolCallId, { status: d.success ? "completed" : "error", report: shown });
       return;
     }
@@ -332,11 +374,19 @@ export function translate(id, e, st, emit) {
   if (id === "codex") {
     if (e.type === "thread.started") { st.sessionId = e.thread_id; return; }
     const it = e.item || {};
-    if (e.type === "item.started" && it.type === "command_execution") { emit({ type: "tool_call", id: it.id, name: "shell", args: { command: it.command } }); return; }
+    if (e.type === "item.started" && it.type === "command_execution") {
+      if (it.command) st.recorder?.command(it.command);
+      emit({ type: "tool_call", id: it.id, name: "shell", args: { command: it.command } });
+      return;
+    }
     if (e.type === "item.completed") {
       if (it.type === "agent_message" && it.text) { emit({ type: "text", delta: it.text }); emit({ type: "assistant_done" }); st.final = it.text; }
       else if (it.type === "command_execution") emit({ type: "tool_result", id: it.id, name: "shell", ok: it.exit_code === 0 || it.status === "completed", output: String(it.aggregated_output ?? "").slice(0, 4000), images: 0 });
       else if (it.type === "file_change") {
+        for (const c of it.changes || []) {
+          engineTouch(st, c.path, "edit", false);
+          engineTouch(st, c.path, "edit", true);
+        }
         emit({ type: "tool_call", id: it.id, name: "edit", args: { files: (it.changes || []).map((c) => `${c.kind} ${c.path}`) } });
         emit({ type: "tool_result", id: it.id, name: "edit", ok: it.status !== "failed", output: (it.changes || []).map((c) => `${c.kind} ${c.path}`).join("\n"), images: 0 });
       } else if (it.type === "todo_list" && Array.isArray(it.items)) emit({ type: "todos", todos: it.items.map((t) => ({ content: t.text, status: t.completed ? "completed" : "pending" })) });
@@ -401,7 +451,9 @@ export async function runEngineTurn({ engine, session, text: prompt, mode = "age
   session.lastPrompt = { at: new Date().toISOString(), engine: label, mode, system: guidelines, memory: built.memory, handoff, prompt: String(prompt).slice(0, 4000), readOnly: !runApproved && mode === "agent" ? (enforce ? "enforced" : "asked") : mode !== "agent" ? "mode" : false };
   emit({ type: "context", engine: label, system: [{ tag: "workmate_guidelines", chars: guidelines.length }, ...(handoff ? [{ tag: "workmate_context", chars: handoff.length }] : [])], memory: built.memory, skills: [], tools: [], deferred: [], messages: 1, omitted: 0, imagesDropped: 0, chars: guidelines.length + handoff.length + prompt.length });
   const { args, stdin, keepStdinOpen } = engineArgs(engine, { mode, config, resumeId, prompt: handoff + prompt, workspace: session.workspace, guidelines, runApproved });
-  const st = { tools: new Map(), sessionId: null, final: "", outcome: null, error: null, onSubDone: (rec) => keepSubagent(session, rec) };
+  const recorder = session.workspace ? createRecorder({ sessionId: session.id, workspace: session.workspace, prompt }) : null;
+  const finishChanges = () => { const c = recorder?.finish(); if (c) emit({ type: "changes", ...c }); };
+  const st = { tools: new Map(), sessionId: null, final: "", outcome: null, error: null, recorder, workspace: session.workspace, onSubDone: (rec) => keepSubagent(session, rec) };
   let launch = enforce ? sandboxed(run, session.workspace) : run;
   // Copilot always runs in the OS sandbox: writes only in the workspace (none when read-only) and its own state folder; it signs in through
   // GitHub CLI's credentials and the keychain, so those stay readable for it and nothing else changes.
@@ -474,6 +526,7 @@ export async function runEngineTurn({ engine, session, text: prompt, mode = "age
   if (st.final) session.messages.push({ role: "assistant", content: st.final });
   // upto: how much of the conversation this engine has seen, so its next turn gets only what came after.
   if (st.sessionId) session.engineSession = { engine, account: account?.id || null, id: st.sessionId, upto: session.messages.length };
+  finishChanges();
   if (signal?.aborted) { persist(); emit({ type: "done", reason: "aborted" }); return "aborted"; }
   const failed = st.outcome !== "completed" || st.error;
   if (failed) {

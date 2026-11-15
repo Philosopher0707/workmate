@@ -12,6 +12,7 @@ import { createSession, getSession } from "../src/sessions.js";
 import { startServer } from "../src/server.js";
 import { detectEngines, explainEngineError } from "../src/engines.js";
 import { sandboxedCommand } from "../src/sandbox.js";
+import { listChanges } from "../src/checkpoints.js";
 
 const dirs = tempDirs();
 after(() => dirs.cleanup());
@@ -138,6 +139,29 @@ test("Antigravity engine: tool steps, streamed text and resume through --convers
   await run("antigravity", "just look", { mode: "ask", cfg: { ...cfg, engineSandbox: false } });
   const ro = call("fake-agy-call.json").args;
   assert.ok(ro.includes("--sandbox") && ro.join(" ").includes("--mode plan") && !ro.includes("--dangerously-skip-permissions"), "unapproved run: plan mode (agy's --sandbox alone let a write through)");
+});
+
+test("Antigravity engine: records file changes, provides fallback output for write/edit, and checkpoint is recorded", async () => {
+  const cfg = { antigravityBin: path.join(FIX, "fake-agy.cjs") };
+  try {
+    const { s, events, outcome } = await run("antigravity", "WRITE_AND_EDIT please", { cfg, approve: async () => true });
+    assert.equal(outcome, "completed");
+    const call = events.find((e) => e.type === "tool_call" && e.name === "write_file");
+    assert.ok(call);
+    assert.equal(call.args.Path, "agy-wrote.txt");
+    const result = events.find((e) => e.type === "tool_result" && e.name === "write_file");
+    assert.ok(result);
+    assert.equal(result.output, "wrote agy-wrote.txt");
+    const changesEvent = events.find((e) => e.type === "changes");
+    assert.ok(changesEvent, "changes event emitted");
+    assert.equal(changesEvent.files.length, 1);
+    assert.equal(changesEvent.files[0].path, "agy-wrote.txt");
+    const recorded = listChanges(s.id);
+    assert.equal(recorded.length, 1);
+    assert.equal(recorded[0].files[0].path, "agy-wrote.txt");
+  } finally {
+    fs.rmSync(path.join(dirs.workspace, "agy-wrote.txt"), { force: true });
+  }
 });
 
 test("Antigravity: an ERROR result (real shape: bad model) is a failed run with agy's own message", async () => {

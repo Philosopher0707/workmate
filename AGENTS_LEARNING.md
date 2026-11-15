@@ -401,3 +401,9 @@ remove the file a test checks before it runs.
 - **Deploy what you reviewed.** deploy-local.sh ships `main`'s head; another agent committed three times while I
   worked, so my deploy shipped their unreviewed code (with the hole above). Check `git log` for commits that are not
   yours before deploying, and run the suite and audit on exactly what goes out.
+
+## External engine checkpoints and multi-agent protocol differences (2026-11-15)
+
+- **External engines must hook into checkpoint recorders.** External coding CLIs (Antigravity `agy`, Claude Code, Codex, Copilot) run as child processes. If WorkMate only calls `createRecorder` in its own internal loop, tasks run on engines never generate file checkpoints, leaving `GET /api/sessions/:id/changes` empty ("No file changes recorded") and disabling review diffs and undo. Hooking `engineTouch` at tool start (`ACTIVE`) and finish (`DONE`) snapshots files before/after edits and allows full parity across all engines.
+- **Normalize tool parameter casing across agents.** Different LLM CLI agents use different JSON conventions: Claude Code uses `file_path` / `command` in snake_case, whereas Google Antigravity (`agy`) uses `Path` / `CommandLine` in PascalCase. UI decoders (`describeTool`, `argSummary`, `showApproval`) must accept both uppercase and lowercase keys; otherwise paths evaluate to undefined and tool rows render empty tags or generic fallback text.
+- **Synthesize missing success output for quiet tools.** Antigravity's stream-json protocol omits the `output` field in `tool_info` on successful file writes and edits (`ti.output` is undefined). If WorkMate translates missing output as `""`, the tool result row renders an empty box. Synthesizing a concise fallback message (`wrote <path>` / `edited <path>`) provides a clean visual indicator matching Claude Code's verbose outputs.

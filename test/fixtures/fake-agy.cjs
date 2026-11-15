@@ -16,6 +16,18 @@ if (/WRITEPROBE/.test(prompt)) { // a run that tries to change the workspace, as
 const out = (event, body) => process.stdout.write(JSON.stringify({ event, conversation_id: id, [event]: body }) + "\n");
 if (/KILLME/.test(prompt)) process.kill(process.pid, "SIGKILL");
 const id = conv || "conv-777";
+if (/WRITE_AND_EDIT/.test(prompt)) {
+  const step = (o) => out("step_update", { conversation_id: id, ...o });
+  step({ step_index: 0, state: "DONE", step_type: "user_input" });
+  step({ step_index: 1, state: "ACTIVE", step_type: "tool", tool_name: "write_file", tool_info: { name: "write_file", parameters: { Path: "agy-wrote.txt" } } });
+  setTimeout(() => {
+    fs.writeFileSync("agy-wrote.txt", "line1\nline2\n");
+    step({ step_index: 1, state: "DONE", step_type: "tool", tool_name: "write_file", tool_info: { name: "write_file", parameters: { Path: "agy-wrote.txt" } } });
+    step({ step_index: 2, state: "DONE", step_type: "agent_response", text_delta: "Wrote agy-wrote.txt\n" });
+    out("result", { conversation_id: id, status: "SUCCESS", response: "Wrote agy-wrote.txt\n", num_turns: 1 });
+  }, 30);
+  return;
+}
 if (/BADMODEL/.test(prompt)) {
   out("result", { conversation_id: "", status: "ERROR", response: "", error: "invalid model selection: model x is not recognized", finished_reason: "error" });
   process.exit(1);

@@ -315,3 +315,11 @@ test("checkOnline resolves real host and fails on non-existent domain", async ()
   assert.equal(await checkOnline("localhost"), true);
   assert.equal(await checkOnline("non-existent-domain-xyz-12345.invalid", 1000), false);
 });
+
+test("argSummary picks PascalCase and snake_case parameters (Antigravity & Claude Code)", async () => {
+  const { argSummary } = await import("../src/journal.js");
+  assert.equal(argSummary("write_file", { Path: "foo.txt", Content: "bar" }), "foo.txt");
+  assert.equal(argSummary("run_command", { CommandLine: "npm test" }), "npm test");
+  assert.equal(argSummary("Write", { file_path: "src/app.js", content: "x" }), "src/app.js");
+  assert.equal(argSummary("Bash", { command: "git status" }), "git status");
+});
