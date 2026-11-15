@@ -208,9 +208,13 @@ export function formatTestReport(command, raw, exit) {
 // Read-only git: no fsmonitor hook (a repo's config can name a program to run), no pager, no optional index writes,
 // no external diff or textconv programs.
 const GIT_SAFE = ["-c", "core.fsmonitor=false", "-c", "core.pager=cat", "--no-pager"];
+// Every GIT_* variable is dropped: when WorkMate (or its tests) runs under a git hook, GIT_DIR and friends would point
+// the command at another repository than the workspace's.
+const gitEnv = () => Object.fromEntries(Object.entries(shellEnv({ GIT_TERMINAL_PROMPT: "0", GIT_OPTIONAL_LOCKS: "0" })).filter(([k]) => !k.startsWith("GIT_") || k === "GIT_TERMINAL_PROMPT" || k === "GIT_OPTIONAL_LOCKS"));
+const UNSET_GIT = "unset $(env | sed -n 's/^\\(GIT_[A-Za-z0-9_]*\\)=.*/\\1/p'); ";
 export function git(args, cwd, signal) {
   return new Promise((resolve, reject) => {
-    execFile("git", [...GIT_SAFE, ...args], { cwd, env: shellEnv({ GIT_TERMINAL_PROMPT: "0", GIT_OPTIONAL_LOCKS: "0" }), timeout: 30000, maxBuffer: 20_000_000, signal }, (err, stdout, stderr) => {
+    execFile("git", [...GIT_SAFE, ...args], { cwd, env: gitEnv(), timeout: 30000, maxBuffer: 20_000_000, signal }, (err, stdout, stderr) => {
       if (err && typeof err.code !== "number") return reject(new ToolError(err.code === "ENOENT" ? "git is not installed" : `git failed: ${err.message}`));
       if (err) return reject(new ToolError(`git ${args[0]}: ${(stderr || stdout).trim().slice(0, 1000) || `exit ${err.code}`}`));
       resolve(stdout);
@@ -403,7 +407,7 @@ export const DEV_TOOLS = [
       if (!args.message?.trim()) throw new ToolError("message is required for commit");
       const files = (args.files || []).map((f) => path.relative(cwd, resolveInWorkspace(cwd, f)) || ".");
       if (files.length) {
-        const added = await runShell(`git add -- ${files.map(q).join(" ")}`, cwd, ctx.signal, 60000, { config: ctx.config, network: false });
+        const added = await runShell(`${UNSET_GIT}git add -- ${files.map(q).join(" ")}`, cwd, ctx.signal, 60000, { config: ctx.config, network: false });
         if (!added.startsWith("exit: 0")) throw new ToolError(`git add failed:\n${added.slice(added.indexOf("\n") + 1, 2000)}`);
       }
       const names = (await git(["diff", "--cached", "--name-only", "-z"], cwd, ctx.signal)).split("\0").filter(Boolean);
@@ -413,7 +417,7 @@ export const DEV_TOOLS = [
         if (files.length) await git(["reset", "-q", "--", ...files], cwd).catch(() => {}); // undo only the staging this call did
         throw new ToolError(`Not committed: the staged changes look like they contain secrets.\n${problems.slice(0, 20).map((x) => `- ${x}`).join("\n")}\nRemove them (or add the file to .gitignore) and try again. If one is a false alarm, tell the user and let them commit it themselves.`);
       }
-      const out = await runShell(`git commit -q -m ${q(args.message)} && git log -1 --format='%h %s'`, cwd, ctx.signal, 120000, { config: ctx.config, network: false });
+      const out = await runShell(`${UNSET_GIT}git commit -q -m ${q(args.message)} && git log -1 --format='%h %s'`, cwd, ctx.signal, 120000, { config: ctx.config, network: false });
       if (!out.startsWith("exit: 0")) throw new ToolError(`git commit failed:\n${out.slice(out.indexOf("\n") + 1, 3000)}`);
       return `committed ${names.length} file(s): ${out.slice(out.indexOf("\n") + 1).trim()}`;
     },

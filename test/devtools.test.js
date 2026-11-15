@@ -155,8 +155,16 @@ test("git commit refuses secret files and secrets in added lines, undoes its own
     assert.match(err.message, /config\.js:1: looks like a openrouter-key/);
     assert.ok(!err.message.includes(FAKE_OR), "the secret value must not be shown");
     assert.equal(gitIn(ws, "diff", "--cached", "--name-only").trim(), "", "the refused files stay unstaged");
+    // Under a git hook GIT_DIR is exported; the tool must still act on the workspace's repository.
+    const decoy = path.join(dirs.root, "decoy"); fs.mkdirSync(decoy); gitIn(decoy, "init", "-q");
+    process.env.GIT_DIR = path.join(decoy, ".git");
     write(ws, "ok.js", "export const n = 1;\n");
-    assert.match(await g.run({ action: "commit", message: "add ok", files: ["ok.js"] }, ctx), /committed 1 file\(s\): \w+ add ok/);
+    try {
+      assert.match(await g.run({ action: "status" }, ctx), /## No commits yet on main/);
+      assert.match(await g.run({ action: "commit", message: "add ok", files: ["ok.js"] }, ctx), /committed 1 file\(s\): \w+ add ok/);
+    } finally { delete process.env.GIT_DIR; }
+    assert.match(gitIn(ws, "log", "--oneline"), /add ok/);
+    assert.throws(() => gitIn(decoy, "log"), "the decoy repository got no commit");
     await assert.rejects(g.run({ action: "commit", message: "x" }, ctx), /nothing is staged/);
   } finally { dirs.cleanup(); }
 });

@@ -5,6 +5,7 @@
 // and a throwaway WORKMATE_HOME, so your sessions and memory are untouched; the report goes to
 // ~/.workmate/logs/live-smoke-<date>.json.
 //   node scripts/live-smoke.mjs [--only name,name] [--turns 15] [--minutes 4] [--model provider/model]
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import net from "node:net";
 import os from "node:os";
@@ -53,6 +54,25 @@ const cases = [
       let cfg; try { cfg = JSON.parse(read(ws, "config.json")); } catch { return [false, "config.json is not valid JSON any more"]; }
       const ok = cfg.port === 4000 && cfg.name === "demo" && cfg.debug === false;
       return [ok && calls.some((c) => c.name === "edit_file"), `config.json: ${JSON.stringify(cfg)}`];
+    },
+  },
+  {
+    name: "dev-tools",
+    setup: (ws) => {
+      fs.mkdirSync(path.join(ws, "src")); fs.mkdirSync(path.join(ws, "test"));
+      fs.writeFileSync(path.join(ws, "package.json"), JSON.stringify({ type: "module", scripts: { test: "node --test test/" } }, null, 2) + "\n");
+      fs.writeFileSync(path.join(ws, "src", "math.js"), "export function clamp(n, lo, hi) {\n  return Math.min(lo, Math.max(hi, n));\n}\n\nexport function mean(xs) {\n  return xs.reduce((a, b) => a + b, 0) / xs.length;\n}\n");
+      fs.writeFileSync(path.join(ws, "test", "math.test.js"), "import { test } from 'node:test';\nimport assert from 'node:assert/strict';\nimport { clamp, mean } from '../src/math.js';\ntest('clamp keeps values in range', () => { assert.equal(clamp(5, 0, 10), 5); assert.equal(clamp(-1, 0, 10), 0); assert.equal(clamp(11, 0, 10), 10); });\ntest('mean', () => assert.equal(mean([1, 2, 3]), 2));\n");
+      for (const a of [["init", "-q", "-b", "main"], ["add", "."], ["-c", "user.name=smoke", "-c", "user.email=s@s", "commit", "-qm", "start"]]) execFileSync("git", a, { cwd: ws });
+    },
+    prompt: "This project's tests fail. Run the tests with test_run, find the broken function with find_symbol or code_outline, fix it with edit_file, run test_run again until it passes, then show what changed with git action=diff. Reply with the name of the function you fixed.",
+    check: ({ ws, results, answer }) => {
+      const passed = results.some((r) => r.name === "test_run" && /^PASSED/.test(r.output));
+      const nav = results.some((r) => (r.name === "find_symbol" || r.name === "code_outline") && r.ok);
+      const diff = results.some((r) => r.name === "git" && /clamp/.test(r.output));
+      let real = false;
+      try { execFileSync("node", ["--test", "test/"], { cwd: ws, stdio: "ignore", env: { ...process.env, NODE_TEST_CONTEXT: "" } }); real = true; } catch { /* still failing */ }
+      return [passed && nav && diff && real && /clamp/i.test(answer), `test_run PASSED:${passed} navigated:${nav} git diff:${diff} tests really pass:${real}`];
     },
   },
   {

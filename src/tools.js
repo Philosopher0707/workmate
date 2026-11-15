@@ -42,7 +42,7 @@ const SKIP_DIRS = new Set(["node_modules", ".git", "dist", "build", ".venv", "__
 export class ToolError extends Error {}
 
 const NET_CODES = {
-  ECONNREFUSED: "connection refused (nothing is listening there)", ENOTFOUND: "host name not found", EAI_AGAIN: "DNS lookup failed (temporary)",
+  ECONNREFUSED: "connection refused (nothing is listening there; port_inspect lists what is, and a server you need can be started with bash background=true)", ENOTFOUND: "host name not found", EAI_AGAIN: "DNS lookup failed (temporary)",
   ETIMEDOUT: "connection timed out", ECONNRESET: "connection reset by the other side", EHOSTUNREACH: "host unreachable", ENETUNREACH: "network unreachable",
   CERT_HAS_EXPIRED: "the site's TLS certificate has expired", DEPTH_ZERO_SELF_SIGNED_CERT: "the site uses a self-signed TLS certificate",
 };

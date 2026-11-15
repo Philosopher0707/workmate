@@ -364,7 +364,7 @@ test("grep accepts a leading (?i) and ignore_case, as models write them", () => 
 test("network failures read as reasons, not 'AggregateError:'", async () => {
   const { describeError } = await import("../src/tools.js");
   const agg = new AggregateError([Object.assign(new Error("connect ECONNREFUSED ::1:3000"), { code: "ECONNREFUSED" }), Object.assign(new Error("connect ECONNREFUSED 127.0.0.1:3000"), { code: "ECONNREFUSED" })], "");
-  assert.equal(describeError(agg), "connection refused (nothing is listening there)");
+  assert.equal(describeError(agg), "connection refused (nothing is listening there; port_inspect lists what is, and a server you need can be started with bash background=true)");
   assert.equal(describeError(Object.assign(new TypeError("fetch failed"), { cause: { code: "ENOTFOUND" } })), "host name not found");
   assert.equal(describeError(new RangeError("bad")), "RangeError: bad");
   // A real closed port through web_fetch (allowed local origin, so only the connection fails).

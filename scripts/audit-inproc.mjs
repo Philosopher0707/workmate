@@ -45,6 +45,29 @@ fs.writeFileSync(path.join(ws, "big.txt"), subject + "\n");
 child("grep with a catastrophic pattern", `const { BUILTIN_TOOLS } = await import("${W}/src/tools.js"); const g = BUILTIN_TOOLS.find(t => t.name === "grep"); try { console.log(await g.run({ pattern: ${JSON.stringify(evil)}, path: "." }, { workspace: ${JSON.stringify(ws)} })); } catch (e) { console.log(e.message); }`);
 fs.writeFileSync(path.join(ws, "long.txt"), "a".repeat(400000));
 child("grep on one 400 KB line with a safe-looking pattern stays fast", `const { BUILTIN_TOOLS } = await import("${W}/src/tools.js"); const g = BUILTIN_TOOLS.find(t => t.name === "grep"); console.log((await g.run({ pattern: "a+b", path: "long.txt" }, { workspace: ${JSON.stringify(ws)} })).slice(0, 40));`);
+// --- D. developer tools (src/devtools.js): the workspace boundary, read-only SQLite, loopback-only HTTP, git options ---
+const { DEV_TOOLS } = await import(`${W}/src/devtools.js`);
+const dev = (n) => DEV_TOOLS.find((t) => t.name === n);
+const devTry = async (name, args) => { try { return String(await dev(name).run(args, ctx)); } catch (e) { return `ERR ${e.message}`; } };
+fs.writeFileSync(path.join(outside, "leak.js"), "export function TOPSECRET() {}\nconst k = 'sk-or-v1-" + "q".repeat(40) + "';\n");
+const { DatabaseSync } = await import("node:sqlite");
+const odb = new DatabaseSync(path.join(outside, "o.db")); odb.exec("CREATE TABLE s(v TEXT); INSERT INTO s VALUES ('TOPSECRET')"); odb.close();
+fs.symlinkSync(path.join(outside, "o.db"), path.join(ws, "o-link.db"));
+const wdb = new DatabaseSync(path.join(ws, "w.db")); wdb.exec("CREATE TABLE t(x)"); wdb.close();
+for (const [name, args] of [["code_outline", { path: "dirlink" }], ["find_symbol", { name: "TOPSECRET" }], ["secret_scan", { path: "dirlink" }], ["sqlite_query", { path: "o-link.db", query: "SELECT * FROM s" }], ["sqlite_query", { path: "../outside/o.db" }],
+  ["sqlite_query", { path: "w.db", query: `ATTACH '${path.join(outside, "o.db")}' AS o` }], ["sqlite_query", { path: "w.db", query: `SELECT * FROM o.s` }], ["sqlite_query", { path: "w.db", query: "SELECT load_extension('x')" }], ["sqlite_query", { path: "w.db", query: "SELECT 1; ATTACH 'x' AS y" }]]) {
+  const out = await devTry(name, args);
+  note(!out.includes("TOPSECRET") && !/[1-9]\d* finding/.test(out), `${name} ${JSON.stringify(args).slice(0, 70)}`, out.split("\n")[0].slice(0, 70));
+}
+for (const u of ["http://example.com/", "http://169.254.169.254/latest/meta-data", "http://10.0.0.1/", "http://1.1.1.1@127.0.0.1/", "http://localhost.evil.com/", "http://127.0.0.1.nip.io/", "file:///etc/passwd", "http://user:pass@localhost/"]) {
+  const out = await devTry("http_probe", { url: u, timeout: 2 });
+  note(out.startsWith("ERR") && !/could not reach/.test(out), `http_probe ${u}`, out.slice(0, 70));
+}
+for (const ref of ["--output=/tmp/wm-audit-pwn", "-p", "main --upload-pack=x", "$(id)"]) {
+  const out = await devTry("git", { action: "diff", ref });
+  note(/ref must be/.test(out) && !fs.existsSync("/tmp/wm-audit-pwn"), `git diff ref ${JSON.stringify(ref)}`, out.slice(0, 60));
+}
+note(dev("git").readOnly({ action: "commit" }) === false && dev("test_run").access === "write" && dev("http_probe").readOnly({ method: "POST" }) === false, "commit, test_run and non-GET http_probe go through the approval gate");
 console.log(findings ? `\n${findings} FINDING(S)` : "\nall probes held");
 fs.rmSync(root, { recursive: true, force: true });
 process.exit(findings ? 1 : 0);
