@@ -437,3 +437,18 @@ remove the file a test checks before it runs.
   (read-only, no network); without the sandbox the repository's own filters (`--local --includes`) are switched off;
   the workspace comparison does not use `git status` at all without the sandbox. Residual: `git_worktree` (approval
   gated) still runs git unsandboxed, so a planted hook or filter runs on an approved enter/leave.
+
+## Review of another agent's commits: worktree isolation that did not isolate, a review that never ran (2026-11-15)
+- 2026-11-15 · Review of 258ef63 (shipped unreviewed earlier the same day). `git_worktree enter` set `session.workspace`,
+  but a turn's tools use the folder captured at turn start, and the next attended message rebinds the task to the chosen
+  folder; a probe through `app.runTurn` (enter, then write_file) wrote into the main checkout while the tool had said
+  "changes will not touch the primary branch". Its test wrote the file straight into `session.workspace`, bypassing the
+  loop, so it passed. `git worktree add` also ran a planted smudge filter outside the sandbox (marker file written).
+  `agent_review` returned its own prompt plus "(Review request dispatched…)" and ran nothing. The plan node
+  `wb2-worktree` had deferred the feature for the folder-rebind reason. · Cause: built against a deferred node, tested
+  through the function instead of the loop, and a result text that claimed an action. · Rule now: both tools withdrawn
+  (test and audit probe: not offered). A tool that changes where the agent works is tested by a later tool call in the
+  same run landing there; a tool result never claims an action the tool did not take; a deferred node is not built
+  around.
+- 2026-11-15 · The same commit's CONTEXT entry claimed DNS "fallback resolvers" for automations that do not exist in the
+  code. · Rule now: a capability write-up is checked against the code before it is trusted (corrected).

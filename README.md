@@ -163,9 +163,8 @@ src/audit.js           session audit (daily and on demand)
 src/netguard.js        which URLs may be opened without approval
 src/schema.js          tool-argument checks against each tool's JSON schema
 src/provenance.js      which URLs a task has seen (unseen ones need approval)
-src/devtools.js        developer tools: code_outline, find_symbol, test_run, git, port_inspect, http_probe, sqlite_query, secret_scan, agent_review
-src/worktree.js        isolated git worktrees: list, enter, leave under .workmate/worktrees/
-src/eval.js            in-process safe JS evaluator in isolated node:vm
+src/devtools.js        developer tools: code_outline, find_symbol, test_run, git, port_inspect, http_probe, sqlite_query, secret_scan, eval_code
+src/eval.js            eval_code: JavaScript in a separate sandboxed Node process (no network; gated like bash)
 src/prompt.js          system prompt
 src/server.js          the daemon: HTTP API, SSE, runs that outlive the page, approvals, questions, scheduler, daily checks
 public/index.html      the UI
