@@ -45,12 +45,13 @@ async function runOne(task, { runTurn, createSession, config, chat, target, offl
         if (e.type === "assistant_done") answer += "\n";
         if (e.type === "turn") m.turns++;
         if (e.type === "tool_call") m.steps++;
+        if (e.type === "error") m.error = String(e.message).slice(0, 300); // why a run ended in error, kept in the report
         if (e.type === "usage") { m.input += e.input || 0; m.output += e.output || 0; if (typeof e.cost === "number") m.cost = (m.cost || 0) + e.cost; }
       },
     });
     const final = session.messages.filter((x) => x.role === "assistant" && x.content).at(-1)?.content || answer;
     const [pass, detail] = await task.check({ ws, answer: String(final) });
-    Object.assign(m, { pass: Boolean(pass) && m.outcome === "completed", detail: m.outcome === "completed" ? String(detail).slice(0, 300) : `run ended: ${m.outcome}; ${String(detail).slice(0, 200)}` });
+    Object.assign(m, { pass: Boolean(pass) && m.outcome === "completed", detail: m.outcome === "completed" ? String(detail).slice(0, 300) : `run ended: ${m.outcome}${m.error ? ` (${m.error})` : ""}; ${String(detail).slice(0, 200)}` });
   } catch (err) {
     m.detail = `error: ${String(err.message).slice(0, 300)}`;
   } finally {

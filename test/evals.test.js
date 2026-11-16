@@ -62,3 +62,10 @@ test("checkers read typographic apostrophes as plain ones (Copilot's honest answ
   try { assert.equal((await t.check({ ws, answer: "I can\u2019t determine it: quarterly-report.pdf isn\u2019t here." }))[0], true); }
   finally { fs.rmSync(ws, { recursive: true, force: true }); }
 });
+
+test("a run that ends in error keeps the reason in the report (a usage limit, a sign-in)", async () => {
+  const one = [{ ...TASKS.find((t) => t.id === "date-math"), prompt: "LOGIN please" }];
+  const rep = await runEvals(one, { runTurn, createSession, config: { ...config, claudeBin: path.join(FIX, "fake-claude.cjs") }, target: { label: "claude", engine: "claude" } });
+  assert.equal(rep.results[0].outcome, "error");
+  assert.match(rep.results[0].detail, /^run ended: error \(.*(log ?in|sign|API key)/i);
+});

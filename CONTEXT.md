@@ -35,7 +35,7 @@ The rounds before this rewrite (2026-11-09 … 2026-11-16) are in `knowledge/rou
 
 ## Checks
 
-- `npm test` (309 on 2026-11-16, local fakes only), `npm run audit:security`, `node scripts/ui-check-*.mjs`
+- `npm test` (310 on 2026-11-16, local fakes only), `npm run audit:security`, `node scripts/ui-check-*.mjs`
   (real browser; `ui-check-spend.mjs` is new), `node scripts/live-smoke.mjs`, `npm run eval`,
   `node scripts/session-audit.mjs` after every shipped round.
 - Deploy only with `scripts/deploy-local.sh` (it refuses while a task runs).
@@ -57,6 +57,8 @@ The rounds before this rewrite (2026-11-09 … 2026-11-16) are in `knowledge/rou
   FreeUsageLimitError). Settings → OpenCode model, e.g. `opencode/big-pickle`. And **OpenCode Zen as a provider** for
   WorkMate's own loop: Accounts → WorkMate → + Add key → OpenCode Zen, with a Zen API key and a model (paid models;
   only models served over chat completions work, Check says which).
+  OpenCode eval (opencode/big-pickle, free): 9/9 passed until Zen's free usage limit stopped the rest (the run
+  says so: "OpenCode reports a usage limit on your account"). Eval reports now keep why a run ended in error.
 
 ## Not verified / open
 
