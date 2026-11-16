@@ -61,4 +61,4 @@ try {
   console.log("Escape closes:", !(await ev("!!document.querySelector('.menu')")));
   await openMenu(ids[1]); await click(700, 400); await sleep(150);
   console.log("outside click closes:", !(await ev("!!document.querySelector('.menu')")));
-} finally { await b.close(); await srv.close(); await stub.close(); fs.rmSync(root, { recursive: true, force: true }); }
+} finally { await b.close(); await srv.close(); await stub.close(); fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); }

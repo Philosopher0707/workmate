@@ -76,3 +76,20 @@ test("a stored task carries its format version; a task saved by a newer WorkMate
   assert.throws(() => saveSession(getSession(s.id)), /saved by a newer WorkMate/);
   assert.equal(getSession(s.id).futureField, "kept");
 });
+
+test("the event log downloads through the daemon (token required), and a task without one says so", async () => {
+  const { startServer } = await import("../src/server.js");
+  const srv = await startServer({ workspace: dirs.workspace, config: testConfig("http://127.0.0.1:9/v1"), port: 0, scheduler: false, mcp: false, channels: false });
+  try {
+    const s = createSession(dirs.workspace, "Log me");
+    const l = openEventLog(s.id); l.write({ type: "notice", message: "hello log" }); l.close();
+    const url = new URL(`/api/sessions/${s.id}/eventlog`, srv.url);
+    assert.equal((await fetch(url)).status, 401);
+    const r = await fetch(url, { headers: { "x-workmate-token": srv.token } });
+    assert.equal(r.status, 200);
+    assert.match(r.headers.get("content-disposition"), /Log-me\.events\.ndjson/);
+    assert.deepEqual(JSON.parse((await r.text()).trim()).e, { type: "notice", message: "hello log" });
+    const none = createSession(dirs.workspace);
+    assert.equal((await fetch(new URL(`/api/sessions/${none.id}/eventlog`, srv.url), { headers: { "x-workmate-token": srv.token } })).status, 404);
+  } finally { await srv.close(); }
+});

@@ -11,7 +11,7 @@ import { COMMANDS } from "./commands.js";
 import { MODES } from "./agent.js";
 import { createApp } from "./app.js";
 import { listChanges, fileDiff, undoChanges, pruneCheckpoints } from "./checkpoints.js";
-import { scrubStoredSessions, saveSession, rebindWorkspace, createSession, getSession, listSessions, updateSessionMeta, applyMeta, deleteSession, restoreSession, pruneTrash, sessionMarkdown, markInterruptedRuns } from "./sessions.js";
+import { scrubStoredSessions, saveSession, rebindWorkspace, createSession, getSession, listSessions, updateSessionMeta, applyMeta, deleteSession, restoreSession, pruneTrash, sessionMarkdown, markInterruptedRuns, eventLogFile } from "./sessions.js";
 import { automationUpdate, dueAutomations, loadAutomations, recordRun, checkOnline } from "./automations.js";
 import { listAllSkills, setSkillEnabled } from "./skills.js";
 import { loadMemory, memoryDir, listMemoryFiles, saveMemoryFile, trashMemoryFile } from "./memory.js";
@@ -407,6 +407,14 @@ export async function startServer({ workspace, config, port = 4317, host = "127.
           const name = (session.title || "task").replace(/[^\w.-]+/g, "-").slice(0, 60) || "task";
           res.writeHead(200, { "content-type": "text/markdown; charset=utf-8", "content-disposition": `attachment; filename="${name}.md"` });
           return res.end(sessionMarkdown(session));
+        }
+        // The task's event log (src/eventlog.js): every run's events in order, secrets already masked.
+        if (req.method === "GET" && action === "eventlog") {
+          let file; try { file = eventLogFile(id); } catch { return json(res, 400, { error: "bad task id" }); }
+          if (!fs.existsSync(file)) return json(res, 404, { error: "this task has no event log yet (it is written from 2026-11-16 on)" });
+          const name = (session.title || "task").replace(/[^\w.-]+/g, "-").slice(0, 60) || "task";
+          res.writeHead(200, { "content-type": "application/x-ndjson; charset=utf-8", "content-disposition": `attachment; filename="${name}.events.ndjson"`, "cache-control": "no-store" });
+          return fs.createReadStream(file).pipe(res);
         }
         if (req.method === "POST" && action === "stop") { runs.get(id)?.ac.abort(); return json(res, 200, { ok: true }); }
         // Stop one sub-agent of the running task (queued ones never start); the main agent is told it was stopped.

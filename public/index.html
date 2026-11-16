@@ -1047,7 +1047,7 @@ function toggleMenu(id, anchor) {
   m.className = "menu";
   m.dataset.for = id;
   m.setAttribute("role", "menu");
-  m.innerHTML = `<button data-act="rename" role="menuitem">Rename</button><button data-act="pin" role="menuitem">${s.pinned ? "Unpin" : "Pin to top"}</button><button data-act="export" role="menuitem">Export as Markdown</button><button data-act="delete" role="menuitem" class="danger">Delete</button>`;
+  m.innerHTML = `<button data-act="rename" role="menuitem">Rename</button><button data-act="pin" role="menuitem">${s.pinned ? "Unpin" : "Pin to top"}</button><button data-act="export" role="menuitem">Export as Markdown</button><button data-act="eventlog" role="menuitem">Download event log</button><button data-act="delete" role="menuitem" class="danger">Delete</button>`;
   m.addEventListener("click", (ev) => { ev.stopPropagation(); const act = ev.target.closest("[data-act]")?.dataset.act; if (act) sessionAction(id, act); });
   document.body.appendChild(m);
   const r = anchor.getBoundingClientRect();
@@ -1064,12 +1064,12 @@ async function sessionAction(id, act) {
   const s = state.st.sessions.find((x) => x.id === id);
   if (act === "rename") { renaming = id; renderSessions(); }
   if (act === "pin") { await patchSession(id, { pinned: !s.pinned }).catch((err) => alert(err.message)); refresh(); }
-  if (act === "export") {
-    const r = await api(`/api/sessions/${id}/export`).catch((err) => { alert(err.message); return null; });
+  if (act === "export" || act === "eventlog") {
+    const r = await api(`/api/sessions/${id}/${act}`).catch((err) => { alert(err.message); return null; });
     if (!r) return;
     const a = document.createElement("a");
     a.href = URL.createObjectURL(await r.blob());
-    a.download = `${(s.title || "task").replace(/[^\w.-]+/g, "-").slice(0, 60) || "task"}.md`;
+    a.download = `${(s.title || "task").replace(/[^\w.-]+/g, "-").slice(0, 60) || "task"}${act === "eventlog" ? ".events.ndjson" : ".md"}`;
     document.body.appendChild(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(a.href), 10000);
   }
