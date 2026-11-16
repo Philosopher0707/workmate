@@ -79,7 +79,7 @@ All of these can be set in the app's Settings dialog (saved to `~/.workmate/.env
 | `WORKMATE_COMPUTER_USE` | off (`1` turns it on) |
 | `WORKMATE_CHROME` | path to a Chrome/Chromium executable (found automatically otherwise) |
 | `WORKMATE_HOME` | `~/.workmate` |
-| `WORKMATE_CONTEXT_CHARS` | `400000` (history sent per request; older tool output is elided beyond it) |
+| `WORKMATE_CONTEXT_CHARS` | unset: the model's own context window decides (about 70% of it, from the provider's model list; 400000 when unknown). Set: a ceiling |
 | `WORKMATE_ENGINE_APPROVAL` | `edits` (engines may edit files in the workspace; `full` = their own bypass mode) |
 | `WORKMATE_CLAUDE_MODEL`, `WORKMATE_CODEX_MODEL` | none (each agent's own default) |
 | `WORKMATE_WORKBUDDY_MODEL`, `WORKMATE_WORKBUDDY_CLI` | none / the CLI inside `/Applications/WorkBuddy AI.app` |
@@ -129,7 +129,7 @@ Computer use needs **Screen Recording** and **Accessibility** permission for the
 ## Test
 
 ```bash
-npm test                      # 253 tests: units, agent loop, daemon API, runs, logs, MCP, channels, real browser, devtools, regressions
+npm test                      # the full suite: units, agent loop, daemon API, runs, logs, MCP, channels, real browser, devtools, regressions
 npm run package:mac           # build desktop/dist/WorkMate.app and verify the packaged artifact
 # WORKMATE_APP_OUT=<path> builds elsewhere; WORKMATE_ELECTRON_APP=<an existing WorkMate.app> reuses its Electron runtime
 ```
@@ -156,7 +156,8 @@ src/jobs.js            background commands (bash background=true, job_output, jo
 src/log.js             the daemon log and the Problems list
 src/models.js          the model chain: backups, rest periods, switching
 src/accounts.js        accounts: separate sign-ins, key accounts, checks, sign-in
-src/engines.js         coding-agent engines: find, start and translate claude / codex / agy / codebuddy headless
+src/engines.js         coding-agent engines: find, start and translate claude / codex / copilot / agy / codebuddy headless
+src/context.js         context budget per model (the provider's context window), WORKMATE_CONTEXT_CHARS as a ceiling
 src/notify.js          automation alerts and the morning brief
 src/checkpoints.js     what each task changed: before/after contents, diffs, undo
 src/audit.js           session audit (daily and on demand)
@@ -184,8 +185,14 @@ scripts/               live-smoke.mjs, session-audit.mjs, deploy-local.sh, workf
   re-attaches (`GET /api/sessions/:id/events`). Stop ends it. The desktop window loads only the daemon's origin; its preload exposes two actions.
 - File tools resolve real paths and refuse anything outside the workspace, including through symlinks.
   Files opened from the UI are served with `Content-Security-Policy: sandbox`.
-- `bash` and computer use act with your user's permissions after you approve them. They are not sandboxes.
-  `bash` runs each command in its own process group: Stop and the 2-minute timeout end everything it started.
+- `bash` runs in a macOS sandbox (`src/sandbox.js`): it writes only in the workspace, temp folders and tool caches, and
+  cannot read keys and sign-ins (`~/.ssh`, cloud credentials, WorkMate's own folder, shell rc files, the keychain).
+  Running outside it is a separate approval (`bash_unsandboxed`), asked every time. Computer use acts with your user's
+  permissions after you approve it. `bash` runs each command in its own process group: Stop and the time limit end
+  everything it started.
+- Engines run as WorkMate: Codex in its own sandbox, Copilot under the macOS sandbox, Claude Code with each action
+  asked (or allowed by the task's permission mode). WorkMate's own tools reach them over a per-run MCP bridge with a
+  private token (`src/bridge.js`).
 - `web_fetch` and `browser_navigate` run without approval, so they refuse this computer and the local network
   (loopback, private, link-local, cloud metadata), checked after DNS and on every redirect (`src/netguard.js`).
 - Unapproved `web_fetch`/`browser_navigate` go only to URLs the task has seen verbatim (your messages, search

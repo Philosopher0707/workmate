@@ -113,7 +113,7 @@ export function loadConfig(overrides = {}) {
     searchProvider: get("WORKMATE_SEARCH_PROVIDER") || "auto",
     subagentParallel: Number(get("WORKMATE_SUBAGENT_PARALLEL") || 3),
     // Characters of history sent per request (older tool output is elided beyond it).
-    contextChars: Number(get("WORKMATE_CONTEXT_CHARS") || 400000),
+    contextChars: Number(get("WORKMATE_CONTEXT_CHARS")) || undefined, // a ceiling; otherwise the model's window decides (context.js)
     // Answer style for every task unless /style changes it: default, concise, proactive, explanatory, learning.
     outputStyle: get("WORKMATE_OUTPUT_STYLE") || "default",
     // on (default): bash and background jobs run in an OS sandbox (macOS). off: plain bash.

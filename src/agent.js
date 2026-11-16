@@ -3,6 +3,7 @@
 import { streamChat } from "./llm.js";
 import { buildSystemPromptParts } from "./prompt.js";
 import { compactSession, contextSize, COMPACT_TRIGGER } from "./compact.js";
+import { contextBudget, learnModelWindows, DEFAULT_CONTEXT_CHARS } from "./context.js";
 import { parseCommand, runCommand } from "./commands.js";
 import { missingClaims } from "./claims.js";
 import { screenUntrusted, injectionNote } from "./injection.js";
@@ -210,7 +211,7 @@ export function withRecentImages(messages) {
   return out;
 }
 
-const CONTEXT_CHARS = 400000; // about 100k tokens; the full history stays on disk
+const CONTEXT_CHARS = DEFAULT_CONTEXT_CHARS; // used when no budget is given; turns use contextBudget (context.js)
 const KEEP_RECENT = 8; // the newest messages are always sent whole
 const IMAGE_CHARS = 3000; // what one image part is counted as
 
@@ -376,6 +377,8 @@ export async function runTurn(o) {
   noteUrls(session, text);
   persist();
 
+  // The model's context window sets the budget (context.js); the list is read at most every few hours, waited on briefly.
+  if (depth === 0) await Promise.race([learnModelWindows(config), new Promise((r) => setTimeout(r, 2000).unref())]);
   let compactions = 0;
   const taint = { on: false }; // set once untrusted web or connector content has entered this run
   let claimChecked = false;
@@ -385,7 +388,9 @@ export async function runTurn(o) {
     if (deferOn) refreshTools(); // tools loaded by tool_search last turn are offered now
     if (signal?.aborted) { await finishChanges(); emit({ type: "done", reason: "aborted" }); return "aborted"; }
     // Past 60% of the context budget the older turns are summarized (twice at most per message, so it cannot loop).
-    if (depth === 0 && compactions < 2 && contextSize(session.messages) > (config.contextChars || CONTEXT_CHARS) * COMPACT_TRIGGER) {
+    const model = modelChain(config)[0] || config.model;
+    const budget = contextBudget(config, model);
+    if (depth === 0 && compactions < 2 && contextSize(session.messages) > budget * COMPACT_TRIGGER) {
       compactions++;
       try {
         const r = await compactSession(session, { chat, config, signal });
@@ -401,17 +406,16 @@ export async function runTurn(o) {
     // stop still yields what was found.
     const last = (turn === config.maxTurns && turn > 1) || stuckFinal;
     // What this call carries, as the page shows it: the request itself is built from exactly these pieces.
-    const budget = config.contextChars || CONTEXT_CHARS;
     const withImages = withRecentImages(session.messages);
     const validArgs = withValidToolArgs(withImages);
     const history = fitContext(validArgs, budget);
-    const model = modelChain(config)[0] || config.model;
     emit({ type: "turn", n: turn, max: config.maxTurns, model, ...(last ? { last: true } : {}) });
     emit({ type: "context", turn, model, system: built.sections, memory: built.memory, skills: built.skills, tools: [...offered], deferred: [...deferred.keys()].filter((n) => !loaded.has(n)), messages: history.length + 1, omitted: changedCount(validArgs, history), imagesDropped: changedCount(session.messages, withImages), chars: system.length + history.reduce((n, m) => n + sizeOf(m), 0), budget });
     if (depth === 0) session.lastPrompt = { at: new Date().toISOString(), turn, model, mode, system, sections: built.sections, memory: built.memory, skills: built.skills, tools: [...offered], deferred: [...deferred.keys()].filter((n) => !loaded.has(n)) };
     let reply;
     try {
       reply = await chatWithFallback(chat, config, {
+        cacheUpto: built.stableChars,
         messages: [{ role: "system", content: system }, ...forModel(history), ...(last ? [{ role: "user", content: stuckFinal ? STUCK_TURN_NOTE : FINAL_TURN_NOTE }] : [])],
         tools: schemas,
         toolChoice: last ? "none" : undefined,

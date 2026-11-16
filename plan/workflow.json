@@ -40,6 +40,10 @@
     "glass-box": {
       "approved": true,
       "note": "2026-11-12: owner delegated the design ('take the authority ... as you think it should be'). Claude approves its own design and gates, records them in knowledge/glass-box-design.md and reports. Live runs use the owner's free model (nvidia/nemotron-3.5-super-vl:free): no spend, so paid-model is not needed."
+    },
+    "design-review": {
+      "approved": true,
+      "note": "2026-11-16 owner: 'yes build it now end to end, take decisions and proceed with workflow nodes' (design review steps k1-k6 and spend limits)."
     }
   },
   "nodes": [
@@ -816,6 +820,7 @@
       "id": "wb2-media",
       "title": "view_image, image edit, video, audio transcription",
       "deps": [
+        "k2-run-kernel",
         "wb2-ship"
       ],
       "gate": "plan",
@@ -825,13 +830,15 @@
       "done_when": "design accepted by the owner or the blocker removed",
       "status": "todo",
       "log": [
-        "2026-11-10 deferred: needs a multimodal/other model per capability; paid-model gate"
+        "2026-11-10 deferred: needs a multimodal/other model per capability; paid-model gate",
+        "2026-11-16 paused behind the run kernel (design review)."
       ]
     },
     {
       "id": "wb2-teams",
       "title": "Agent teams and A2A",
       "deps": [
+        "k2-run-kernel",
         "wb2-ship"
       ],
       "gate": "plan",
@@ -841,13 +848,15 @@
       "done_when": "design accepted by the owner or the blocker removed",
       "status": "todo",
       "log": [
-        "2026-11-10 deferred: no second agent runtime to talk to yet"
+        "2026-11-10 deferred: no second agent runtime to talk to yet",
+        "2026-11-16 paused behind the run kernel (design review)."
       ]
     },
     {
       "id": "wb2-im",
       "title": "More IM channels (WeCom, Lark, DingTalk, QQ, Discord)",
       "deps": [
+        "k2-run-kernel",
         "wb2-ship"
       ],
       "gate": "plan",
@@ -857,7 +866,8 @@
       "done_when": "design accepted by the owner or the blocker removed",
       "status": "todo",
       "log": [
-        "2026-11-10 deferred: need real accounts to verify: not verifiable here"
+        "2026-11-10 deferred: need real accounts to verify: not verifiable here",
+        "2026-11-16 paused behind the run kernel (design review)."
       ]
     },
     {
@@ -1376,8 +1386,10 @@
     {
       "id": "spend-limits",
       "title": "Spend limits: per-task and daily caps, usage view (deferred by owner)",
-      "deps": [],
-      "gate": "owner",
+      "deps": [
+        "k2-run-kernel"
+      ],
+      "gate": "design-review",
       "steps": [
         "per-task cap: tokens by default, dollars when the provider prices it; on reaching it a notice with Continue +50% / Stop",
         "daily cap: pauses automations until tomorrow with one notice; tasks the owner starts only get a warning",
@@ -1388,7 +1400,8 @@
       "done_when": "caps enforced in the loop and engines with tests for reach/continue/stop; automation pause; usage view in a real-browser check",
       "status": "todo",
       "log": [
-        "2026-11-14 proposed; owner: note for future consideration, do not build yet"
+        "2026-11-14 proposed; owner: note for future consideration, do not build yet",
+        "2026-11-16 owner approved the plan that builds spend limits in the run kernel."
       ]
     },
     {
@@ -1423,9 +1436,10 @@
         "trial on Claude Code and Copilot behind a setting; measure task quality against built-in tools"
       ],
       "done_when": "an engine's edits and commands go through executeCall in a live run, with approval cards and journal entries; setting off by default until measured",
-      "status": "todo",
+      "status": "done",
       "log": [
-        "2026-11-15 proposed as layer 2 after uniform-changes"
+        "2026-11-15 proposed as layer 2 after uniform-changes",
+        "2026-11-16 delivered by node one-identity (f6b1b14): per-run MCP bridge."
       ]
     },
     {
@@ -1438,9 +1452,10 @@
         "test with a planted post-checkout hook and clean filter"
       ],
       "done_when": "planted hook and filter do not run outside the sandbox on enter/leave; test + audit probe",
-      "status": "todo",
+      "status": "done",
       "log": [
-        "2026-11-15 residual from uniform-changes security finding"
+        "2026-11-15 residual from uniform-changes security finding",
+        "2026-11-16 delivered by e936800 (task isolation 'worktree', git through the sandboxed shell)."
       ]
     },
     {
@@ -1458,6 +1473,114 @@
       "status": "done",
       "log": [
         "2026-11-16 owner: 'ok do it ... make it to the production level'. Done; Codex not run live (account), Antigravity identity only."
+      ]
+    },
+    {
+      "id": "k1-quickwins",
+      "title": "Stable prompt prefix (cache), per-model context budget, docs match the code",
+      "deps": [],
+      "gate": "design-review",
+      "steps": [
+        "volatile parts (time, memory) after the stable prefix",
+        "context budget from the model's window",
+        "README security + layout, CONTEXT.md rewritten short"
+      ],
+      "done_when": "prompt prefix identical across turns/minutes (test); budget follows the model (test); docs reviewed",
+      "status": "in_progress",
+      "log": [
+        "2026-11-16 owner: design review approved, 'build it now end to end, take decisions and proceed with workflow nodes'.",
+        "2026-11-16 start"
+      ]
+    },
+    {
+      "id": "k2-run-kernel",
+      "title": "Run kernel: one lifecycle for WorkMate's loop and every engine (drivers), config snapshot per run, spend limits",
+      "deps": [
+        "k1-quickwins"
+      ],
+      "gate": "design-review",
+      "steps": [
+        "src/run.js owns start/save/changes/done/abort/lastPrompt",
+        "agent loop and engines become drivers",
+        "config frozen per run",
+        "per-run and daily spend caps in the kernel"
+      ],
+      "done_when": "both paths go through run.js (one done/changes emitter); full suite + audit green; live smoke",
+      "status": "todo",
+      "log": [
+        "2026-11-16 owner: design review approved, 'build it now end to end, take decisions and proceed with workflow nodes'."
+      ]
+    },
+    {
+      "id": "k3-effect-approvals",
+      "title": "Approvals decided by effect, not by display name",
+      "deps": [
+        "k2-run-kernel"
+      ],
+      "gate": "design-review",
+      "steps": [
+        "action descriptor {tool, engine, effect, sandboxed}",
+        "tool metadata is the one authority",
+        "engines classify at the driver",
+        "permissions.js decides on effects"
+      ],
+      "done_when": "no name splitting in permissions.js; mode matrix test over effects; audit green",
+      "status": "todo",
+      "log": [
+        "2026-11-16 owner: design review approved, 'build it now end to end, take decisions and proceed with workflow nodes'."
+      ]
+    },
+    {
+      "id": "k4-event-log",
+      "title": "Versioned event schema and an append-only event log per run",
+      "deps": [
+        "k2-run-kernel"
+      ],
+      "gate": "design-review",
+      "steps": [
+        "src/events.js: schema + version, emit validated in tests",
+        "NDJSON log per task",
+        "session JSON carries a schema version"
+      ],
+      "done_when": "every emitted event matches the schema in the suite; log written and readable",
+      "status": "todo",
+      "log": [
+        "2026-11-16 owner: design review approved, 'build it now end to end, take decisions and proceed with workflow nodes'."
+      ]
+    },
+    {
+      "id": "k5-evals",
+      "title": "Eval harness: golden tasks scored automatically, per model and engine",
+      "deps": [
+        "k2-run-kernel"
+      ],
+      "gate": "design-review",
+      "steps": [
+        "eval tasks with checkers",
+        "runner reports success/turns/cost",
+        "offline mode with the fake model"
+      ],
+      "done_when": "evals run offline in tests and live on demand with a report",
+      "status": "todo",
+      "log": [
+        "2026-11-16 owner: design review approved, 'build it now end to end, take decisions and proceed with workflow nodes'."
+      ]
+    },
+    {
+      "id": "k6-engine-contracts",
+      "title": "Engine CLI contracts: version check, replayed recorded output",
+      "deps": [
+        "k2-run-kernel"
+      ],
+      "gate": "design-review",
+      "steps": [
+        "known-good versions per CLI, clear notice on unknown",
+        "recorded stream fixtures replayed through translate"
+      ],
+      "done_when": "replay tests per engine; unknown version produces a notice",
+      "status": "todo",
+      "log": [
+        "2026-11-16 owner: design review approved, 'build it now end to end, take decisions and proceed with workflow nodes'."
       ]
     }
   ],

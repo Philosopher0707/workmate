@@ -56,8 +56,9 @@ function retryAfterMs(res, fallback) {
  * returns { content, toolCalls, finishReason, usage }; usage is null when the provider reports none. Transient failures are retried
  * with backoff, but only while nothing has been streamed to the caller yet.
  */
-export async function streamChat(config, { messages, tools, toolChoice, signal, onDelta = () => {}, onRetry = () => {} }) {
+export async function streamChat(config, { messages, tools, toolChoice, signal, cacheUpto, onDelta = () => {}, onRetry = () => {} }) {
   if (!config.apiKey) throw new LLMError("No API key: set OPENROUTER_API_KEY (or WORKMATE_API_KEY).");
+  messages = withCacheBreakpoint(config.model, messages, cacheUpto);
   const body = { model: config.model, messages, stream: true, max_tokens: config.maxTokens };
   const capKey = `${config.apiBase}|${config.model}`;
   const known = affordCap.get(capKey);
@@ -194,4 +195,17 @@ export async function checkModel(config, { signal } = {}) {
     const free = data.filter((m) => String(m.pricing?.prompt) === "0" && String(m.pricing?.completion) === "0" && (m.supported_parameters || []).includes("tools")).map((m) => m.id);
     return { ok: false, checked: true, reason: `${config.model} is not offered by ${new URL(config.apiBase).host} any more`, suggestions: free.slice(0, 5) };
   } catch { return { ok: true, checked: false }; }
+}
+
+/**
+ * Anthropic models (through OpenRouter, "anthropic/…") cache only up to an explicit breakpoint; other providers cache an
+ * unchanged beginning on their own. The system prompt's unchanged part (`cacheUpto` characters, see prompt.js) gets the
+ * breakpoint, so later turns of a task pay the cached rate for it.
+ */
+export function withCacheBreakpoint(model, messages, cacheUpto) {
+  const sys = messages[0];
+  if (!/^anthropic\//.test(String(model)) || !(cacheUpto > 0) || sys?.role !== "system" || typeof sys.content !== "string") return messages;
+  const head = sys.content.slice(0, cacheUpto), tail = sys.content.slice(cacheUpto);
+  const content = [{ type: "text", text: head, cache_control: { type: "ephemeral" } }, ...(tail ? [{ type: "text", text: tail }] : [])];
+  return [{ ...sys, content }, ...messages.slice(1)];
 }
