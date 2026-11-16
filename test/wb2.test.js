@@ -76,6 +76,36 @@ test("/compact replaces older turns with the model's summary, keeps the newest t
   assert.equal(getSession(s.id).messages[0].compacted, true, "saved");
 });
 
+test("a summarized task still shows the user every prompt, and each run's journal lands on its own prompt", async () => {
+  const s = history(5);
+  const at = (d) => new Date(d).toISOString();
+  const runAt = (i, t) => ({ at: at(t), m: i, k: "run", mode: "agent", engine: "workmate" });
+  // A run per question, recorded with the message index of the conversation as it was then.
+  s.activity = [1, 2, 3, 4, 5].map((n) => runAt(2 * (n - 1), 1000 + n));
+  await go([{ content: SUMMARY }], { text: "/compact", session: s });
+  for (let n = 6; n <= 8; n++) { s.activity.push(runAt(s.messages.length, Date.parse(s.compactions[0].at) + n)); s.messages.push({ role: "user", content: `question ${n}` }, { role: "assistant", content: `answer ${n} ` + "x".repeat(3000) }); }
+  await new Promise((r) => setTimeout(r, 5));
+  await go([{ content: SUMMARY }], { text: "/compact", session: s });
+  s.activity.push(runAt(s.messages.length, Date.parse(s.compactions[1].at) + 1));
+  s.messages.push({ role: "user", content: "question 9" }, { role: "assistant", content: "answer 9" });
+  assert.equal(s.compactions.length, 2);
+  assert.ok(!s.messages.some((m) => m.content === "question 1"), "the model's copy is short");
+
+  const { lightSession } = await import("../src/server.js");
+  const v = lightSession(s);
+  // The page's list (public/index.html renderSession): the originals, then the task without the summary's reply.
+  const shown = [...v.earlier, s.messages[0], ...s.messages.slice(2)];
+  const typed = shown.filter((m) => m.role === "user" && !m.compacted).map((m) => m.content);
+  assert.deepEqual(typed, ["1", "2", "3", "4", "5", "/compact", "6", "7", "8", "/compact", "9"].map((n) => (n[0] === "/" ? n : `question ${n}`)), "every prompt, once, in order");
+  const asked = typed.filter((t) => t.startsWith("question"));
+  assert.equal(shown.filter((m) => m.compacted).length, 2, "each summary shown where it was written");
+  assert.ok(!shown.some((m) => /Understood\. I will continue/.test(m.content || "")));
+  const runs = v.activity.filter((x) => x.k === "run");
+  assert.deepEqual(runs.map((x) => shown[x.gm]?.content), asked, "each run's place is its own prompt");
+  assert.equal(new Set(runs.map((x) => x.gm)).size, 9, "no two runs share a place");
+  assert.equal(s.activity[0].gm, undefined, "the stored journal is unchanged");
+});
+
 test("/compact on a short conversation says so and changes nothing", async () => {
   const s = history(1, 100);
   const r = await go([], { text: "/compact", session: s });

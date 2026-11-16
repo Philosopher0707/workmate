@@ -682,7 +682,7 @@ async function loadActivity(focusM) {
   if (data.dropped) out.push(`<div class="small">The oldest ${esc(data.dropped)} entries were not kept (a task keeps its newest 3000).</div>`);
   let run = 0;
   for (const x of data.activity) {
-    if (x.k === "run") { run++; out.push(`<div class="arun" data-m="${esc(x.m)}">Run ${run} · ${esc(new Date(x.at).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }))} · ${esc(x.mode || "")}${x.engine && x.engine !== "workmate" ? ` · on ${esc(ENGINE_META[x.engine]?.name || x.engine)}` : ""}</div>`); continue; }
+    if (x.k === "run") { run++; out.push(`<div class="arun" data-m="${esc(x.gm ?? x.m)}">Run ${run} · ${esc(new Date(x.at).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }))} · ${esc(x.mode || "")}${x.engine && x.engine !== "workmate" ? ` · on ${esc(ENGINE_META[x.engine]?.name || x.engine)}` : ""}</div>`); continue; }
     if (!keep(x)) continue;
     out.push(`<div class="aent ${x.k === "error" || x.ok === false ? "bad" : ""}">${actLine(x)}</div>`);
   }
@@ -762,8 +762,11 @@ function renderSession(s) {
   subcards.clear();
   if (!s.messages.length) { emptyState(); renderTodos([]); return; }
   $("#log").innerHTML = ""; pinned = true;
+  // A summarized task: the model gets the summary, the page shows everything (the server sends the archived originals
+  // as s.earlier; the journal's s.activity[].gm are places in this full list). The summary's "Understood" reply is not shown.
+  const msgs = s.earlier?.length ? [...s.earlier, s.messages[0], ...s.messages.slice(s.messages[0]?.compacted ? 2 : 1)] : s.messages;
   const results = new Map();
-  for (const m of s.messages) if (m.role === "tool") results.set(m.tool_call_id, m.content);
+  for (const m of msgs) if (m.role === "tool") results.set(m.tool_call_id, m.content);
   // The journal (src/journal.js) gives each step who allowed it, how long it took and whether it worked, each run its
   // end line, and an engine's steps (its messages hold only the answer). Tasks from before the journal show less.
   const act = s.activity || [];
@@ -771,7 +774,7 @@ function renderSession(s) {
   const runs = new Map();
   let open = null;
   for (const x of act) {
-    if (x.k === "run") { open = { m: x.m, engine: x.engine, entries: [] }; runs.set(x.m, open); continue; }
+    if (x.k === "run") { open = { m: x.gm ?? x.m, engine: x.engine, entries: [] }; runs.set(open.m, open); continue; }
     if (open) open.entries.push(x);
     if (x.k === "tool" && x.id) tmeta.set(x.id, x);
   }
@@ -791,7 +794,8 @@ function renderSession(s) {
   };
   let prev = null;
   const enginesShown = new Set();
-  s.messages.forEach((m, i) => {
+  msgs.forEach((m, i) => {
+    if (m.role === "note") { add(`<i>${esc(m.content)}</i>`, "small"); return; }
     const run = runFor(i);
     if (run !== prev) { endRun(prev); prev = run; }
     if (m.role === "user") {

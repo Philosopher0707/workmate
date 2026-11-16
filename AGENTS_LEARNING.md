@@ -506,3 +506,13 @@ remove the file a test checks before it runs.
   Zen's free models with its own loop. · Rule now: free Zen models are reached through the OpenCode engine (ACP);
   the Zen key-account path is for paid keys. OpenCode's `acp` runs its tools in its own process even with a
   background `opencode serve --service` running, so the OS sandbox holds a read-only run (checked live).
+
+## 2026-11-17 · prompts vanished from long tasks (compaction, display, journal index)
+- What happened: the owner saw their prompts disappear after a while; only the agent's work remained. A real task
+  (cea89f92) had been summarized 15 times and showed 7 of 44 prompts.
+- Cause: compaction replaced the older `session.messages` with a summary, and the page drew the conversation from
+  the same list the model gets. The journal's `m` (message index at run start) also went stale after each
+  compaction, so run lines collided (Map keyed by m) and landed on the wrong messages.
+- Rule now: what the model gets and what the user sees are separate. The page and the export rebuild the full
+  conversation from the compaction archives (`fullConversation` in src/compact.js); journal entries get `gm`, their
+  place in that list. Tests: wb2.test.js "a summarized task still shows…", scripts/ui-check-compacted.mjs.

@@ -11,6 +11,7 @@ import { COMMANDS } from "./commands.js";
 import { MODES } from "./agent.js";
 import { createApp } from "./app.js";
 import { listChanges, fileDiff, undoChanges, pruneCheckpoints } from "./checkpoints.js";
+import { fullConversation, journalForPage } from "./compact.js";
 import { scrubStoredSessions, saveSession, rebindWorkspace, createSession, getSession, listSessions, updateSessionMeta, applyMeta, deleteSession, restoreSession, pruneTrash, sessionMarkdown, markInterruptedRuns, eventLogFile } from "./sessions.js";
 import { automationUpdate, dueAutomations, loadAutomations, recordRun, checkOnline } from "./automations.js";
 import { listAllSkills, setSkillEnabled } from "./skills.js";
@@ -45,8 +46,12 @@ const PAGE_CSP = "default-src 'self'; script-src 'self' 'unsafe-inline'; style-s
 /** A task without its heavy parts: sub-agent transcripts (fetched one at a time) and the full last prompt. */
 export function lightSession(s) {
   const lp = s.lastPrompt;
+  // Compaction shortens what the model gets, not what the user sees: the archived originals come back as `earlier`,
+  // and journal entries carry their place in that full list (`gm`).
+  const full = s.compactions?.length ? fullConversation(s) : null;
   return {
     ...s,
+    ...(full ? { earlier: full.earlier, activity: journalForPage(s.activity, full.globalIndex) } : {}),
     ...(s.subagents ? { subagents: s.subagents.map(({ transcript, ...r }) => ({ ...r, hasTranscript: Boolean(transcript) })) } : {}),
     ...(lp ? { lastPrompt: { at: lp.at, model: lp.model, engine: lp.engine, turn: lp.turn, chars: String(lp.system || "").length } } : {}),
   };
@@ -359,7 +364,8 @@ export async function startServer({ workspace, config, port = 4317, host = "127.
         // The task's journal (src/journal.js); a running task's live copy, so the Activity panel follows the run.
         if (req.method === "GET" && action === "activity") {
           const live = runs.get(id)?.session || session;
-          return json(res, 200, { activity: live.activity || [], dropped: live.activityDropped || 0, running: runs.has(id) });
+          const activity = live.compactions?.length ? journalForPage(live.activity, fullConversation(live, { messages: false }).globalIndex) : live.activity || [];
+          return json(res, 200, { activity, dropped: live.activityDropped || 0, running: runs.has(id) });
         }
         if (req.method === "GET" && action === "context") {
           const live = runs.get(id)?.session || session;
@@ -406,7 +412,8 @@ export async function startServer({ workspace, config, port = 4317, host = "127.
         if (req.method === "GET" && action === "export") {
           const name = (session.title || "task").replace(/[^\w.-]+/g, "-").slice(0, 60) || "task";
           res.writeHead(200, { "content-type": "text/markdown; charset=utf-8", "content-disposition": `attachment; filename="${name}.md"` });
-          return res.end(sessionMarkdown(session));
+          const earlier = session.compactions?.length ? fullConversation(session).earlier : [];
+          return res.end(sessionMarkdown(earlier.length ? { ...session, messages: [...earlier, session.messages[0], ...session.messages.slice(session.messages[0]?.compacted ? 2 : 1)] } : session));
         }
         // The task's event log (src/eventlog.js): every run's events in order, secrets already masked.
         if (req.method === "GET" && action === "eventlog") {
