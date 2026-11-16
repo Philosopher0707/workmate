@@ -1,0 +1,103 @@
+// Antigravity over ACP (`agy acp`, src/acp.js; 2026-11-16): WorkMate's identity as a system-prompt addition, its tools as
+// the session's MCP server, Plan mode set and enforced, the run's one approval covering the engine's questions, a resumed
+// conversation loaded by id (its replay not shown again), and a fresh start with the handover when it cannot be loaded.
+import { test, after } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { tempDirs, testConfig } from "./helpers.js";
+import { runTurn } from "../src/agent.js";
+import { createSession, getSession } from "../src/sessions.js";
+import { startServer } from "../src/server.js";
+import { forgetEngineVersions } from "../src/engines.js";
+
+const dirs = tempDirs();
+process.env.FAKE_AGY_VERSION = "1.5.9"; // ACP needs agy 1.5.9 or later (older keeps the print mode)
+const FIX = path.join(path.dirname(fileURLToPath(import.meta.url)), "fixtures");
+const config = { ...testConfig("http://127.0.0.1:9/v1"), antigravityBin: path.join(FIX, "fake-agy.cjs"), engineSandbox: false };
+// The bridge needs the daemon's address (WorkMate's tools reach engines through it).
+const srv = await startServer({ workspace: dirs.workspace, config, port: 0, scheduler: false, mcp: false, channels: false });
+after(async () => { await srv.close(); dirs.cleanup(); });
+const rec = () => JSON.parse(fs.readFileSync(path.join(dirs.workspace, "fake-agy-acp.json"), "utf8"));
+const go = async (text, { session, mode = "agent", approve = async () => true } = {}) => {
+  const s = session || Object.assign(createSession(dirs.workspace), { engine: "antigravity" });
+  const events = []; const asked = [];
+  const outcome = await runTurn({ session: s, text, mode, config, emit: (e) => events.push(e), approve: async (r) => { asked.push(r.name); return approve(r); }, ask: async () => "" });
+  return { s, events, asked, outcome };
+};
+
+test("a new conversation: WorkMate's identity as a system-prompt addition, its tools mounted, steps and answer translated", async () => {
+  const { s, events, outcome } = await go("read the note");
+  assert.equal(outcome, "completed");
+  const r = rec();
+  assert.deepEqual(r.args, ["acp"]);
+  assert.match(r.new._meta.antigravity.systemPrompt.append, /^You are WorkMate[\s\S]*running on Antigravity[\s\S]*MCP server "workmate"/);
+  assert.equal(r.new.mcpServers[0].name, "workmate");
+  assert.ok(r.new.mcpServers[0].env.some((e) => e.name === "ELECTRON_RUN_AS_NODE"));
+  assert.ok(!r.new.mcpServers[0].args.join(" ").match(/[0-9a-f]{48}/), "no token in the server definition");
+  assert.equal(r.prompt, "read the note", "the message is the user's own text (the identity travels separately)");
+  assert.equal(r.mode, "default", "an approved run keeps the engine's own mode");
+  assert.deepEqual(events.filter((e) => e.type === "tool_call").map((e) => e.name), ["view_file"]);
+  assert.ok(events.some((e) => e.type === "tool_result" && e.ok && e.output === "hello"));
+  assert.ok(events.some((e) => e.type === "todos" && e.todos[0].content === "read the note"));
+  assert.ok(events.some((e) => e.type === "usage" && e.engine === "antigravity" && e.input === 120 && e.output === 35));
+  assert.equal(s.messages.at(-1).content, "The note says hello.");
+  assert.deepEqual(getSession(s.id).engineSession, { engine: "antigravity", account: "antigravity:system", id: "acp-sess-1", upto: 2 });
+
+  // The next turn loads that conversation by id; what it replays while loading is not shown again.
+  const next = await go("and then?", { session: getSession(s.id) });
+  assert.equal(rec().loaded, "acp-sess-1");
+  assert.ok(!next.events.some((e) => e.type === "text" && /OLD REPLAYED/.test(e.delta)));
+  assert.equal(next.s.messages.at(-1).content, "continued acp-sess-1");
+});
+
+test("a conversation that cannot be loaded starts fresh, with the task's conversation handed over", async () => {
+  const s = Object.assign(createSession(dirs.workspace), { engine: "antigravity" });
+  s.messages.push({ role: "user", content: "earlier question" }, { role: "assistant", content: "earlier answer" });
+  s.engineSession = { engine: "antigravity", account: "antigravity:system", id: "gone", upto: 2 };
+  const { events, outcome } = await go("next", { session: s });
+  assert.equal(outcome, "completed");
+  assert.ok(events.some((e) => e.type === "notice" && /could not be continued \(session not found\)/.test(e.message)));
+  assert.match(rec().prompt, /<workmate_context>[\s\S]*earlier question[\s\S]*earlier answer[\s\S]*<\/workmate_context>\s*next$/);
+});
+
+test("Plan mode: the session is set to plan and a change it asks for is refused without asking anyone", async () => {
+  const { asked, outcome, s } = await go("WRITEPERM please", { mode: "plan" });
+  assert.equal(outcome, "completed");
+  assert.equal(rec().mode, "plan");
+  assert.deepEqual(asked, []);
+  assert.equal(fs.existsSync(path.join(dirs.workspace, "acp-wrote.txt")), false);
+  assert.equal(s.messages.at(-1).content, "I was not allowed to write.");
+});
+
+test("Agent mode: the run's one approval covers the engine's questions; declined, it runs read-only in plan mode", async () => {
+  const declined = await go("WRITEPERM please", { approve: async () => false });
+  assert.deepEqual(declined.asked, ["Antigravity · run"]);
+  assert.equal(rec().mode, "plan");
+  assert.equal(fs.existsSync(path.join(dirs.workspace, "acp-wrote.txt")), false);
+  const approved = await go("WRITEPERM please");
+  assert.deepEqual(approved.asked, ["Antigravity · run"], "asked once for the run, not again for the write");
+  assert.equal(fs.readFileSync(path.join(dirs.workspace, "acp-wrote.txt"), "utf8"), "acp\n");
+  assert.ok(approved.events.some((e) => e.type === "changes" && e.files.some((f) => f.path === "acp-wrote.txt")), "the write is in the Changes card");
+  fs.rmSync(path.join(dirs.workspace, "acp-wrote.txt"));
+});
+
+test("WorkMate's tools: Antigravity calls present_files through the bridge; WorkMate shows it once", async () => {
+  const { events, outcome } = await go("WMTOOLS");
+  assert.equal(outcome, "completed");
+  assert.ok(rec().tools.includes("present_files") && rec().tools.includes("memory_write"));
+  assert.deepEqual(events.find((e) => e.type === "present_files")?.paths, ["note-acp.md"]);
+  const rows = events.filter((e) => e.type === "tool_call").map((e) => e.name);
+  assert.deepEqual(rows, ["present_files"], "the engine's mcp_workmate_ row is dropped; WorkMate's own row stays");
+});
+
+test("an older agy keeps the print mode (ACP was checked on 1.5.9)", async () => {
+  process.env.FAKE_AGY_VERSION = "1.4.12"; forgetEngineVersions();
+  try {
+    const { outcome } = await go("read the note");
+    assert.equal(outcome, "completed");
+    const call = JSON.parse(fs.readFileSync(path.join(dirs.workspace, "fake-agy-call.json"), "utf8"));
+    assert.equal(call.args[0], "-p");
+  } finally { process.env.FAKE_AGY_VERSION = "1.5.9"; forgetEngineVersions(); }
+});

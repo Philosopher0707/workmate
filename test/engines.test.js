@@ -126,7 +126,7 @@ test("the daemon lists installed engines and a task's engine is set through the 
 });
 
 test("Antigravity engine: tool steps, streamed text and resume through --conversation", async () => {
-  const cfg = { antigravityBin: path.join(FIX, "fake-agy.cjs") };
+  const cfg = { antigravityBin: path.join(FIX, "fake-agy.cjs"), antigravityProtocol: "print" } // the print mode (ACP: test/acp.test.js);
   const { s, events, outcome } = await run("antigravity", "read the note", { cfg, approve: async () => true });
   assert.equal(outcome, "completed");
   assert.deepEqual(events.filter((e) => e.type === "tool_call").map((e) => [e.name, e.args.path]), [["view_file", "note.txt"]]);
@@ -146,7 +146,7 @@ test("Antigravity engine: tool steps, streamed text and resume through --convers
 });
 
 test("Antigravity engine: records file changes, provides fallback output for write/edit, and checkpoint is recorded", async () => {
-  const cfg = { antigravityBin: path.join(FIX, "fake-agy.cjs") };
+  const cfg = { antigravityBin: path.join(FIX, "fake-agy.cjs"), antigravityProtocol: "print" } // the print mode (ACP: test/acp.test.js);
   try {
     const { s, events, outcome } = await run("antigravity", "WRITE_AND_EDIT please", { cfg, approve: async () => true });
     assert.equal(outcome, "completed");
@@ -225,14 +225,14 @@ test("Claude Code changes reach the Changes card (old content kept when the Writ
 });
 
 test("Antigravity: an ERROR result (real shape: bad model) is a failed run with agy's own message", async () => {
-  const cfg = { antigravityBin: path.join(FIX, "fake-agy.cjs") };
+  const cfg = { antigravityBin: path.join(FIX, "fake-agy.cjs"), antigravityProtocol: "print" } // the print mode (ACP: test/acp.test.js);
   const { events, outcome } = await run("antigravity", "BADMODEL", { cfg });
   assert.equal(outcome, "error");
   assert.match(events.find((e) => e.type === "error").message, /invalid model selection/);
 });
 
 test("an engine that macOS kills at start is explained, not shown as a bare failure", async () => {
-  const cfg = { antigravityBin: path.join(FIX, "fake-agy.cjs") };
+  const cfg = { antigravityBin: path.join(FIX, "fake-agy.cjs"), antigravityProtocol: "print" } // the print mode (ACP: test/acp.test.js);
   const { events, outcome } = await run("antigravity", "KILLME", { cfg });
   assert.equal(outcome, "error");
   assert.match(events.find((e) => e.type === "error").message, /could not start: macOS refused to run its program/);
@@ -315,7 +315,7 @@ test("engines without per-action questions get one WorkMate approval per run (Wo
 });
 
 test("Antigravity unapproved run: the OS blocks writes to the workspace (macOS), an approved run can write", { skip: process.platform !== "darwin" }, async () => {
-  const cfg = { antigravityBin: path.join(FIX, "fake-agy.cjs") };
+  const cfg = { antigravityBin: path.join(FIX, "fake-agy.cjs"), antigravityProtocol: "print" } // the print mode (ACP: test/acp.test.js);
   const out = path.join(dirs.root, "probe-result.txt");
   const callFile = path.join(dirs.root, "agy-call.json");
   process.env.FAKE_AGY_PROBE_FILE = out; process.env.FAKE_AGY_CALL_FILE = callFile;

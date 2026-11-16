@@ -9,6 +9,7 @@ import os from "node:os";
 import path from "node:path";
 import { childPath } from "./config.js";
 import { engineGuidelinesParts, engineReminder, contextHandoff } from "./prompt.js";
+import { createAcpClient, acpMcpServers } from "./acp.js";
 import { openBridge, bridgeAvailable, isBridgeToolName, BRIDGE_SERVER, BRIDGE_TOOLS } from "./bridge.js";
 import { engineSubagents, keepSubagent } from "./subagents.js";
 import { argSummary } from "./journal.js";
@@ -76,6 +77,7 @@ export function findBinary(id, config = {}) {
 // Engines change their headless output between releases without notice (Antigravity's once changed and the old parser read
 // none of it), so a run on a version outside this range says so, and output WorkMate cannot read at all is an error.
 export const TESTED_VERSIONS = { claude: ["2.1.292", "2.1.311"], codex: ["0.166.0", "0.166.0"], copilot: ["1.0.107", "1.0.112"], antigravity: ["1.4.12", "1.5.9"] };
+const ACP_MIN_AGY = [1, 5, 9];
 const parseVersion = (text) => { const m = /(\d+)\.(\d+)\.(\d+)/.exec(String(text || "")); return m ? m.slice(1, 4).map(Number) : null; };
 const cmpVersion = (a, b) => { for (let i = 0; i < 3; i++) if (a[i] !== b[i]) return a[i] - b[i]; return 0; };
 
@@ -153,7 +155,7 @@ const text = (c) => (typeof c === "string" ? c : Array.isArray(c) ? c.map((x) =>
  */
 // Engines that can mount WorkMate's tools for one run (an MCP server given on the command line). Antigravity (agy 1.5)
 // has only a persistent `agy mcp add`, which would change the user's own setup, and WorkBuddy is not verified.
-export const MOUNTS_TOOLS = new Set(["claude", "codex", "copilot"]);
+export const MOUNTS_TOOLS = new Set(["claude", "codex", "copilot", "antigravity"]); // antigravity: over ACP only
 const toml = (v) => JSON.stringify(v); // a JSON string or array of strings is valid TOML for codex -c
 
 /**
@@ -187,6 +189,10 @@ export function engineArgs(id, { mode, config, resumeId, prompt, workspace, guid
     const server = mcp ? [`mcp_servers.${BRIDGE_SERVER}.command=${toml(mcp.server.command)}`, `mcp_servers.${BRIDGE_SERVER}.args=${toml(mcp.server.args)}`, `mcp_servers.${BRIDGE_SERVER}.env={${Object.entries(mcp.server.env).map(([k, v]) => `${k}=${toml(v)}`).join(",")}}`, `mcp_servers.${BRIDGE_SERVER}.tool_timeout_sec=3600`, `mcp_servers.${BRIDGE_SERVER}.startup_timeout_sec=20`].flatMap((c) => ["-c", c]) : [];
     const common = ["--json", "--skip-git-repo-check", "-c", `sandbox_mode="${sandbox}"`, ...(guidelines ? ["-c", `developer_instructions=${toml(guidelines)}`] : []), ...server, ...(config.codexModel ? ["-m", config.codexModel] : [])];
     return { args: resumeId ? ["exec", "resume", resumeId, ...common, prompt] : ["exec", ...common, "-C", workspace, prompt], stdin: null };
+  }
+  if (id === "antigravity" && config.antigravityProtocol !== "print") {
+    // ACP (agy acp, src/acp.js): the session is set up over stdin (identity, WorkMate's tools, mode, model); see runEngineTurn.
+    return { args: ["acp"], stdin: "", keepStdinOpen: true, acp: true };
   }
   if (id === "antigravity") {
     const approvedRun = mode === "agent" && (full || runApproved);
@@ -272,6 +278,11 @@ const ENGINE_EFFECTS = {
   },
   copilot: { read: ["view", "glob", "grep", "list"], edit: ["create", "edit", "str_replace", "str_replace_editor", "apply_patch"], shell: ["shell", "bash"], network: ["web_fetch"] },
 };
+/** An ACP tool kind (read, edit, delete, move, search, execute, think, fetch, switch_mode, other) in WorkMate's terms. */
+export function acpEffect(kind) {
+  return { read: "read", search: "read", think: "read", edit: "edit", delete: "edit", move: "edit", execute: "shell_outside", fetch: "network" }[kind] || "unknown";
+}
+
 export function engineEffect(engine, toolName) {
   const name = String(toolName || "");
   if (/^mcp__workmate__/.test(name)) return "read"; // WorkMate's own tools: each call is gated again by WorkMate (bridge)
@@ -513,13 +524,19 @@ export async function runEngineTurn({ engine, session, text: prompt, mode = "age
     emit({ type: "notice", message: `${label} ${vs.version || `(version not readable: ${String(version || "none").slice(0, 40)})`} is ${vs.status === "older" ? "older" : vs.status === "newer" ? "newer" : "not a version"} than WorkMate was checked with (${vs.tested.join(" to ")}). It should still work; if its steps or answer look wrong, its output format may have changed.` });
     emit({ type: "diagnostic", kind: "engine_version", engine, version: vs.version || null, status: vs.status });
   }
+  // ACP was checked live on agy 1.5.9; an older agy (or one whose version cannot be read) keeps the proven print mode.
+  if (engine === "antigravity" && config.antigravityProtocol !== "print") {
+    const v = parseVersion(version);
+    if (!v || cmpVersion(v, ACP_MIN_AGY) < 0) config = { ...config, antigravityProtocol: "print" };
+  }
   // What the engine has not seen of this task: all of it when it starts fresh, else what happened since its turn.
   const fromIndex = resumeId ? (session.engineSession.upto ?? session.messages.length - 1) : 0;
   const handoff = contextHandoff(session.messages, { fromIndex, engineLabel: label });
   if (handoff) emit({ type: "notice", message: `${label} receives this task's earlier conversation${resumeId ? " since its last turn" : ""}.` });
   // WorkMate's own tools for this run (src/bridge.js), for engines that can mount them. Opened just before the engine
   // starts and closed when it exits, so a run that never starts leaves no open door.
-  const mountTools = Boolean(workmateTools && MOUNTS_TOOLS.has(engine) && session.workspace && bridgeAvailable());
+  const overAcp = engine === "antigravity" && config.antigravityProtocol !== "print";
+  const mountTools = Boolean(workmateTools && MOUNTS_TOOLS.has(engine) && (engine !== "antigravity" || overAcp) && session.workspace && bridgeAvailable());
   const built = engineGuidelinesParts({ workspace: session.workspace, mode, config, engineLabel: label, tools: mountTools, projectFile: engine === "antigravity" });
   const guidelines = built.text;
   const allowed = new Set(session.allowedTools || []);
@@ -545,7 +562,7 @@ export async function runEngineTurn({ engine, session, text: prompt, mode = "age
     try { bridge = openBridge({ session, mode, workspace: session.workspace, config, emit, approve, ask, signal, label, execute: workmateTools.execute, toolsForMode: workmateTools.toolsForMode }); }
     catch (err) { emit({ type: "notice", message: `WorkMate's own tools could not be given to ${label} this time: ${err.message}` }); }
   }
-  const { args, stdin, keepStdinOpen } = engineArgs(engine, { mode, config, resumeId, prompt: handoff + prompt, workspace: session.workspace, guidelines, runApproved, mcp: bridge, reminder: engineReminder({ engineLabel: label, tools: mountTools }) });
+  const { args, stdin, keepStdinOpen, acp: acpMode } = engineArgs(engine, { mode, config, resumeId, prompt: handoff + prompt, workspace: session.workspace, guidelines, runApproved, mcp: bridge, reminder: engineReminder({ engineLabel: label, tools: mountTools }) });
   const st = { tools: new Map(), sessionId: null, final: "", outcome: null, error: null, recorder, workspace: session.workspace, onSubDone: (rec) => keepSubagent(session, rec) };
   let launch = enforce ? sandboxed(run, session.workspace) : run;
   // Copilot always runs in the OS sandbox: writes only in the workspace (none when read-only) and its own state folder; it signs in through
@@ -558,6 +575,35 @@ export async function runEngineTurn({ engine, session, text: prompt, mode = "age
   const bridgeEnv = bridge && engine === "claude" ? { MCP_TOOL_TIMEOUT: String(3600_000) } : {};
   const child = spawn(launch.cmd, [...launch.prefix, ...args], { cwd: session.workspace, env: { ...childEnv(), ...run.env, ...accountEnv, ...bridgeEnv }, stdio: [stdin == null ? "ignore" : "pipe", "pipe", "pipe"], detached: true });
   if (stdin != null) { child.stdin.on("error", () => {}); if (keepStdinOpen) child.stdin.write(stdin); else child.stdin.end(stdin); }
+  // An ACP engine (Antigravity): WorkMate's identity goes in as a system-prompt addition, its tools as the session's MCP
+  // server, the engine's per-action questions become approval cards (or follow the run's one approval), and a resumed
+  // conversation is loaded by id. When the turn's answer arrives, input is closed and the process ends.
+  let acp = null;
+  if (acpMode) {
+    st.writeStarted = (id, p, tool) => writeStarted(st, id, p, tool);
+    st.writeEnded = (id) => writeEnded(st, id);
+    const approvedRun = mode === "agent" && (config.engineApproval === "full" || runApproved);
+    acp = createAcpClient({
+      write: (o) => { try { child.stdin.write(`${JSON.stringify(o)}\n`); } catch { /* gone */ } },
+      setup: {
+        engine, label, cwd: session.workspace, prompt: handoff + prompt, systemPrompt: guidelines, resumeId,
+        fallbackPrompt: contextHandoff(session.messages, { fromIndex: 0, engineLabel: label }) + prompt,
+        mcpServers: acpMcpServers(BRIDGE_SERVER, bridge?.server), modeId: approvedRun ? null : "plan", model: config.antigravityModel || null,
+      },
+      hooks: {
+        st, emit: (ev) => engineEmit(ev), onNotice: (message) => emit({ type: "notice", message }),
+        onDone: () => { try { child.stdin.end(); } catch { /* gone */ } setTimeout(() => stop(), 3000).unref(); },
+        onPermission: async (p) => {
+          const tc = p.toolCall || {};
+          const opt = (kind) => (p.options || []).find((o) => o.kind === kind) || null;
+          // Reading always passes. A change passes only under the run's approval (asked once, above): Plan/Ask mode, a
+          // declined run and a run nobody could approve are read-only, so the engine is refused without asking again.
+          if (acpEffect(tc.kind) === "read") return opt("allow_once");
+          return approvedRun ? opt("allow_once") : opt("reject_once");
+        },
+      },
+    });
+  }
   // Claude Code's permission questions (control_request can_use_tool) become WorkMate approval cards.
   const answerControl = async (e) => {
     const r = e.request || {};
@@ -598,6 +644,7 @@ export async function runEngineTurn({ engine, session, text: prompt, mode = "age
   let stopped = false;
   const stop = () => { if (stopped) return; stopped = true; killGroup("SIGTERM"); setTimeout(() => killGroup("SIGKILL"), KILL_GRACE_MS).unref(); };
   signal?.addEventListener("abort", stop, { once: true });
+  if (acp) { signal?.addEventListener("abort", () => acp.cancel(), { once: true }); acp.start().catch((err) => { st.error = err.message; stop(); }); }
   const limit = setTimeout(() => { st.error = `stopped after ${config.engineMaxMinutes || DEFAULT_MAX_MINUTES} minutes`; stop(); }, (config.engineMaxMinutes || DEFAULT_MAX_MINUTES) * 60000);
   // A call to WorkMate's own tools is shown once, by WorkMate (with who allowed it); the engine's report of it is dropped.
   const bridged = new Set();
@@ -615,6 +662,7 @@ export async function runEngineTurn({ engine, session, text: prompt, mode = "age
       if (!line.startsWith("{")) continue;
       let e;
       try { e = JSON.parse(line); } catch { continue; }
+      if (acp) { acp.feed(e); continue; }
       if (e.type === "control_request") { answerControl(e); continue; }
       // Only work run in the background starts a follow-up turn; a foreground sub-agent reports inside its own turn.
       if (e.type === "system" && e.subtype === "task_started" && e.task_id && e.is_backgrounded) { bg.pending.add(e.task_id); bg.known.add(e.task_id); }

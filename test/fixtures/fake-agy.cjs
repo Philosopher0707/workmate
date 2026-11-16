@@ -4,7 +4,82 @@
 // user_input|agent_response|tool, text_delta, tool_info) and a terminal result (status SUCCESS|ERROR).
 const fs = require("node:fs");
 const args = process.argv.slice(2);
-if (args[0] === "--version") { console.log("1.4.12"); process.exit(0); }
+if (args[0] === "--version") { console.log(process.env.FAKE_AGY_VERSION || "1.4.12"); process.exit(0); }
+// `agy acp` (1.5.9): an ACP server over stdio, with the shapes recorded live on 2026-11-16 (session/new → modes, tool_call
+// with kind/title/locations/rawInput, agent_message_chunk, prompt result with stopReason and usage).
+if (args[0] === "acp") {
+  const { spawn } = require("node:child_process");
+  const path = require("node:path");
+  const rec = { args, mode: "default" };
+  const save = () => { try { fs.writeFileSync(process.env.FAKE_AGY_CALL_FILE || "fake-agy-acp.json", JSON.stringify(rec)); } catch { /* read-only run */ } };
+  const send = (m) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...m }) + "\n");
+  const update = (sessionId, u) => send({ method: "session/update", params: { sessionId, update: u } });
+  let nextId = 1000; const waiting = new Map();
+  const ask = (method, params) => new Promise((r) => { const id = ++nextId; waiting.set(id, r); send({ id, method, params }); });
+  const say = (sid, t) => update(sid, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: t } });
+  async function turn(sid, text) {
+    rec.prompt = text; save();
+    update(sid, { sessionUpdate: "user_message_chunk", content: { type: "text", text } });
+    update(sid, { sessionUpdate: "agent_thought_chunk", content: { type: "text", text: "Thinking about it." } });
+    if (/WRITEPERM/.test(text)) {
+      const file = path.resolve("acp-wrote.txt");
+      const tc = { toolCallId: "call_w1", title: "File acp-wrote.txt", kind: "edit", locations: [{ path: file }], rawInput: { Path: file, Content: "acp\n" } };
+      const answer = await ask("session/request_permission", { sessionId: sid, toolCall: tc, options: [{ optionId: "allow", name: "Allow", kind: "allow_once" }, { optionId: "reject", name: "Reject", kind: "reject_once" }] });
+      const allowed = answer.result?.outcome?.optionId === "allow";
+      update(sid, { sessionUpdate: "tool_call", ...tc, name: "write_file", status: "in_progress" });
+      if (allowed) fs.writeFileSync(file, "acp\n");
+      update(sid, { sessionUpdate: "tool_call_update", toolCallId: "call_w1", status: allowed ? "completed" : "failed", content: [{ type: "content", content: { type: "text", text: allowed ? "written" : "rejected" } }] });
+      say(sid, allowed ? "Wrote acp-wrote.txt." : "I was not allowed to write.");
+    } else if (/WMTOOLS/.test(text)) {
+      const srv = rec.new.mcpServers.find((x) => x.name === "workmate");
+      const env = Object.fromEntries((srv.env || []).map((e) => [e.name, e.value]));
+      const child = spawn(srv.command, srv.args, { env: { ...process.env, ...env }, stdio: ["pipe", "pipe", "inherit"] });
+      let b = ""; const got = new Map(); let n = 0;
+      child.stdout.on("data", (d) => { b += d; let i; while ((i = b.indexOf("\n")) >= 0) { const m = JSON.parse(b.slice(0, i)); b = b.slice(i + 1); got.get(m.id)?.(m); } });
+      const rpc = (method, params) => new Promise((r) => { const id = ++n; got.set(id, r); child.stdin.write(JSON.stringify({ jsonrpc: "2.0", id, method, params }) + "\n"); });
+      await rpc("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "fake-agy", version: "1" } });
+      const list = await rpc("tools/list", {});
+      fs.writeFileSync("note-acp.md", "deliverable\n");
+      update(sid, { sessionUpdate: "tool_call", toolCallId: "call_m1", name: "mcp_workmate_present_files", title: "present_files", kind: "other", status: "in_progress", rawInput: { paths: ["note-acp.md"] } });
+      const res = await rpc("tools/call", { name: "present_files", arguments: { paths: ["note-acp.md"] } });
+      update(sid, { sessionUpdate: "tool_call_update", toolCallId: "call_m1", status: "completed", content: [{ type: "content", content: { type: "text", text: res.result?.content?.[0]?.text || "" } }] });
+      child.stdin.end();
+      rec.tools = list.result.tools.map((t) => t.name); save();
+      say(sid, "Presented it.");
+    } else {
+      update(sid, { sessionUpdate: "tool_call", toolCallId: "call_r1", name: "view_file", title: "note.txt", kind: "read", status: "in_progress", rawInput: { path: "note.txt" } });
+      update(sid, { sessionUpdate: "tool_call_update", toolCallId: "call_r1", status: "completed", content: [{ type: "content", content: { type: "text", text: "hello" } }] });
+      update(sid, { sessionUpdate: "plan", entries: [{ content: "read the note", status: "completed" }] });
+      say(sid, rec.loaded ? `continued ${sid}` : "The note ");
+      if (!rec.loaded) say(sid, "says hello.");
+    }
+    return { stopReason: "end_turn", usage: { inputTokens: 120, outputTokens: 30, thoughtTokens: 5, totalTokens: 155 } };
+  }
+  let buf = "";
+  process.stdin.on("data", async (d) => {
+    buf += d; let i;
+    while ((i = buf.indexOf("\n")) >= 0) {
+      const line = buf.slice(0, i); buf = buf.slice(i + 1); if (!line.trim()) continue;
+      const m = JSON.parse(line);
+      if (m.id !== undefined && !m.method) { waiting.get(m.id)?.(m); continue; }
+      if (m.method === "initialize") send({ id: m.id, result: { protocolVersion: 1, agentCapabilities: { loadSession: true }, agentInfo: { name: "Antigravity ACP Server", version: "1.5.9" } } });
+      else if (m.method === "session/new") { rec.new = m.params; save(); send({ id: m.id, result: { sessionId: "acp-sess-1", modes: { currentModeId: "default", availableModes: [{ id: "default" }, { id: "plan" }] } } }); }
+      else if (m.method === "session/load") {
+        if (m.params.sessionId === "gone") { send({ id: m.id, error: { code: -32002, message: "session not found" } }); continue; }
+        rec.loaded = m.params.sessionId; rec.new = m.params; save();
+        update(m.params.sessionId, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "OLD REPLAYED TEXT" } });
+        send({ id: m.id, result: {} });
+      }
+      else if (m.method === "session/set_mode") { rec.mode = m.params.modeId; save(); send({ id: m.id, result: {} }); }
+      else if (m.method === "session/set_config_option") { rec.model = m.params.value; save(); send({ id: m.id, result: {} }); }
+      else if (m.method === "session/prompt") { const text = m.params.prompt.map((p) => p.text).join(""); turn(m.params.sessionId, text).then((r) => send({ id: m.id, result: r })); }
+      else if (m.method === "session/cancel") { rec.cancelled = true; save(); }
+      else if (m.id !== undefined) send({ id: m.id, error: { code: -32601, message: "unknown " + m.method } });
+    }
+  });
+  process.stdin.on("end", () => process.exit(0));
+  return;
+}
 const prompt = args[args.indexOf("-p") + 1];
 const conv = args.includes("--conversation") ? args[args.indexOf("--conversation") + 1] : null;
 const callFile = process.env.FAKE_AGY_CALL_FILE || "fake-agy-call.json";

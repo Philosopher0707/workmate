@@ -16,7 +16,7 @@ export const BRIDGE_TOOLS = ["present_files", "ask_user", "ask_form", "memory_wr
 export const BRIDGE_SERVER = "workmate";
 export const MCP_SCRIPT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "bin", "workmate-mcp.js");
 // The engine's own row for a call to these tools is dropped: WorkMate's row (with who allowed it) is the one shown.
-export const isBridgeToolName = (name) => /^(mcp__workmate__|workmate[.\-/_])/.test(String(name || ""));
+export const isBridgeToolName = (name) => /^(mcp__workmate__|mcp_workmate_|workmate[.\-/_])/.test(String(name || "")); // Claude Code, Antigravity, Copilot/Codex spellings
 
 let baseUrl = null;
 const runs = new Map(); // token -> run context

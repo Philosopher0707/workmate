@@ -93,12 +93,14 @@ test("every engine is told it is WorkMate, through its strongest channel, on lat
   assert.ok(codex.includes('mcp_servers.workmate.args=["/s.js","/r.json"]') && codex.includes("mcp_servers.workmate.tool_timeout_sec=3600"));
   assert.equal(codex.at(-1), "hi");
   for (const id of ["copilot", "antigravity"]) {
-    const fresh = engineArgs(id, base).args;
+    const b = id === "antigravity" ? { ...base, config: { antigravityProtocol: "print" } } : base; // Antigravity's print mode
+    const fresh = engineArgs(id, b).args;
     assert.ok(fresh[1].startsWith("<workmate_instructions>") && fresh[1].includes(g), `${id}: full instructions on a new conversation`);
-    const later = engineArgs(id, { ...base, resumeId: "x" }).args;
+    const later = engineArgs(id, { ...b, resumeId: "x" }).args;
     assert.ok(later[1].startsWith("<workmate_reminder>") && later[1].endsWith("hi"), `${id}: a reminder on every later turn`);
   }
   const cop = engineArgs("copilot", base).args;
   assert.ok(cop.includes("--additional-mcp-config") && cop.includes("@/p.json"));
-  assert.ok(!engineArgs("antigravity", base).args.some((a) => /mcp/.test(a)), "Antigravity has no per-run way to mount tools");
+  assert.ok(!engineArgs("antigravity", { ...base, config: { antigravityProtocol: "print" } }).args.some((a) => /mcp/.test(a)), "Antigravity's print mode has no per-run way to mount tools");
+  assert.deepEqual(engineArgs("antigravity", base), { args: ["acp"], stdin: "", keepStdinOpen: true, acp: true }, "over ACP the session carries identity and tools (test/acp.test.js)");
 });
