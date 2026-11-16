@@ -282,6 +282,8 @@ pre.mem { white-space: pre-wrap; background: var(--code); padding: 10px; border-
       <label>Local addresses WorkMate may open without asking (your own dev servers, e.g. localhost:3000, localhost:3001)</label><input name="localOrigins">
       <div class="row"><span style="flex:1"><label>Max tokens per reply</label><input name="maxTokens"></span><span style="flex:1"><label>Max model turns per message</label><input name="maxTurns"></span><span style="flex:1"><label>Sub-agents at once (1-8)</label><input name="subagentParallel"></span></div>
       <div class="row"><span style="flex:1"><label>Permissions for new tasks, for WorkMate and the engines alike (a task can change it next to Send)</label><select name="approvalMode"><option value="ask">Ask every time</option><option value="auto_edit">Auto-edit: file edits and sandboxed shell commands without asking</option><option value="auto">Auto-approve: also shell outside the sandbox, web pages, the browser</option></select><div class="small">Always asked, in every mode: controlling the Mac, spending money (images), changing WorkMate's skills, connectors or automations, and a shell command after the task read a web page. Automations keep their own permission list.</div></span></div>
+      <div class="row"><span style="flex:1"><label>Spend limit per task ($)</label><input name="spendTaskUsd" type="number" min="0" step="0.5" placeholder="2"><div class="small">Asks you to continue (+50%); an automation stops. Empty: $2. 0: off.</div></span><span style="flex:1"><label>Spend limit per day ($)</label><input name="spendDayUsd" type="number" min="0" step="0.5" placeholder="5"><div class="small">Automations wait until tomorrow; your own tasks get a warning. Empty: $5. 0: off.</div></span></div>
+      <div class="row"><span style="flex:1"><label>Usage, last 7 days</label><div class="small" id="usageView" style="white-space:pre-wrap">…</div></span></div>
       <div class="row"><span style="flex:1"><label>Shell sandbox (bash and background jobs; macOS)</label><select name="bashSandbox"><option value="on">On: writes only in the folder, no access to keys</option><option value="off">Off: plain bash (not recommended)</option></select></span></div>
       <div class="row"><span style="flex:1"><label>Answer style (a task can override with /style)</label><select name="outputStyle"><option value="default">Default</option><option value="concise">Concise: result first, short</option><option value="proactive">Proactive: act on reasonable assumptions</option><option value="explanatory">Explanatory: say why</option><option value="learning">Learning: teach as it goes</option></select></span></div>
     </fieldset>
@@ -1310,10 +1312,21 @@ function showQuestion(e) {
 function setBusy(b) { state.busy = b; $("#send").disabled = b; $("#stop").style.display = b ? "inline-block" : "none"; }
 function setMode(m) { state.mode = m; document.querySelectorAll("#modes button").forEach((b) => b.classList.toggle("on", b.dataset.mode === m)); }
 
+// What runs used, as text (shown with textContent: model and automation names come from outside).
+function usageText(u) {
+  const money = (c) => `$${(c || 0).toFixed(c && c < 0.1 ? 4 : 2)}`;
+  const tok = (n) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `${Math.round(n / 1e3)}k` : String(n || 0));
+  const week = u.days.reduce((a, d) => ({ runs: a.runs + d.runs, cost: a.cost + d.cost, tokens: a.tokens + d.input + d.output }), { runs: 0, cost: 0, tokens: 0 });
+  const lines = [`Today: ${u.today.runs} runs, ${tok(u.today.input + u.today.output)} tokens, ${money(u.today.cost)}`, `7 days: ${week.runs} runs, ${tok(week.tokens)} tokens, ${money(week.cost)}`];
+  if (u.models.length) lines.push(`By model or engine: ${u.models.slice(0, 6).map((m) => `${m.name} ${money(m.cost)} (${tok(m.input + m.output)})`).join(" · ")}`);
+  if (u.automations.length) lines.push(`Automations: ${u.automations.slice(0, 6).map((m) => `${m.name} ${m.runs} runs ${money(m.cost)}`).join(" · ")}`);
+  lines.push("Costs are what the provider or engine reported; a subscription may cover an engine's.");
+  return lines.join("\n");
+}
 async function openSettings() {
   const s = await getJson("/api/settings");
   const f = $("#settingsForm");
-  for (const k of ["model", "fallbackModels", "briefTime", "approvalMode", "claudeModel", "codexModel", "claudeBin", "codexBin", "antigravityModel", "antigravityBin", "copilotModel", "copilotBin", "workbuddyModel", "workbuddyCli", "imageModel", "apiBase", "localOrigins", "maxTokens", "maxTurns", "subagentParallel", "searchProvider", "outputStyle", "bashSandbox"]) f[k].value = s[k] ?? "";
+  for (const k of ["model", "fallbackModels", "briefTime", "approvalMode", "claudeModel", "codexModel", "claudeBin", "codexBin", "antigravityModel", "antigravityBin", "copilotModel", "copilotBin", "workbuddyModel", "workbuddyCli", "imageModel", "apiBase", "localOrigins", "maxTokens", "maxTurns", "subagentParallel", "searchProvider", "outputStyle", "bashSandbox", "spendTaskUsd", "spendDayUsd"]) f[k].value = s[k] ?? "";
   for (const k of ["apiKey", "tavilyKey", "braveKey", "tgToken", "slApp", "slBot"]) f[k].value = "";
   $("#keyState").textContent = s.apiKey ? "(set)" : "(not set)";
   $("#tavilyState").textContent = s.tavilyKey ? "(set)" : ""; $("#braveState").textContent = s.braveKey ? "(set)" : "";
@@ -1324,6 +1337,8 @@ async function openSettings() {
   $("#tgTokenState").textContent = c.telegram?.hasToken ? "(set)" : "(not set)"; $("#tgState").textContent = c.telegram?.status ? `· ${c.telegram.status}` : "";
   f.slEnabled.checked = !!c.slack?.enabled; f.slUsers.value = (c.slack?.allowedUserIds || []).join(", ");
   $("#slAppState").textContent = c.slack?.hasAppToken ? "(set)" : "(not set)"; $("#slBotState").textContent = c.slack?.hasBotToken ? "(set)" : "(not set)"; $("#slState").textContent = c.slack?.status ? `· ${c.slack.status}` : "";
+  $("#usageView").textContent = "…";
+  getJson("/api/usage").then((u) => { $("#usageView").textContent = usageText(u); }).catch(() => { $("#usageView").textContent = "Could not read usage."; });
   $("#setErr").textContent = "";
   $("#settingsDialog").showModal();
 }
@@ -1333,7 +1348,7 @@ $("#settingsForm").addEventListener("submit", async (e) => {
   const f = e.target;
   const body = { features: { browserUse: f.browserUse.checked, computerUse: f.computerUse.checked },
     channels: { telegram: { enabled: f.tgEnabled.checked, token: f.tgToken.value.trim(), allowedChatIds: f.tgChats.value, allowedUserIds: f.tgUsers.value, notify: f.tgNotify.checked }, slack: { enabled: f.slEnabled.checked, appToken: f.slApp.value.trim(), botToken: f.slBot.value.trim(), allowedUserIds: f.slUsers.value } } };
-  for (const k of ["model", "fallbackModels", "briefTime", "approvalMode", "claudeModel", "codexModel", "claudeBin", "codexBin", "antigravityModel", "antigravityBin", "copilotModel", "copilotBin", "workbuddyModel", "workbuddyCli", "imageModel", "apiBase", "localOrigins", "maxTokens", "maxTurns", "subagentParallel", "searchProvider", "outputStyle", "bashSandbox"]) body[k] = f[k].value.trim();
+  for (const k of ["model", "fallbackModels", "briefTime", "approvalMode", "claudeModel", "codexModel", "claudeBin", "codexBin", "antigravityModel", "antigravityBin", "copilotModel", "copilotBin", "workbuddyModel", "workbuddyCli", "imageModel", "apiBase", "localOrigins", "maxTokens", "maxTurns", "subagentParallel", "searchProvider", "outputStyle", "bashSandbox", "spendTaskUsd", "spendDayUsd"]) body[k] = f[k].value.trim();
   for (const k of ["apiKey", "tavilyKey", "braveKey"]) if (f[k].value.trim()) body[k] = f[k].value.trim();
   try { await api("/api/settings", { method: "POST", body: JSON.stringify(body) }); state.approvalDefault = body.approvalMode || state.approvalDefault; renderApproval(state.session); $("#settingsDialog").close(); refresh(); }
   catch (err) { $("#setErr").textContent = err.message; }

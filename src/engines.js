@@ -13,9 +13,7 @@ import { openBridge, bridgeAvailable, isBridgeToolName, BRIDGE_SERVER, BRIDGE_TO
 import { engineSubagents, keepSubagent } from "./subagents.js";
 import { argSummary } from "./journal.js";
 import { sandboxedCommand, sandboxAvailable } from "./sandbox.js";
-import { createRecorder } from "./checkpoints.js";
 import { resolveInWorkspace } from "./tools.js";
-import { takeBaseline, settleChanges } from "./watch.js";
 
 const HOME = os.homedir();
 const KILL_GRACE_MS = 3000;
@@ -234,6 +232,8 @@ const patchPaths = (args) => Object.values(args || {}).filter((v) => typeof v ==
  * Translate one line of an engine's JSON output into WorkMate events. `st` holds per-turn state
  * (tool names by id, the session id, the final text, the outcome).
  */
+const num = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
+
 export function translate(id, e, st, emit) {
   const claudeShape = id === "claude" || ENGINES[id]?.shape === "claude";
   // A sub-agent's own events (Claude Code: parent_tool_use_id; Copilot: data.parentToolCallId) are shown under the
@@ -300,6 +300,8 @@ export function translate(id, e, st, emit) {
       if (e.is_error || (e.subtype && e.subtype !== "success")) { st.error = e.result || st.final || e.subtype; st.outcome = "error"; }
       else { st.outcome = "completed"; if (e.result && !st.final) st.final = e.result; }
       if (typeof e.total_cost_usd === "number") st.cost = e.total_cost_usd;
+      // What the run used, as Claude Code reports it (its cost is the API price; a subscription may cover it).
+      if (e.usage || typeof e.total_cost_usd === "number") emit({ type: "usage", engine: id, input: num(e.usage?.input_tokens) + num(e.usage?.cache_read_input_tokens) + num(e.usage?.cache_creation_input_tokens), output: num(e.usage?.output_tokens), ...(typeof e.total_cost_usd === "number" ? { cost: e.total_cost_usd } : {}) });
     }
     return;
   }
@@ -433,7 +435,7 @@ export function translate(id, e, st, emit) {
     }
     if (e.type === "error") { st.error = e.message; return; }
     if (e.type === "turn.failed") { st.error = st.error || e.error?.message || JSON.stringify(e.error || {}); st.outcome = "error"; return; }
-    if (e.type === "turn.completed") { st.outcome = "completed"; return; }
+    if (e.type === "turn.completed") { st.outcome = "completed"; if (e.usage && (e.usage.input_tokens || e.usage.output_tokens)) emit({ type: "usage", engine: id, input: num(e.usage.input_tokens), output: num(e.usage.output_tokens) }); return; }
   }
 }
 
@@ -441,16 +443,16 @@ export function translate(id, e, st, emit) {
  * Run one user turn on an engine. Same contract as the built-in loop: appends to session.messages,
  * emits UI events, returns "completed" | "error" | "aborted".
  */
-export async function runEngineTurn({ engine, session, text: prompt, mode = "agent", config = {}, emit = () => {}, signal, persist = () => {}, account = null, accountEnv = {}, approve = null, ask = null, workmateTools = null }) {
+/**
+ * The engine driver: runs one turn of a task on an engine. The run kernel (src/run.js) has already added the user's
+ * message and records what changes; this returns the outcome and never emits "done" or "changes".
+ */
+export async function runEngineTurn({ engine, session, text: prompt, mode = "agent", config = {}, emit = () => {}, signal, persist = () => {}, account = null, accountEnv = {}, approve = null, ask = null, workmateTools = null, recorder = null }) {
   const run = resolveCommand(engine, config);
   if (!run) {
     const msg = `${ENGINES[engine]?.label || engine} is not installed (or not found). Install it, or set its path in Settings → Engines.`;
-    void account;
-    emit({ type: "error", message: msg }); emit({ type: "done", reason: "error" }); return "error";
+    emit({ type: "error", message: msg }); return "error";
   }
-  if (session.messages.length === 0 && session.title === "New task") session.title = prompt.slice(0, 60);
-  session.messages.push({ role: "user", content: prompt });
-  persist();
   // A conversation continues only on the same engine and the same account (another account cannot see it).
   const same = session.engineSession?.engine === engine && (session.engineSession.account || null) === (account?.id || null);
   const resumeId = same ? session.engineSession.id : null;
@@ -487,15 +489,6 @@ export async function runEngineTurn({ engine, session, text: prompt, mode = "age
     catch (err) { emit({ type: "notice", message: `WorkMate's own tools could not be given to ${label} this time: ${err.message}` }); }
   }
   const { args, stdin, keepStdinOpen } = engineArgs(engine, { mode, config, resumeId, prompt: handoff + prompt, workspace: session.workspace, guidelines, runApproved, mcp: bridge, reminder: engineReminder({ engineLabel: label, tools: mountTools }) });
-  const recorder = session.workspace ? createRecorder({ sessionId: session.id, workspace: session.workspace, prompt }) : null;
-  // The workspace as the turn starts: whatever the engine changes, by any tool or command, is found against it.
-  const base = recorder ? await takeBaseline(session.workspace, { config }) : null;
-  // A write still open (the engine stopped mid-tool) is read as it was left.
-  const finishChanges = async () => {
-    for (const id of [...(st.writes?.keys() || [])]) writeEnded(st, id);
-    const c = recorder?.finish(await settleChanges(recorder, base, label));
-    if (c) emit({ type: "changes", ...c });
-  };
   const st = { tools: new Map(), sessionId: null, final: "", outcome: null, error: null, recorder, workspace: session.workspace, onSubDone: (rec) => keepSubagent(session, rec) };
   let launch = enforce ? sandboxed(run, session.workspace) : run;
   // Copilot always runs in the OS sandbox: writes only in the workspace (none when read-only) and its own state folder; it signs in through
@@ -579,17 +572,16 @@ export async function runEngineTurn({ engine, session, text: prompt, mode = "age
   if (st.final) session.messages.push({ role: "assistant", content: st.final });
   // upto: how much of the conversation this engine has seen, so its next turn gets only what came after.
   if (st.sessionId) session.engineSession = { engine, account: account?.id || null, id: st.sessionId, upto: session.messages.length };
-  await finishChanges();
-  if (signal?.aborted) { persist(); emit({ type: "done", reason: "aborted" }); return "aborted"; }
+  // A write still open (the engine stopped mid-tool) is read as it was left; the kernel then settles the changes.
+  for (const id of [...(st.writes?.keys() || [])]) writeEnded(st, id);
+  if (signal?.aborted) { persist(); return "aborted"; }
   const failed = st.outcome !== "completed" || st.error;
   if (failed) {
     const why = st.error || stderr.trim().split("\n").filter((l) => !/Reading additional input from stdin/.test(l)).slice(-2).join(" ") || `exited with code ${exitCode}`;
     emit({ type: "error", message: explainEngineError(engine, why) });
     persist();
-    emit({ type: "done", reason: "error" });
     return "error";
   }
   persist();
-  emit({ type: "done", reason: "completed" });
   return "completed";
 }

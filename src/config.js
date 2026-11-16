@@ -76,6 +76,8 @@ export const SETTING_KEYS = {
   briefTime: "WORKMATE_BRIEF_TIME",
   engineApproval: "WORKMATE_ENGINE_APPROVAL",
   approvalMode: "WORKMATE_APPROVAL_MODE",
+  spendTaskUsd: "WORKMATE_SPEND_TASK_USD",
+  spendDayUsd: "WORKMATE_SPEND_DAY_USD",
   claudeBin: "WORKMATE_CLAUDE_BIN",
   codexBin: "WORKMATE_CODEX_BIN",
   claudeModel: "WORKMATE_CLAUDE_MODEL",
@@ -129,6 +131,10 @@ export function loadConfig(overrides = {}) {
     engineApproval: get("WORKMATE_ENGINE_APPROVAL") || "edits",
     // One permission setting for WorkMate and engines. The old engine-only "full" carries over as Auto-approve.
     approvalMode: get("WORKMATE_APPROVAL_MODE") || (get("WORKMATE_ENGINE_APPROVAL") === "full" ? "auto" : "ask"),
+    // Spend limits in dollars (src/run.js): per task (asks to continue, or stops an automation) and per day (automations
+    // wait until tomorrow). Empty: the defaults ($2, $5); 0: off.
+    spendTaskUsd: get("WORKMATE_SPEND_TASK_USD") ?? "",
+    spendDayUsd: get("WORKMATE_SPEND_DAY_USD") ?? "",
     claudeBin: get("WORKMATE_CLAUDE_BIN") || "",
     codexBin: get("WORKMATE_CODEX_BIN") || "",
     claudeModel: get("WORKMATE_CLAUDE_MODEL") || "",

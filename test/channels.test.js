@@ -67,6 +67,9 @@ test("telegram: unknown chats are refused; an allowed chat runs a task with butt
     assert.ok(tg.calls.some((c) => c.method === "editMessageReplyMarkup"), "buttons are removed after the answer");
     assert.ok(tg.calls.some((c) => c.method === "answerCallbackQuery" && c.body.text === "OK"));
 
+    // The answer is sent before the run finishes (its changes are settled after it); a command sent meanwhile gets
+    // "Still working", so wait for the run to end (seen once under a loaded full suite, 2026-11-16).
+    await waitUntil(() => ch.conv.running.size === 0);
     tg.push({ update_id: 4, message: { chat: { id: 42, type: "private" }, from: { id: 42 }, text: "/mode ask" } });
     await waitUntil(() => tg.calls.find((c) => c.body.text === "Mode set to ask."));
   } finally { ch.stop(); await tg.close(); await model.close(); }

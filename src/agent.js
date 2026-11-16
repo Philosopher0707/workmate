@@ -4,7 +4,6 @@ import { streamChat } from "./llm.js";
 import { buildSystemPromptParts } from "./prompt.js";
 import { compactSession, contextSize, COMPACT_TRIGGER } from "./compact.js";
 import { contextBudget, learnModelWindows, DEFAULT_CONTEXT_CHARS } from "./context.js";
-import { parseCommand, runCommand } from "./commands.js";
 import { missingClaims } from "./claims.js";
 import { screenUntrusted, injectionNote } from "./injection.js";
 import { BUILTIN_TOOLS, ToolError, toSchema, describeError } from "./tools.js";
@@ -12,12 +11,11 @@ import { DEV_TOOLS } from "./devtools.js";
 import { saveSession } from "./sessions.js";
 import { schemaProblem } from "./schema.js";
 import { noteUrls } from "./provenance.js";
+import { runTask, MODES } from "./run.js";
 import { chatWithFallback, modelChain } from "./models.js";
-import { createRecorder } from "./checkpoints.js";
 import { claudeToolRules } from "./mcp.js";
-import { takeBaseline, settleChanges } from "./watch.js";
 import { resolveInWorkspace } from "./tools.js";
-import { runEngineTurn } from "./engines.js";
+import { runEngineTurn, ENGINES } from "./engines.js";
 import { worktreeOpen, worktreeClose } from "./worktree.js";
 import { accountFor, envFor, configFor } from "./accounts.js";
 import { argSummary } from "./journal.js";
@@ -25,7 +23,7 @@ import { capTranscript, keepSubagent } from "./subagents.js";
 import { stuckWatch } from "./stuck.js";
 export { capTranscript, keepSubagent } from "./subagents.js";
 
-export const MODES = ["agent", "plan", "ask"];
+export { MODES };
 const KEEP_IMAGES = 2; // only the newest screenshots are sent back to the model
 const SUBAGENT_MAX_TURNS = 15;
 const SUBAGENT_STAGGER_MS = 400; // spread sub-agent starts so free-tier providers are not hit all at once
@@ -139,7 +137,7 @@ function taskTool(parent) {
                 ...(wt && parent.approve ? { approve: (req) => parent.approve({ ...req, who: `sub-agent ${i + 1} (${String(tasks[i].description).slice(0, 80)}), in its worktree` }) } : {}),
                 config: { ...parent.config, maxTurns: Math.min(parent.config.maxTurns, SUBAGENT_MAX_TURNS) },
                 extraTools: (parent.extraTools || []).filter((t) => t.access === "read" && !t.name.startsWith("browser_") && !t.name.startsWith("computer_")),
-                chat: parent.chat, signal: ac.signal,
+                chat: parent.chat, signal: ac.signal, budget: parent.budget,
                 emit: (e) => {
                   if (e.type === "text") answer += e.delta;
                   if (e.type === "assistant_done") answer += "\n";
@@ -320,30 +318,48 @@ export function fitContext(messages, budget = CONTEXT_CHARS) {
  * @param {Array} [o.extraTools] MCP, browser, computer and other tools beyond the built-ins
  * @param {AbortSignal} [o.signal]
  */
+/**
+ * One turn of a task. A top-level turn goes through the run kernel (src/run.js), which owns its lifecycle; the work is
+ * done by WorkMate's own loop or by the engine the task is set to (Claude Code, Codex, …). A sub-agent's turn is
+ * WorkMate's loop on its own short session.
+ */
 export async function runTurn(o) {
-  const { session, text: rawText, mode = "agent", config: baseConfig, emit = () => {}, approve, ask, extraTools = [], signal, chat = streamChat, depth = 0 } = o;
-  if (!MODES.includes(mode)) throw new Error(`unknown mode: ${mode}`);
-  // A task set to an installed coding agent (Claude Code, Codex) runs there; same events, same session.
-  if (depth === 0 && session.engine && session.engine !== "workmate") {
-    const account = accountFor(session.engine, session.account);
-    return runEngineTurn({ engine: session.engine, session, text: rawText, mode, config: baseConfig, emit, signal, account, accountEnv: envFor(account), approve, ask, workmateTools: { execute: executeCall, toolsForMode }, persist: () => { if (!session.ephemeral) saveSession(session); } });
-  }
-  // WorkMate's own loop: the task's key account (or the default one) supplies the key and base; sub-agents
-  // inherit it through o.config.
-  const config = depth === 0 ? configFor(accountFor("workmate", session.account), baseConfig) : baseConfig;
-  o = { ...o, config };
+  if ((o.depth || 0) > 0) return subagentTurn(o);
+  return runTask({ ...o, chat: o.chat || streamChat, runTurn: (x) => runTurn({ controls: o.controls, ...x }) }, driverFor);
+}
+
+const WORKMATE_DRIVER = {
+  label: "WorkMate",
+  changeLabel: "command",
+  // The task's key account (or the default one) supplies the key and base; sub-agents inherit it through o.config.
+  prepare: (o) => ({ config: configFor(accountFor("workmate", o.session.account), o.config) }),
+  run: (ctx) => workmateLoop(ctx),
+};
+
+function driverFor(session) {
+  if (!session.engine || session.engine === "workmate") return WORKMATE_DRIVER;
+  const label = ENGINES[session.engine]?.label || session.engine;
+  return {
+    label,
+    prepare: (o) => { const account = accountFor(session.engine, session.account); return { config: o.config, account, accountEnv: envFor(account) }; },
+    run: (ctx) => runEngineTurn({ ...ctx, engine: session.engine, workmateTools: { execute: executeCall, toolsForMode } }),
+  };
+}
+
+async function subagentTurn(o) {
+  const { session, text } = o;
+  if (!MODES.includes(o.mode || "agent")) throw new Error(`unknown mode: ${o.mode}`);
+  session.messages.push({ role: "user", content: text });
+  noteUrls(session, text);
+  const outcome = await workmateLoop({ ...o, persist: () => { if (!session.ephemeral) saveSession(session); } });
+  o.emit?.({ type: "done", reason: outcome });
+  return outcome;
+}
+
+/** WorkMate's own agent loop (the driver): model → tools → model until an answer. Returns the outcome; the kernel says "done". */
+async function workmateLoop(o) {
+  const { session, text, mode = "agent", config, emit = () => {}, approve, ask, extraTools = [], signal, chat = streamChat, depth = 0, persist, recorder, budget: spend } = o;
   const workspace = session.workspace;
-  const persist = () => { if (!session.ephemeral) saveSession(session); };
-  // Slash commands (top level only): action commands are finished here, prompt commands become the user's prompt.
-  let text = rawText;
-  if (depth === 0 && !o.playbookStep) {
-    const cmd = parseCommand(rawText);
-    if (cmd) {
-      const r = await runCommand(cmd, { session, config, emit, chat, signal, persist, approve, ask, runTurn: (x) => runTurn({ controls: o.controls, ...x }) });
-      if (r.done) return r.outcome;
-      text = r.prompt;
-    }
-  }
   const all = [...BUILTIN_TOOLS, ...DEV_TOOLS, ...extraTools, ...(depth === 0 ? [taskTool(o)] : [])];
   const tools = toolsForMode(mode, all);
   const byName = new Map(all.map((t) => [t.name, t]));
@@ -364,19 +380,6 @@ export async function runTurn(o) {
   };
   refreshTools();
 
-  // What this turn changes in the workspace is recorded so it can be reviewed and undone (top level only:
-  // sub-agents cannot write).
-  const recorder = depth === 0 && workspace ? createRecorder({ sessionId: session.id, workspace, prompt: text }) : null;
-  // The workspace as the turn starts, so files a shell command changes are found too (watch.js; same for every engine).
-  const base = recorder ? await takeBaseline(workspace, { config }) : null;
-  const finishChanges = async () => { const c = recorder?.finish(await settleChanges(recorder, base, "command")); if (c) emit({ type: "changes", ...c }); };
-  if (session.messages.length === 0 && session.title === "New task") session.title = text.slice(0, 60);
-  // A message WorkMate wrote (a playbook step, a command's expanded prompt) is marked, so the page never shows it as typed by the user.
-  const mark = o.playbookStep ? { by: "workmate", kind: "playbook_step" } : text !== rawText ? { by: "workmate", kind: "command", typed: String(rawText).slice(0, 200) } : null;
-  session.messages.push({ role: "user", content: text, ...(mark ? { meta: mark } : {}) });
-  noteUrls(session, text);
-  persist();
-
   // The model's context window sets the budget (context.js); the list is read at most every few hours, waited on briefly.
   if (depth === 0) await Promise.race([learnModelWindows(config), new Promise((r) => setTimeout(r, 2000).unref())]);
   let compactions = 0;
@@ -386,7 +389,7 @@ export async function runTurn(o) {
   let stuckFinal = false;
   for (let turn = 1; turn <= config.maxTurns; turn++) {
     if (deferOn) refreshTools(); // tools loaded by tool_search last turn are offered now
-    if (signal?.aborted) { await finishChanges(); emit({ type: "done", reason: "aborted" }); return "aborted"; }
+    if (signal?.aborted) return "aborted";
     // Past 60% of the context budget the older turns are summarized (twice at most per message, so it cannot loop).
     const model = modelChain(config)[0] || config.model;
     const budget = contextBudget(config, model);
@@ -396,7 +399,7 @@ export async function runTurn(o) {
         const r = await compactSession(session, { chat, config, signal });
         if (r) { persist(); emit({ type: "notice", message: `Long conversation: ${r.replaced} earlier messages were summarized to save context (${Math.round(r.before / 1000)}k → ${Math.round(r.after / 1000)}k characters). The originals are archived.` }); }
       } catch (err) {
-        if (signal?.aborted) { await finishChanges(); emit({ type: "done", reason: "aborted" }); return "aborted"; }
+        if (signal?.aborted) return "aborted";
         emit({ type: "diagnostic", kind: "compact_failed", message: String(err.message).slice(0, 200) }); // fitContext still applies
       }
     }
@@ -412,6 +415,8 @@ export async function runTurn(o) {
     emit({ type: "turn", n: turn, max: config.maxTurns, model, ...(last ? { last: true } : {}) });
     emit({ type: "context", turn, model, system: built.sections, memory: built.memory, skills: built.skills, tools: [...offered], deferred: [...deferred.keys()].filter((n) => !loaded.has(n)), messages: history.length + 1, omitted: changedCount(validArgs, history), imagesDropped: changedCount(session.messages, withImages), chars: system.length + history.reduce((n, m) => n + sizeOf(m), 0), budget });
     if (depth === 0) session.lastPrompt = { at: new Date().toISOString(), turn, model, mode, system, sections: built.sections, memory: built.memory, skills: built.skills, tools: [...offered], deferred: [...deferred.keys()].filter((n) => !loaded.has(n)) };
+    // Over the task's spend limit: the person is asked to continue; otherwise the run ends here (src/run.js).
+    if (spend && !(await spend.allow())) return "budget";
     let reply;
     try {
       reply = await chatWithFallback(chat, config, {
@@ -429,10 +434,8 @@ export async function runTurn(o) {
         },
       });
     } catch (err) {
-      if (signal?.aborted) { await finishChanges(); emit({ type: "done", reason: "aborted" }); return "aborted"; }
+      if (signal?.aborted) return "aborted";
       emit({ type: "error", message: err.message });
-      await finishChanges();
-      emit({ type: "done", reason: "error" });
       persist();
       return "error";
     }
@@ -445,10 +448,7 @@ export async function runTurn(o) {
       persist();
       const why = stuckFinal ? `Stopped: ${watch.stuck.name} kept failing the same way ("${watch.stuck.error.slice(0, 120)}"), so WorkMate ended the run instead of letting it repeat.` : `Stopped after ${config.maxTurns} model turns (the per-message limit in Settings).`;
       emit({ type: reply.content ? "notice" : "error", message: `${why}${reply.content ? " The answer above is what was found so far." : " No final answer was produced."}` });
-      await finishChanges();
-      const reason = stuckFinal ? "stuck" : "turn_limit";
-      emit({ type: "done", reason });
-      return reason;
+      return stuckFinal ? "stuck" : "turn_limit";
     }
 
     const empty = reply.toolCalls.filter((c) => !c.function.arguments).map((c) => c.function.name);
@@ -473,8 +473,6 @@ export async function runTurn(o) {
         }
       }
       persist();
-      await finishChanges();
-      emit({ type: "done", reason: "completed" });
       return "completed";
     }
 
@@ -508,9 +506,7 @@ export async function runTurn(o) {
     if (watch.stuck) stuckFinal = true; // next turn writes the answer instead of more tool calls
     persist();
   }
-  await finishChanges();
   emit({ type: "error", message: `Stopped after ${config.maxTurns} model turns without a final answer (WORKMATE_MAX_TURNS).` });
-  emit({ type: "done", reason: "turn_limit" });
   return "turn_limit";
 }
 

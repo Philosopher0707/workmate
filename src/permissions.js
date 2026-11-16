@@ -15,7 +15,7 @@
 export const APPROVAL_MODES = ["ask", "auto_edit", "auto"];
 export const APPROVAL_LABELS = { ask: "Ask every time", auto_edit: "Auto-edit", auto: "Auto-approve" };
 
-const ALWAYS_ASK = /^(computer_|image_gen$|skill_install$|skill_manage$|mcp_config$|automation_update$)/;
+const ALWAYS_ASK = /^(computer_|image_gen$|skill_install$|skill_manage$|mcp_config$|automation_update$|spend_limit$)/;
 // "bash" is the sandboxed one (outside it is "bash_unsandboxed"); "task_worktree" starts sub-agents in their own git
 // worktree (a branch; their own edits and commands are then asked one by one under the same mode).
 const EDIT_TOOLS = new Set(["write_file", "edit_file", "bash", "task_worktree"]);

@@ -21,6 +21,7 @@ import { writeAudit, auditFile } from "./audit.js";
 import { refreshVersions } from "./versions.js";
 import { checkModel } from "./llm.js";
 import { modelHealth } from "./models.js";
+import { usageSummary } from "./usage.js";
 import { detectEngines } from "./engines.js";
 import { bridgeRequest, setBridgeUrl, clearBridgeUrl } from "./bridge.js";
 import { listAccounts, createAccount, updateAccount, removeAccount, checkAccount, openSignIn } from "./accounts.js";
@@ -166,6 +167,7 @@ export async function startServer({ workspace, config, port = 4317, host = "127.
   function runAutomation(a) {
     activeAutomations.add(a.id);
     const session = createSession(a.workspace || app.workspace, `⏰ ${a.title}`);
+    session.automation = a.id; // its usage is counted under the automation (usage view)
     if (a.networkAfterWeb) session.networkAfterWeb = true; // this automation may use the network in bash after reading web content
     const allowed = new Set(a.allowedTools || []);
     // Nobody is present: the automation's own permission list (granted by the user) is the approver.
@@ -330,6 +332,7 @@ export async function startServer({ workspace, config, port = 4317, host = "127.
         }
       }
 
+      if (area === "usage" && req.method === "GET") return json(res, 200, usageSummary({ days: 7 }));
       if (area === "settings") {
         if (req.method === "GET") return json(res, 200, app.settings());
         if (req.method === "POST") {

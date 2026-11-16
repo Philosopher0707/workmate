@@ -29,7 +29,7 @@ export function parseCommand(text) {
 export async function runCommand(cmd, { session, config, emit, chat, signal, persist, approve, ask, runTurn }) {
   const say = (text) => {
     session.messages.push({ role: "user", content: asked }, { role: "assistant", content: text }); // after the action, so /compact does not count itself as a kept turn
-    emit({ type: "text", delta: text }); emit({ type: "assistant_done" }); persist(); emit({ type: "done", reason: "completed" });
+    emit({ type: "text", delta: text }); emit({ type: "assistant_done" }); persist(); // the run kernel says "done"
     return { done: true, outcome: "completed" };
   };
   const asked = (cmd.arg ? `/${cmd.name} ${cmd.arg}` : `/${cmd.name}`);
@@ -83,6 +83,6 @@ async function playbookCommand(cmd, { session, config, emit, chat, signal, persi
   const run = await runPlaybook(p.pb, { session, config, emit, signal, approve, ask, chat, runTurn });
   const report = reportText(p.pb, run);
   session.messages.push({ role: "assistant", content: report });
-  emit({ type: "text", delta: report }); emit({ type: "assistant_done" }); persist(); emit({ type: "done", reason: run.aborted ? "aborted" : "completed" });
+  emit({ type: "text", delta: report }); emit({ type: "assistant_done" }); persist();
   return { done: true, outcome: run.aborted ? "aborted" : "completed" };
 }
