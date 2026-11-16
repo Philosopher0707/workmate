@@ -241,7 +241,7 @@ export function editMismatch(text, old, count) {
   if (count > 1) {
     const at = [];
     for (let i = text.indexOf(old); i !== -1 && at.length < 10; i = text.indexOf(old, i + 1)) at.push(lineAt(i));
-    return `old_string must occur exactly once; found ${count}, at lines ${at.join(", ")}${count > at.length ? ", …" : ""}. Include a few surrounding lines in old_string so it matches only the place you mean.`;
+    return `old_string must occur exactly once; found ${count}, at lines ${at.join(", ")}${count > at.length ? ", …" : ""}. Include a few surrounding lines in old_string so it matches only the place you mean, or pass replace_all=true to change every occurrence.`;
   }
   const first = old.split("\n").map((l) => l.trim()).find(Boolean);
   const lines = text.split("\n");
@@ -321,12 +321,16 @@ export const BUILTIN_TOOLS = [
   {
     name: "edit_file", effect: "edit", access: "write",
     touches: (args) => [args.path], // recorded before and after, so the change can be reviewed and undone
-    description: "Replace one exact, unique occurrence of old_string with new_string in a workspace file.",
-    parameters: obj({ path: str("Path relative to the workspace"), old_string: str("Exact text to replace (must occur once)"), new_string: str("Replacement text") }, ["path", "old_string", "new_string"]),
-    run: ({ path: p, old_string, new_string }, ctx) => {
+    description: "Replace one exact, unique occurrence of old_string with new_string in a workspace file. With replace_all=true, replace every occurrence (for renaming something throughout a file).",
+    parameters: obj({ path: str("Path relative to the workspace"), old_string: str("Exact text to replace (must occur once, unless replace_all)"), new_string: str("Replacement text"), replace_all: { type: "boolean", description: "Replace every occurrence instead of exactly one" } }, ["path", "old_string", "new_string"]),
+    run: ({ path: p, old_string, new_string, replace_all }, ctx) => {
       const f = resolveInWorkspace(ctx.workspace, p);
       const text = fs.readFileSync(f, "utf8");
       const count = old_string ? text.split(old_string).length - 1 : 0;
+      if (replace_all && count >= 1) {
+        fs.writeFileSync(f, text.split(old_string).join(new_string));
+        return `edited ${p} (${count} occurrence${count === 1 ? "" : "s"} replaced)`;
+      }
       if (count !== 1) throw new ToolError(editMismatch(text, old_string, count));
       fs.writeFileSync(f, text.replace(old_string, () => new_string));
       return `edited ${p}`;

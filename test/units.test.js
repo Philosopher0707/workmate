@@ -33,6 +33,14 @@ test("write, edit and read round-trip; edit needs a unique match", () => {
   assert.match(tool("grep").run({ pattern: "^two$" }, ctx()), /notes\/a\.txt:2: two/);
 });
 
+test("edit_file replace_all changes every occurrence; nothing found is still an error; '$&' stays literal", () => {
+  tool("write_file").run({ path: "notes/r.txt", content: "getUsr(1)\ngetUsr(2)\nother\n" }, ctx());
+  assert.throws(() => tool("edit_file").run({ path: "notes/r.txt", old_string: "getUsr", new_string: "getUser" }, ctx()), /found 2[\s\S]*replace_all=true/);
+  assert.equal(tool("edit_file").run({ path: "notes/r.txt", old_string: "getUsr", new_string: "get$&User", replace_all: true }, ctx()), "edited notes/r.txt (2 occurrences replaced)");
+  assert.equal(fs.readFileSync(path.join(dirs.workspace, "notes/r.txt"), "utf8"), "get$&User(1)\nget$&User(2)\nother\n");
+  assert.throws(() => tool("edit_file").run({ path: "notes/r.txt", old_string: "missing", new_string: "x", replace_all: true }, ctx()), /found 0|not found|exactly once/);
+});
+
 test("bash reports the real exit status", async () => {
   const out = await tool("bash").run({ command: "echo hi; exit 3" }, ctx());
   assert.match(out, /^exit: 3\nhi/);
