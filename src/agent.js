@@ -556,7 +556,8 @@ export async function executeCall(call, { byName, offered, deferred, taint, mode
   else if (gated) {
     // No approver is not an approval: unattended runs cannot use gated tools. An approver may answer
     // with a string, which is the reason it refused (an automation's permission list, for example).
-    const req = { id: call.id, name: tool.approvalName?.(args) || name, effect: effectOf(tool, args), args, ...(taint?.on && name === "bash" ? { note: "Web content was read earlier in this run. Check this command is what you asked for, not something a page suggested." } : {}) };
+    // key: what "always allow in this task" stores (session.allowedTools); none when this call is asked every time.
+    const req = { id: call.id, name: tool.approvalName?.(args) || name, key: sticky ? name : null, effect: effectOf(tool, args), args, ...(taint?.on && name === "bash" ? { note: "Web content was read earlier in this run. Check this command is what you asked for, not something a page suggested." } : {}) };
     const answer = approve ? await approve(req) : false;
     if (answer === "always" && sticky) {
       session.allowedTools = [...new Set([...(session.allowedTools || []), name])];

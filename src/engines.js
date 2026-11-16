@@ -530,7 +530,7 @@ export async function runEngineTurn({ engine, session, text: prompt, mode = "age
     if (allowed.has(`${engine}:run`)) runApproved = true;
     else if (approve) {
       const sandboxed = engine === "codex" || (engine === "copilot" && sandboxAvailable(config));
-      const answer = await approve({ id: `${engine}-run-${Date.now()}`, name: `${label} · run`, effect: "engine_run", sandboxed, args: { engine: label, may: RUN_SCOPE[engine], folder: session.workspace, task: prompt.slice(0, 300), sandboxed } });
+      const answer = await approve({ id: `${engine}-run-${Date.now()}`, name: `${label} · run`, key: `${engine}:run`, effect: "engine_run", sandboxed, args: { engine: label, may: RUN_SCOPE[engine], folder: session.workspace, task: prompt.slice(0, 300), sandboxed } });
       if (answer === "always") remember(`${engine}:run`);
       runApproved = answer === true || answer === "always";
       if (!runApproved) emit({ type: "notice", message: `Not allowed: ${label} runs read-only this time (it can read and answer, not change anything).${soft(engine, config)}` });
@@ -569,7 +569,7 @@ export async function runEngineTurn({ engine, session, text: prompt, mode = "age
     // A question a sub-agent asks says so: the card names it (the request carries the sub-agent's id).
     const sub = r.agent_id && st.agentSubs?.get(r.agent_id);
     const who = (sub && st.subtrack?.label(sub)) || (r.agent_id ? `${label}'s sub-agent` : null);
-    const answer = await approve({ id: e.request_id, name: `${label} · ${r.display_name || r.tool_name}`, effect: engineEffect(engine, r.tool_name), args: r.input || {}, ...(who ? { who } : {}) });
+    const answer = await approve({ id: e.request_id, name: `${label} · ${r.display_name || r.tool_name}`, key, effect: engineEffect(engine, r.tool_name), args: r.input || {}, ...(who ? { who } : {}) });
     if (answer === "always") remember(key);
     reply(answer === true || answer === "always" ? { behavior: "allow", updatedInput: r.input } : { behavior: "deny", message: "The user declined this action in WorkMate. Adapt rather than retrying it unchanged." });
   };

@@ -629,11 +629,19 @@ async function setApproval(m) {
   else state.pendingApproval = m;
   renderApproval(state.session);
 }
+// An "always allowed" key as people read it: claude:Write → "Claude Code · Write", codex:run → "Codex (whole run)".
+const ENGINE_LABELS = { claude: "Claude Code", codex: "Codex", copilot: "GitHub Copilot", antigravity: "Antigravity", workbuddy: "WorkBuddy" };
+function permLabel(t) {
+  const m = /^([a-z]+):(.+)$/.exec(t);
+  if (!m) return t;
+  const who = ENGINE_LABELS[m[1]] || m[1];
+  return m[2] === "run" ? `${who} (whole run)` : `${who} · ${m[2]}`;
+}
 function renderPerms(s) {
   renderApproval(s);
   const p = $("#perms"), list = s?.allowedTools || [];
   p.style.display = list.length ? "inline-flex" : "none";
-  p.innerHTML = list.length ? `<span class="small">Always allowed here:</span>${list.map((t) => `<span class="pchip">${esc(t.replace(/:run$/, " (whole run)"))}<button data-revoke="${esc(t)}" aria-label="Take back ${esc(t)}" title="Take back: ask again next time">✕</button></span>`).join("")}` : "";
+  p.innerHTML = list.length ? `<span class="small">Always allowed here:</span>${list.map((t) => `<span class="pchip">${esc(permLabel(t))}<button data-revoke="${esc(t)}" aria-label="Take back ${esc(t)}" title="Take back: ask again next time">✕</button></span>`).join("")}` : "";
 }
 $("#perms").addEventListener("click", async (e) => {
   const t = e.target.dataset?.revoke; if (!t || !state.session) return;
@@ -1258,7 +1266,7 @@ function showApproval(e) {
     : cmd ? String(cmd)
     : filePath ? `${filePath}${oldText !== undefined ? `\n\nreplace:\n${String(oldText).slice(0, 700)}\n\nwith:\n${String(newText ?? "").slice(0, 700)}` : newText !== undefined ? `\n\n${String(newText).slice(0, 1500)}` : ""}`
     : JSON.stringify(a, null, 1);
-  const el = add(`<div><strong>Allow ${esc(e.name)}?</strong></div>${e.name === "bash_unsandboxed" ? `<div class="error">⚠ Runs OUTSIDE the sandbox: it can change files anywhere you can and read your keys. Asked every time unless this task is on Auto-approve.</div>` : ""}${e.who ? `<div class="small">Asked by ${esc(e.who)}</div>` : ""}${e.note ? `<div class="error">⚠ ${esc(e.note)}</div>` : ""}<pre>${esc(visible(detail))}</pre><div class="actions"><button class="primary" data-v="1">Allow</button>${e.name === "bash_unsandboxed" ? "" : `<button data-v="always">Always allow ${esc(e.name)} in this task</button>`}<button data-v="all" title="Switch this task to Auto-approve: it stops asking for edits, shell commands and web pages (still asks for controlling the Mac, spending money and changing WorkMate)">Allow everything in this task</button><button data-v="0">Deny</button></div>`, "card approval");
+  const el = add(`<div><strong>Allow ${esc(e.name)}?</strong></div>${e.name === "bash_unsandboxed" ? `<div class="error">⚠ Runs OUTSIDE the sandbox: it can change files anywhere you can and read your keys. Asked every time unless this task is on Auto-approve.</div>` : ""}${e.who ? `<div class="small">Asked by ${esc(e.who)}</div>` : ""}${e.note ? `<div class="error">⚠ ${esc(e.note)}</div>` : ""}<pre>${esc(visible(detail))}</pre><div class="actions"><button class="primary" data-v="1">Allow</button>${e.key ? `<button data-v="always">Always allow ${esc(e.name)} in this task</button>` : ""}<button data-v="all" title="Switch this task to Auto-approve: it stops asking for edits, shell commands and web pages (still asks for controlling the Mac, spending money and changing WorkMate)">Allow everything in this task</button><button data-v="0">Deny</button></div>`, "card approval");
   if (desktop && document.hidden) desktop.notify("WorkMate needs approval", `Allow ${e.name}?`);
   el.querySelectorAll("button").forEach((b) => b.onclick = async () => {
     const all = b.dataset.v === "all";
@@ -1267,7 +1275,7 @@ function showApproval(e) {
     el.querySelector(".actions").innerHTML = `<span class="small">${all ? "Allowed. This task is now on Auto-approve (change it next to Send)" : v === "always" ? "Allowed for this task (shown at the top; ✕ there takes it back)" : v ? "Allowed" : "Denied"}</span>`;
     answered();
     await answer("approvals", e.pendingId, v);
-    if (v === "always" && state.session) { state.session.allowedTools = [...new Set([...(state.session.allowedTools || []), e.name])]; renderPerms(state.session); }
+    if (v === "always" && state.session && e.key) { state.session.allowedTools = [...new Set([...(state.session.allowedTools || []), e.key])]; renderPerms(state.session); }
   });
 }
 function showForm(e) {
