@@ -9,6 +9,8 @@ import { takeBaseline, settleChanges } from "./watch.js";
 import { noteUrls } from "./provenance.js";
 import { saveSession } from "./sessions.js";
 import { recordUsage, spentToday } from "./usage.js";
+import { openEventLog } from "./eventlog.js";
+import { eventProblem } from "./events.js";
 
 export const MODES = ["agent", "plan", "ask"];
 export const DEFAULT_SPEND = { taskUsd: 2, dayUsd: 5 }; // the owner's real runs cost $0 over 14 days (2026-11-16)
@@ -33,8 +35,19 @@ export async function runTask(o, driverFor) {
   const onAbort = () => ac.abort();
   if (o.signal?.aborted) ac.abort(); else o.signal?.addEventListener("abort", onAbort, { once: true });
   const budget = spendBudget({ config, attended, approve: o.approve, emit: outer, stop: () => ac.abort() });
+  // Every event is logged with the task (src/eventlog.js) and, under WORKMATE_CHECK_EVENTS=1 (tests), checked against the
+  // protocol (src/events.js): a run that sent an undescribed event fails at its end.
+  const log = openEventLog(session.id, { ephemeral: session.ephemeral });
+  log.write({ type: "user", text: String(rawText).slice(0, 20000), mode });
+  const check = process.env.WORKMATE_CHECK_EVENTS === "1";
+  const problems = [];
   // Every reported cost counts, a sub-agent's too.
-  const emit = (e) => { if (e?.type === "usage") budget.add(e); else if (e?.type === "sub" && e.e?.type === "usage") budget.add(e.e); outer(e); };
+  const emit = (e) => {
+    if (check) { const p = eventProblem(e); if (p && problems.length < 5) problems.push(p); }
+    if (e?.type === "usage") budget.add(e); else if (e?.type === "sub" && e.e?.type === "usage") budget.add(e.e);
+    log.write(e);
+    outer(e);
+  };
   let finished = false;
   const done = (reason) => { if (!finished) { finished = true; emit({ type: "done", reason }); } return reason; };
 
@@ -85,6 +98,8 @@ export async function runTask(o, driverFor) {
     persist();
     return done(outcome);
   } finally {
+    log.close();
+    if (problems.length) throw new Error(`run sent events outside the protocol (src/events.js): ${problems.join("; ")}`);
     if (!o.skipLedger) recordUsage({ session: session.id, engine: session.engine || "workmate", mode, ...budget.totals(), ...(session.automation ? { automation: session.automation } : {}) });
   }
 }

@@ -28,7 +28,13 @@ export function getSession(id) {
   return fs.existsSync(f) ? JSON.parse(fs.readFileSync(f, "utf8")) : null;
 }
 
+// The stored task's format. 1: the shape before versioning (no field); 2: carries `v`. A reader meeting a higher number
+// than it knows refuses to rewrite the file (an older WorkMate must not drop fields a newer one added).
+export const SESSION_VERSION = 2;
+
 export function saveSession(s) {
+  if (Number(s.v) > SESSION_VERSION) throw new Error(`this task was saved by a newer WorkMate (format ${s.v}); not overwriting it`);
+  s.v = SESSION_VERSION;
   fs.mkdirSync(dir(), { recursive: true });
   const f = path.join(dir(), `${s.id}.json`);
   const tmp = `${f}.${process.pid}.tmp`;
@@ -149,6 +155,7 @@ export function deleteSession(id) {
   if (!fs.existsSync(f)) return false;
   fs.mkdirSync(trashDir(), { recursive: true });
   fs.renameSync(f, path.join(trashDir(), `${id}.json`));
+  moveIfThere(eventLogFile(id), path.join(trashDir(), `${id}.events.ndjson`)); // its event log goes with it
   return true;
 }
 
@@ -160,9 +167,17 @@ export function restoreSession(id) {
   fs.mkdirSync(dir(), { recursive: true });
   const f = path.join(dir(), `${id}.json`);
   fs.renameSync(t, f);
+  moveIfThere(path.join(trashDir(), `${id}.events.ndjson`), eventLogFile(id));
   fs.utimesSync(f, new Date(), new Date()); // listed by activity: a restored task shows where the user expects it
   return getSession(id);
 }
+
+/** Where a task's event log lives (src/eventlog.js): next to the task, so it is deleted and restored with it. */
+export function eventLogFile(id) {
+  if (!ID_RE.test(String(id))) throw new Error("bad task id");
+  return path.join(dir(), `${id}.events.ndjson`);
+}
+function moveIfThere(from, to) { try { fs.renameSync(from, to); } catch { /* no log */ } }
 
 /** Delete trashed sessions older than TRASH_DAYS. */
 export function pruneTrash(now = Date.now()) {
