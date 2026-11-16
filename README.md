@@ -157,7 +157,8 @@ src/jobs.js            background commands (bash background=true, job_output, jo
 src/log.js             the daemon log and the Problems list
 src/models.js          the model chain: backups, rest periods, switching
 src/accounts.js        accounts: separate sign-ins, key accounts, checks, sign-in
-src/engines.js         coding-agent engines: find, start and translate claude / codex / copilot / agy / codebuddy headless
+src/engines.js         coding-agent engines: find, start and translate claude / codex / copilot / agy / opencode / codebuddy headless
+src/acp.js             Agent Client Protocol client (Antigravity and OpenCode): identity, WorkMate's tools, modes, resume
 src/run.js             the run kernel: one lifecycle for every top-level run (WorkMate's loop and engines are drivers), spend limits
 src/events.js          the run event protocol (types, required fields, version)
 src/eventlog.js        a task's event log (sessions/<id>.events.ndjson)

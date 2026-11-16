@@ -35,7 +35,7 @@ The rounds before this rewrite (2026-11-09 … 2026-11-16) are in `knowledge/rou
 
 ## Checks
 
-- `npm test` (306 on 2026-11-16, local fakes only), `npm run audit:security`, `node scripts/ui-check-*.mjs`
+- `npm test` (309 on 2026-11-16, local fakes only), `npm run audit:security`, `node scripts/ui-check-*.mjs`
   (real browser; `ui-check-spend.mjs` is new), `node scripts/live-smoke.mjs`, `npm run eval`,
   `node scripts/session-audit.mjs` after every shipped round.
 - Deploy only with `scripts/deploy-local.sh` (it refuses while a task runs).
@@ -51,6 +51,12 @@ The rounds before this rewrite (2026-11-09 … 2026-11-16) are in `knowledge/rou
 - Eval baselines (20 tasks, 2026-11-16): free model nemotron-3.5-super-vl 20/20 (221 s, $0); Claude Code haiku 19/20
   before the Plan-mode fix (plan task passes after); Antigravity over ACP 20/20 (856 s); Copilot 19/20, the miss was a
   checker bug (a typographic apostrophe), passes after the fix. Engines report no turn count; Copilot reports no tokens.
+
+- **OpenCode** (2026-11-16): an engine over ACP (`opencode acp`, 2.0.20) with every provider signed in to in OpenCode,
+  including OpenCode Zen's free models (they work only inside OpenCode: the Zen API refuses them to other clients with
+  FreeUsageLimitError). Settings → OpenCode model, e.g. `opencode/big-pickle`. And **OpenCode Zen as a provider** for
+  WorkMate's own loop: Accounts → WorkMate → + Add key → OpenCode Zen, with a Zen API key and a model (paid models;
+  only models served over chat completions work, Check says which).
 
 ## Not verified / open
 

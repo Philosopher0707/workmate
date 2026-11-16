@@ -501,3 +501,8 @@ remove the file a test checks before it runs.
 - 2026-11-16 · Antigravity's `--settings` cannot carry MCP servers ("unknown setting"), but `agy acp` (ACP) takes
   mcpServers per session and `_meta.antigravity.systemPrompt.append` (advertised in initialize's _meta). · Rule now:
   before deciding an engine "cannot", read its initialize/capabilities and subcommands (`agy --help` listed `acp`).
+- 2026-11-16 · OpenCode Zen's API answers free models only inside OpenCode ("FreeUsageLimitError … Free models work in
+  OpenCode") and the OpenCode Console sign-in is not in `~/.local/share/opencode/auth.json`, so WorkMate cannot use
+  Zen's free models with its own loop. · Rule now: free Zen models are reached through the OpenCode engine (ACP);
+  the Zen key-account path is for paid keys. OpenCode's `acp` runs its tools in its own process even with a
+  background `opencode serve --service` running, so the OS sandbox holds a read-only run (checked live).
