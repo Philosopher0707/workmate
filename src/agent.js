@@ -16,6 +16,7 @@ import { createRecorder } from "./checkpoints.js";
 import { takeBaseline, settleChanges } from "./watch.js";
 import { resolveInWorkspace } from "./tools.js";
 import { runEngineTurn } from "./engines.js";
+import { worktreeOpen, worktreeClose } from "./worktree.js";
 import { accountFor, envFor, configFor } from "./accounts.js";
 import { argSummary } from "./journal.js";
 import { capTranscript, keepSubagent } from "./subagents.js";
@@ -67,13 +68,16 @@ function taskTool(parent) {
   return {
     name: "task",
     access: "read",
-    description: "Delegate self-contained research to sub-agents that run with read-only tools (files, web search, web fetch) and return their findings. Pass several tasks to run them in parallel. Each prompt must contain everything the sub-agent needs; it does not see this conversation.",
+    description: "Delegate self-contained work to sub-agents. By default they run with read-only tools (files, web search, web fetch) and return their findings. Set isolation \"worktree\" on a task (agent mode, git repository) to let that sub-agent edit files and run commands in its own git worktree, away from the user's checkout; its changes come back as a branch you can merge with git. Pass several tasks to run them in parallel. Each prompt must contain everything the sub-agent needs; it does not see this conversation.",
     parameters: {
       type: "object",
-      properties: { tasks: { type: "array", items: { type: "object", properties: { description: { type: "string" }, prompt: { type: "string" } }, required: ["description", "prompt"] }, minItems: 1, maxItems: 8 } },
+      properties: { tasks: { type: "array", items: { type: "object", properties: { description: { type: "string" }, prompt: { type: "string" }, isolation: { type: "string", enum: ["worktree"], description: "worktree: the sub-agent may edit and run commands in its own git worktree" } }, required: ["description", "prompt"] }, minItems: 1, maxItems: 8 } },
       required: ["tasks"],
     },
     // One task sent the way other agents' task tools take it ({description, prompt}): seen 4 times in real tasks.
+    // A sub-agent in its own worktree changes things (a branch, its edits), so starting one is asked like an edit.
+    needsApproval: (a) => Array.isArray(a.tasks) && a.tasks.some((t) => t?.isolation === "worktree"),
+    approvalName: (a) => (Array.isArray(a.tasks) && a.tasks.some((t) => t?.isolation === "worktree") ? "task_worktree" : "task"),
     normalize: (a) => (a.tasks === undefined && typeof a.prompt === "string" ? { tasks: [{ description: String(a.description || a.prompt.slice(0, 60)), prompt: a.prompt }] } : a),
     run: async ({ tasks }, ctx) => {
       const results = new Array(tasks.length);
@@ -100,6 +104,15 @@ function taskTool(parent) {
           let answer = "";
           const errors = [];
           let outcome = "stopped";
+          // Isolated: the worktree is the child's workspace from its first step, so all its tools work there.
+          let wt = null, isolation = "";
+          if (tasks[i].isolation === "worktree") {
+            try {
+              if ((parent.mode || "agent") !== "agent") throw new Error("isolation needs agent mode (this task is in another mode)");
+              wt = await worktreeOpen(ctx.workspace, tasks[i].description, { config: parent.config, signal: ctx.signal });
+              child.workspace = wt.dir;
+            } catch (err) { isolation = `\n(not run: ${err.message})`; stopAsked.add(i); }
+          }
           if (!stopAsked.has(i)) {
             const ac = new AbortController();
             const onParentAbort = () => ac.abort();
@@ -109,7 +122,9 @@ function taskTool(parent) {
             ctx.emit({ ...card(i), status: "running", startedAt: new Date(started).toISOString() });
             try {
               outcome = await runTurn({
-                session: child, text: tasks[i].prompt, mode: "ask", depth: (parent.depth || 0) + 1,
+                session: child, text: tasks[i].prompt, mode: wt ? "agent" : "ask", depth: (parent.depth || 0) + 1,
+                // Its edits and commands are asked like the main agent's (the task's permission mode applies), naming it.
+                ...(wt && parent.approve ? { approve: (req) => parent.approve({ ...req, who: `sub-agent ${i + 1} (${String(tasks[i].description).slice(0, 80)}), in its worktree` }) } : {}),
                 config: { ...parent.config, maxTurns: Math.min(parent.config.maxTurns, SUBAGENT_MAX_TURNS) },
                 extraTools: (parent.extraTools || []).filter((t) => t.access === "read" && !t.name.startsWith("browser_") && !t.name.startsWith("computer_")),
                 chat: parent.chat, signal: ac.signal,
@@ -130,11 +145,12 @@ function taskTool(parent) {
               running.delete(i);
             }
           }
+          if (wt) { try { isolation = `\n\n${await worktreeClose(wt, { message: tasks[i].description, config: parent.config })}`; } catch (err) { isolation = `\n\n(Its worktree ${wt.dir} on branch ${wt.branch} could not be closed: ${err.message})`; } }
           parent.controls?.delete(sub);
-          const status = stopAsked.has(i) ? "stopped" : outcome;
+          const status = stopAsked.has(i) ? (wt || !tasks[i].isolation ? "stopped" : "error") : outcome;
           const final = child.messages.filter((m) => m.role === "assistant" && m.content).at(-1)?.content || answer.trim();
           const why = status === "stopped" ? `\n(stopped by the user ${stats.turns ? "before it finished" : "before it started"})` : errors.length ? `\n(${outcome}: ${errors.at(-1)})` : "";
-          results[i] = `## ${tasks[i].description} (${status})\n${final || "(no answer)"}${why}`;
+          results[i] = `## ${tasks[i].description} (${status})\n${final || "(no answer)"}${why}${isolation}`;
           const ended = Date.now();
           const record = {
             ...card(i), status, startedAt: new Date(started).toISOString(), endedAt: new Date(ended).toISOString(), ms: ended - started,

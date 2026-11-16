@@ -755,10 +755,11 @@
         "deferred: changes session.workspace; needs a design with the folder-rebind rule and undo; not safe to rush"
       ],
       "done_when": "design accepted by the owner or the blocker removed",
-      "status": "todo",
+      "status": "done",
       "log": [
         "2026-11-10 deferred: changes session.workspace; needs a design with the folder-rebind rule and undo; not safe to rush",
-        "2026-11-15 a version was built and shipped around this deferral (258ef63) and withdrawn after review: writes after enter landed in the main checkout; git worktree add/commit/merge ran repository filters/hooks outside the sandbox. Redo needs: the turn's tools follow the switch, the folder-rebind rule, git under the sandbox."
+        "2026-11-15 a version was built and shipped around this deferral (258ef63) and withdrawn after review: writes after enter landed in the main checkout; git worktree add/commit/merge ran repository filters/hooks outside the sandbox. Redo needs: the turn's tools follow the switch, the folder-rebind rule, git under the sandbox.",
+        "2026-11-16 done as isolated sub-agents (task isolation 'worktree'): the child's workspace is the worktree from its first step, git via the sandboxed shell, work returned as a branch. Owner: 'ok do the required work'. test/worktree.test.js."
       ]
     },
     {

@@ -452,3 +452,11 @@ remove the file a test checks before it runs.
   around.
 - 2026-11-15 · The same commit's CONTEXT entry claimed DNS "fallback resolvers" for automations that do not exist in the
   code. · Rule now: a capability write-up is checked against the code before it is trusted (corrected).
+- 2026-11-16 · Rebuilt worktree isolation as an option of the sub-agent tool instead of a switch of the running task:
+  a run's tools are bound to the folder it starts with, so the isolated folder must be a new run's workspace from its
+  first step, not a mid-run change. Git that touches working files (worktree add, add, commit) goes through the
+  sandboxed shell; the planted-filter test has a plain-git control. · Rule now: a feature that changes where an agent
+  works is a new run in that place; verified by a later tool call in the same run landing there.
+- 2026-11-16 · `diff a b | grep -c '^[<>]'` printed 0 for two different files: the rtk hook rewrites `diff` and its
+  output has no `<`/`>` prefixes. · Rule now: use `/usr/bin/diff` (or `rtk proxy diff`) when a diff result decides
+  something.
