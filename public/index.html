@@ -878,7 +878,10 @@ async function chooseRunOn(engine, accountId) {
   if (state.session && !state.busy) {
     const before = `${state.session.engine || "workmate"}/${state.session.account || ""}`;
     try { state.session = { ...state.session, ...(await patchSession(state.session.id, { engine, account: accountId })) }; } catch (err) { alert(err.message); }
-    if (state.session.messages.length && before !== `${engine}/${accountId}`) {
+    // Said only when the task really changed: a refused switch keeps the task (and the button) where it was.
+    const now = `${state.session.engine || "workmate"}/${state.session.account || ""}`;
+    if (now !== `${engine}/${accountId || ""}`) { prefs.engine = state.session.engine || "workmate"; savePrefs(); }
+    else if (state.session.messages.length && before !== now) {
       const a = (state.st.accounts || []).find((x) => x.id === accountId);
       add(`ⓘ From here on this task runs on ${esc(ENGINE_META[engine]?.name || engine)}${a ? ` · ${esc(a.label)}` : ""}.${engine === "workmate" ? "" : " A new agent conversation starts: it sees only what you send from now on."}`, "sub");
     }

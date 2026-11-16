@@ -183,3 +183,14 @@ test("an OpenCode Zen key account: its own model (no Settings backups), checked 
   assert.ok(contextBudget(cfg) > 400000 && contextBudget(cfg) < 500000, "Zen's limit.context sets the budget");
   forgetModelWindows();
 });
+
+test("a task can be switched to every engine (OpenCode was refused), and a refused switch changes nothing", async () => {
+  const { ENGINES } = await import("../src/engines.js");
+  const { SESSION_ENGINES, applyMeta } = await import("../src/sessions.js");
+  assert.deepEqual([...SESSION_ENGINES].sort(), ["workmate", ...Object.keys(ENGINES)].sort(), "every engine can be chosen for a task");
+  const s = { engine: "antigravity", account: "antigravity:system", engineSession: { id: "x" } };
+  applyMeta(s, { engine: "opencode", account: "opencode:system" });
+  assert.deepEqual([s.engine, s.account, s.engineSession], ["opencode", "opencode:system", undefined]);
+  assert.throws(() => applyMeta(s, { engine: "nope", account: "claude:system" }), /engine must be one of/);
+  assert.deepEqual([s.engine, s.account], ["opencode", "opencode:system"], "neither changed");
+});

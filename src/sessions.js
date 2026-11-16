@@ -116,6 +116,9 @@ export function updateSessionMeta(id, { title, pinned, engine, account, allowedT
   return s;
 }
 
+/** Engines a task can run on: "workmate" and every engine in ENGINES (engines.js; a test keeps the two equal). */
+export const SESSION_ENGINES = ["workmate", "claude", "codex", "antigravity", "workbuddy", "copilot", "opencode"];
+
 /** Validate and apply title/pinned to a session object (also used on a running session's live object). */
 export function applyMeta(s, { title, pinned, engine, account, allowedTools, approvalMode } = {}) {
   // The task's permission mode is the person's explicit choice in the window (null: back to the Settings default).
@@ -131,14 +134,11 @@ export function applyMeta(s, { title, pinned, engine, account, allowedTools, app
     if (extra.length) throw new Error(`allowedTools can only be narrowed here (not allowed yet: ${extra.join(", ").slice(0, 200)})`);
     s.allowedTools = now.filter((t) => allowedTools.includes(t));
   }
-  if (account !== undefined) {
-    if (account !== null && !/^[a-z]+(:system|:settings|-[0-9a-f]{6})$/.test(String(account))) throw new Error("unknown account");
-    s.account = account || undefined; // the agent session continues only within one account (engines.js)
-  }
-  if (engine !== undefined) {
-    if (!["workmate", "claude", "codex", "antigravity", "workbuddy", "copilot"].includes(engine)) throw new Error("engine must be workmate, claude, codex, antigravity, workbuddy or copilot");
-    if (s.engine !== engine) { s.engine = engine; delete s.engineSession; } // another engine starts its own conversation
-  }
+  // Both checked before either changes: a refused engine must not leave the task on the new account.
+  if (account !== undefined && account !== null && !/^[a-z]+(:system|:settings|-[0-9a-f]{6})$/.test(String(account))) throw new Error("unknown account");
+  if (engine !== undefined && !SESSION_ENGINES.includes(engine)) throw new Error(`engine must be one of ${SESSION_ENGINES.join(", ")}`);
+  if (account !== undefined) s.account = account || undefined; // the agent session continues only within one account (engines.js)
+  if (engine !== undefined && s.engine !== engine) { s.engine = engine; delete s.engineSession; } // another engine starts its own conversation
   if (title !== undefined) {
     const t = String(title).replace(/\s+/g, " ").trim();
     if (!t || t.length > 120) throw new Error("title must be 1-120 characters");

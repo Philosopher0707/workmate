@@ -533,3 +533,13 @@ remove the file a test checks before it runs.
   was saved, from the journal), above that run's line. Check: scripts/ui-check-changes-place.mjs (fails on the old page).
 - Hurdle: I saved `git diff` to a patch file to test the old page; the rtk hook rewrote it into a summary, the patch was
   empty, and my edits were gone until I re-ran the edit script. Save code with `rtk proxy git diff` or copy the file.
+
+## 2026-11-17 · Choosing OpenCode under "Run on" did nothing (but said it did)
+- What happened: the owner picked OpenCode; the chat said "From here on this task runs on OpenCode" while the button
+  and the task stayed on Antigravity.
+- Cause: the task's engine list in applyMeta (src/sessions.js) was a hand-kept copy that never got "opencode", so the
+  server refused; the page announced the switch from what was asked, not what the server kept; and the account was
+  changed before the engine was refused.
+- Rule now: `SESSION_ENGINES` is tested equal to ENGINES (+ workmate), so a new engine cannot be forgotten there; both
+  fields are validated before either changes; the page speaks only about a switch the server made.
+  Check: scripts/ui-check-runon.mjs (fails on the old code the way the owner saw it).
