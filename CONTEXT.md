@@ -60,6 +60,10 @@ The rounds before this rewrite (2026-11-09 … 2026-11-16) are in `knowledge/rou
   OpenCode eval (opencode/big-pickle, free): 9/9 passed until Zen's free usage limit stopped the rest (the run
   says so: "OpenCode reports a usage limit on your account"). Eval reports now keep why a run ended in error.
 
+- **Summarized tasks keep every prompt on the page** (2026-11-17, 8a6fc30): the model gets the summary; the page and
+  the export rebuild the conversation from the compaction archives (`fullConversation`, src/compact.js); journal
+  entries carry `gm`, their place in that list. Check: `node scripts/ui-check-compacted.mjs`.
+
 ## Not verified / open
 
 - Codex live (the account rejects every model), WorkBuddy (not installed), real Telegram/Slack, computer use.
