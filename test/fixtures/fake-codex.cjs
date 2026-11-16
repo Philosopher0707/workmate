@@ -3,12 +3,13 @@
 const fs = require("node:fs");
 const path = require("node:path");
 const args = process.argv.slice(2);
-if (args[0] === "--version") { console.log("codex-cli 0.166.0"); process.exit(0); }
+if (args[0] === "--version") { console.log(process.env.FAKE_CODEX_VERSION || "codex-cli 0.166.0"); process.exit(0); }
 if (args[0] === "login" && args[1] === "status") { console.log(process.env.CODEX_HOME ? "Not logged in" : "Logged in using ChatGPT"); process.exit(process.env.CODEX_HOME ? 1 : 0); }
 const out = (o) => process.stdout.write(JSON.stringify(o) + "\n");
 const resume = args[1] === "resume" ? args[2] : null;
 const prompt = args[args.length - 1];
 fs.writeFileSync("fake-codex-call.json", JSON.stringify({ args, stdinIsClosed: true, CODEX_HOME: process.env.CODEX_HOME ?? null }));
+if (/UNREADABLE/.test(prompt)) { out({ kind: "message_v9", body: "hi" }); process.exit(0); } // a future output format
 out({ type: "thread.started", thread_id: resume || "thread-abc" });
 out({ type: "turn.started" });
 if (/LIMIT/.test(prompt)) { out({ type: "error", message: "You've hit your usage limit. Upgrade to Plus to continue using Codex" }); out({ type: "turn.failed", error: { message: "usage limit" } }); process.exit(1); }

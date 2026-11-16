@@ -72,6 +72,35 @@ export function findBinary(id, config = {}) {
   return ENGINES[id]?.bin ? findOnPath(ENGINES[id].bin) : null;
 }
 
+// The versions each engine's output translation was checked against (live runs, or recordings in test/fixtures/recorded).
+// Engines change their headless output between releases without notice (Antigravity's once changed and the old parser read
+// none of it), so a run on a version outside this range says so, and output WorkMate cannot read at all is an error.
+export const TESTED_VERSIONS = { claude: ["2.1.292", "2.1.311"], codex: ["0.166.0", "0.166.0"], copilot: ["1.0.107", "1.0.112"], antigravity: ["1.4.12", "1.5.9"] };
+const parseVersion = (text) => { const m = /(\d+)\.(\d+)\.(\d+)/.exec(String(text || "")); return m ? m.slice(1, 4).map(Number) : null; };
+const cmpVersion = (a, b) => { for (let i = 0; i < 3; i++) if (a[i] !== b[i]) return a[i] - b[i]; return 0; };
+
+/** Where this version stands against what WorkMate was checked with: tested, newer, older, unknown (unreadable), unchecked. */
+export function versionStatus(id, text) {
+  const range = TESTED_VERSIONS[id];
+  if (!range) return { status: "unchecked" };
+  const v = parseVersion(text);
+  if (!v) return { status: "unknown", tested: range };
+  const [lo, hi] = range.map(parseVersion);
+  return { status: cmpVersion(v, lo) < 0 ? "older" : cmpVersion(v, hi) > 0 ? "newer" : "tested", version: v.join("."), tested: range };
+}
+
+const versionCache = new Map(); // cmd|mtime -> version text
+export const forgetEngineVersions = () => versionCache.clear(); // tests
+/** The engine program's version (asked once per installed binary). */
+async function engineVersion(run) {
+  let key = run.cmd;
+  try { key = `${run.cmd}|${run.prefix.join(" ")}|${fs.statSync(run.prefix[0] || run.cmd).mtimeMs}`; } catch { /* as is */ }
+  if (versionCache.has(key)) return versionCache.get(key);
+  const v = await new Promise((r) => execFile(run.cmd, [...run.prefix, "--version"], { timeout: 20000, env: { ...childEnv(), ...run.env } }, (err, out) => r(err ? null : String(out).trim().split("\n")[0].slice(0, 80))));
+  versionCache.set(key, v);
+  return v;
+}
+
 let detected = { at: 0, list: [] };
 /** Installed engines with their versions (cached a minute). */
 export async function detectEngines(config = {}, { fresh = false } = {}) {
@@ -86,7 +115,7 @@ export async function detectEngines(config = {}, { fresh = false } = {}) {
       if (err && (err.signal === "SIGKILL" || err.code === 137)) problem = "macOS refused to start it (security policy); a restart of the Mac usually clears this";
       r(err ? null : String(out).trim().split("\n")[0].slice(0, 80) || "installed");
     }));
-    list.push({ id, label: e.label, available: Boolean(bin && version), path: run ? [run.cmd, ...run.prefix].join(" ") : null, version, experimental: Boolean(e.experimental), problem: bin ? problem : "not installed" });
+    list.push({ id, label: e.label, available: Boolean(bin && version), path: run ? [run.cmd, ...run.prefix].join(" ") : null, version, contract: version ? versionStatus(id, version).status : null, experimental: Boolean(e.experimental), problem: bin ? problem : "not installed" });
   }
   detected = { at: Date.now(), list };
   return list;
@@ -476,6 +505,14 @@ export async function runEngineTurn({ engine, session, text: prompt, mode = "age
   const same = session.engineSession?.engine === engine && (session.engineSession.account || null) === (account?.id || null);
   const resumeId = same ? session.engineSession.id : null;
   const label = ENGINES[engine]?.label || engine;
+  // A version WorkMate was not checked with is said once per task and version; the run goes ahead.
+  const version = config.engineVersionCheck === "off" ? null : await engineVersion(run);
+  const vs = versionStatus(engine, version);
+  if (["newer", "older", "unknown"].includes(vs.status) && session.engineVersionNoted !== `${engine}@${version}`) {
+    session.engineVersionNoted = `${engine}@${version}`;
+    emit({ type: "notice", message: `${label} ${vs.version || `(version not readable: ${String(version || "none").slice(0, 40)})`} is ${vs.status === "older" ? "older" : vs.status === "newer" ? "newer" : "not a version"} than WorkMate was checked with (${vs.tested.join(" to ")}). It should still work; if its steps or answer look wrong, its output format may have changed.` });
+    emit({ type: "diagnostic", kind: "engine_version", engine, version: vs.version || null, status: vs.status });
+  }
   // What the engine has not seen of this task: all of it when it starts fresh, else what happened since its turn.
   const fromIndex = resumeId ? (session.engineSession.upto ?? session.messages.length - 1) : 0;
   const handoff = contextHandoff(session.messages, { fromIndex, engineLabel: label });
@@ -595,6 +632,14 @@ export async function runEngineTurn({ engine, session, text: prompt, mode = "age
   // A write still open (the engine stopped mid-tool) is read as it was left; the kernel then settles the changes.
   for (const id of [...(st.writes?.keys() || [])]) writeEnded(st, id);
   if (signal?.aborted) { persist(); return "aborted"; }
+  // The program ended normally but nothing it printed was understood: its output format has likely changed. Said plainly,
+  // instead of a silent empty answer.
+  if (exitCode === 0 && !st.outcome && !st.final && !st.error) {
+    emit({ type: "error", message: `WorkMate could not read ${label}'s output${version ? ` (${version})` : ""}: it ended normally, but none of what it printed matched the format WorkMate knows${TESTED_VERSIONS[engine] ? ` (checked with ${TESTED_VERSIONS[engine].join(" to ")})` : ""}. Its output format may have changed; check for a WorkMate update or use another engine for now.` });
+    emit({ type: "diagnostic", kind: "engine_unreadable", engine, version: version || null });
+    persist();
+    return "error";
+  }
   const failed = st.outcome !== "completed" || st.error;
   if (failed) {
     const why = st.error || stderr.trim().split("\n").filter((l) => !/Reading additional input from stdin/.test(l)).slice(-2).join(" ") || `exited with code ${exitCode}`;
