@@ -27,8 +27,15 @@ export function parseFrontMatter(text) {
   return { meta, body: m[2] };
 }
 
+// Later roots replace earlier ones of the same name (never with a project skill, see below). Claude Code's skills come
+// first (WorkMate's built-ins, written for WorkMate, replace a same-named one), then the built-ins, then the owner's
+// shared skills (~/SKILLS: the source every agent they use loads), then WorkMate's own user folder.
+// Set WORKMATE_SHARED_SKILLS=0 to leave the owner's folders out (tests do).
+const shared = () => process.env.WORKMATE_SHARED_SKILLS !== "0";
 export const skillRoots = (workspace) => [
+  ...(shared() ? [["claude", path.join(os.homedir(), ".claude", "skills")]] : []),
   ["builtin", BUILTIN_SKILLS_DIR],
+  ...(shared() ? [["shared", path.join(os.homedir(), "SKILLS")]] : []),
   ["user", path.join(userDir(), "skills")],
   ["project", path.join(projectDir(workspace), "skills")],
 ];

@@ -7,6 +7,7 @@ import { spawn, execFile } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { childPath } from "./config.js";
 import { engineGuidelinesParts, contextHandoff } from "./prompt.js";
 import { engineSubagents, keepSubagent } from "./subagents.js";
 import { argSummary } from "./journal.js";
@@ -16,8 +17,6 @@ import { resolveInWorkspace } from "./tools.js";
 import { takeBaseline, settleChanges } from "./watch.js";
 
 const HOME = os.homedir();
-// The desktop app starts with a minimal PATH; these are where these programs are usually installed.
-const EXTRA_PATH = ["/opt/homebrew/bin", "/usr/local/bin", `${HOME}/.local/bin`, `${HOME}/.npm-global/bin`, `${HOME}/.bun/bin`, `${HOME}/.claude/local`, `${HOME}/.volta/bin`, "/usr/bin", "/bin"];
 const KILL_GRACE_MS = 3000;
 const DEFAULT_MAX_MINUTES = 60;
 // After Claude Code's result, how long the line stays open for a background task's follow-up turn (bounded).
@@ -65,7 +64,7 @@ function findOnPath(name) {
   return null;
 }
 
-export const childPath = () => [...new Set([...(process.env.PATH || "").split(":").filter(Boolean), ...EXTRA_PATH])].join(":");
+export { childPath }; // where programs are looked for (config.js, shared with MCP servers)
 
 /** Where an engine's program is: the path set in Settings, or the first match on PATH and the usual places. */
 export function findBinary(id, config = {}) {

@@ -14,6 +14,9 @@ export function tempDirs() {
   fs.mkdirSync(workspace, { recursive: true });
   process.env.WORKMATE_HOME = home;
   process.env.WORKMATE_BROWSER_USE = "0"; // tests opt in explicitly
+  process.env.WORKMATE_OWNER_GUIDELINES = "0"; // ~/SKILLS/WORKFLOW.md likewise
+  process.env.WORKMATE_CLAUDE_MCP = "0"; // the owner's Claude Code MCP servers likewise
+  process.env.WORKMATE_SHARED_SKILLS = "0"; // the owner's ~/SKILLS and ~/.claude/skills: tests must not depend on this machine
   return { root, home, workspace: fs.realpathSync(workspace), cleanup: () => fs.rmSync(root, { recursive: true, force: true }) };
 }
 

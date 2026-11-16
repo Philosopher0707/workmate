@@ -13,6 +13,7 @@ import { schemaProblem } from "./schema.js";
 import { noteUrls } from "./provenance.js";
 import { chatWithFallback, modelChain } from "./models.js";
 import { createRecorder } from "./checkpoints.js";
+import { claudeToolRules } from "./mcp.js";
 import { takeBaseline, settleChanges } from "./watch.js";
 import { resolveInWorkspace } from "./tools.js";
 import { runEngineTurn } from "./engines.js";
@@ -42,14 +43,24 @@ export function toolsForMode(mode, all) {
   });
 }
 
-/** Wrap connected MCP clients as tools. Their side effects are unknown, so they need approval. */
-export function mcpToTools(clients) {
+/**
+ * Wrap connected MCP clients as tools. Their side effects are unknown, so they need approval, unless the server marks
+ * a tool read-only (annotations.readOnlyHint): the server is code the user trusted to run, so its own word on a tool
+ * that only reads is taken, as developer tools do; it then runs without a card, like read_file.
+ */
+export function mcpToTools(clients, rule = claudeToolRules()) {
   const out = [];
   for (const c of clients) {
     for (const t of c.tools) {
+      const name = `mcp__${c.name}__${t.name}`.replace(/[^A-Za-z0-9_-]/g, "_").slice(0, 64);
+      // The owner's own Claude Code rules apply here too: a denied tool is not offered; an allowed one runs without a
+      // card (it stays a write tool, so Ask and Plan still leave it out unless the server marks it read-only).
+      const r = rule(name);
+      if (r === "deny") continue;
       out.push({
-        name: `mcp__${c.name}__${t.name}`.replace(/[^A-Za-z0-9_-]/g, "_").slice(0, 64),
-        access: "write",
+        name,
+        ...(r === "allow" ? { readOnly: () => true, allowedBy: "your Claude Code settings" } : {}),
+        access: t.annotations?.readOnlyHint === true ? "read" : "write",
         description: `[${c.name}] ${t.description || t.name}`,
         parameters: t.inputSchema || { type: "object", properties: {} },
         run: (args) => c.call(t.name, args),

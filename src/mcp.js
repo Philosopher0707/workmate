@@ -4,8 +4,9 @@
 // Trust:  ~/.workmate/mcp-trust.json  { name: fingerprint }  (a changed config needs trusting again)
 import { spawn } from "node:child_process";
 import crypto from "node:crypto";
+import os from "node:os";
 import path from "node:path";
-import { userDir, readJsonFile, writeJsonFile } from "./config.js";
+import { userDir, readJsonFile, writeJsonFile, childPath } from "./config.js";
 
 const REQUEST_TIMEOUT_MS = 60000;
 const PROTOCOL_VERSION = "2025-06-18";
@@ -15,7 +16,42 @@ const RESTART_WINDOW_MS = 10 * 60 * 1000; // ...within this window; after that i
 const configFile = () => path.join(userDir(), "mcp.json");
 const trustFile = () => path.join(userDir(), "mcp-trust.json");
 
-export const loadMcpConfig = () => readJsonFile(configFile(), {}).mcpServers || {};
+// The owner's Claude Code servers (~/.claude.json, top-level mcpServers) are offered too, read from there each time (no
+// copy, so nothing in their env is duplicated). WorkMate's own mcp.json wins on a name clash. Each still needs the
+// user's trust here, like any server. WORKMATE_CLAUDE_MCP=0 leaves them out (tests do).
+const claudeConfigFile = () => path.join(os.homedir(), ".claude.json");
+export function claudeMcpServers() {
+  if (process.env.WORKMATE_CLAUDE_MCP === "0") return {};
+  const out = {};
+  for (const [name, s] of Object.entries(readJsonFile(claudeConfigFile(), {}).mcpServers || {})) {
+    if (!NAME_RE.test(name) || !s || typeof s !== "object") continue;
+    if (s.command && (!s.type || s.type === "stdio")) out[name] = { command: s.command, args: s.args || [], env: s.env || {}, source: "claude" };
+    else if (s.url && (s.type === "http" || s.type === "streamable-http")) out[name] = { url: s.url, headers: s.headers || {}, source: "claude" };
+  }
+  return out;
+}
+/**
+ * The owner's own Claude Code permission rules for MCP tools, read once; returns a matcher (~/.claude/settings.json and settings.local.json, the
+ * user level only: a project folder's settings could grant themselves anything). "allow" | "deny" | null for a tool
+ * name like mcp__server__tool; a rule may name the tool, the server (mcp__server) or all its tools (mcp__server__*).
+ */
+export function claudeToolRules() {
+  if (process.env.WORKMATE_CLAUDE_MCP === "0") return () => null;
+  const rules = { allow: [], deny: [] };
+  for (const f of ["settings.json", "settings.local.json"]) {
+    const p = readJsonFile(path.join(os.homedir(), ".claude", f), {}).permissions || {};
+    for (const k of ["allow", "deny"]) for (const r of Array.isArray(p[k]) ? p[k] : []) if (typeof r === "string" && r.startsWith("mcp__")) rules[k].push(r);
+  }
+  return (toolName) => {
+    const parts = toolName.split("__");
+    const server = parts.slice(0, 2).join("__");
+    // A server-wide rule covers that server's tools (mcp__server__tool), never a name without a tool part.
+    const hit = (r) => r === toolName || (parts.length > 2 && (r === server || r === `${server}__*`));
+    return rules.deny.some(hit) ? "deny" : rules.allow.some(hit) ? "allow" : null;
+  };
+}
+
+export const loadMcpConfig = () => ({ ...claudeMcpServers(), ...(readJsonFile(configFile(), {}).mcpServers || {}) });
 
 export function fingerprint(spec) {
   const { disabled, ...rest } = spec;
@@ -45,8 +81,9 @@ export class McpClient extends BaseClient {
     this.nextId = 1;
     this.pending = new Map();
     this.tools = [];
-    // Minimal environment: PATH and HOME plus what the config names, not every secret in the shell.
-    const baseEnv = { PATH: process.env.PATH, HOME: process.env.HOME };
+    // Minimal environment: PATH (with the usual install folders: the desktop app starts with a minimal one) and HOME
+    // plus what the config names, not every secret in the shell.
+    const baseEnv = { PATH: childPath(), HOME: process.env.HOME };
     this.proc = spawn(command, args, { env: { ...baseEnv, ...env }, cwd, stdio: ["pipe", "pipe", "pipe"] });
     this.stderr = "";
     this.proc.stdin.on("error", () => {}); // EPIPE after the server dies; the exit handler rejects pending calls
@@ -166,6 +203,7 @@ export class McpManager {
     return Object.entries(cfg).map(([name, spec]) => ({
       name,
       transport: spec.url ? "http" : "stdio",
+      source: spec.source || "workmate",
       target: spec.url || [spec.command, ...(spec.args || [])].join(" "),
       trusted: trust[name] === fingerprint(spec),
       disabled: Boolean(spec.disabled),
@@ -256,9 +294,11 @@ export class McpManager {
 export function mcpConfigUpdate({ action, name, command, args, env, url, headers }) {
   const file = readJsonFile(configFile(), {});
   const servers = file.mcpServers || {};
-  if (action === "list") return Object.keys(servers).map((n) => ({ name: n, ...(servers[n].url ? { url: servers[n].url } : { command: servers[n].command, args: servers[n].args }) }));
+  const all = { ...claudeMcpServers(), ...servers };
+  if (action === "list") return Object.keys(all).map((n) => ({ name: n, ...(all[n].source === "claude" ? { from: "Claude Code (~/.claude.json)" } : {}), ...(all[n].url ? { url: all[n].url } : { command: all[n].command, args: all[n].args }) }));
   if (!NAME_RE.test(name || "")) throw new Error("name must be 1-40 letters, digits, _ or -");
   if (action === "remove") {
+    if (!servers[name] && all[name]) throw new Error(`${name} comes from Claude Code's settings (~/.claude.json); remove it there, or untrust it in Connectors to stop WorkMate using it`);
     if (!servers[name]) throw new Error(`no MCP server named ${name}`);
     delete servers[name];
   } else if (action === "add") {

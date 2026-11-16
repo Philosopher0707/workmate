@@ -183,3 +183,8 @@ export function publicSettings(config) {
   }
   return out;
 }
+
+// The desktop app starts with a minimal PATH; these are where programs (engine CLIs, MCP servers) are usually installed.
+const EXTRA_PATH = ["/opt/homebrew/bin", "/usr/local/bin", `${os.homedir()}/.local/bin`, `${os.homedir()}/.npm-global/bin`, `${os.homedir()}/.bun/bin`, `${os.homedir()}/.claude/local`, `${os.homedir()}/.volta/bin`, "/usr/bin", "/bin"];
+/** PATH for programs WorkMate starts: the app's own plus the usual install folders. */
+export const childPath = () => [...new Set([...(process.env.PATH || "").split(":").filter(Boolean), ...EXTRA_PATH])].join(":");
