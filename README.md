@@ -79,6 +79,7 @@ All of these can be set in the app's Settings dialog (saved to `~/.workmate/.env
 | `WORKMATE_COMPUTER_USE` | off (`1` turns it on) |
 | `WORKMATE_CHROME` | path to a Chrome/Chromium executable (found automatically otherwise) |
 | `WORKMATE_HOME` | `~/.workmate` |
+| `WORKMATE_SPEND_TASK_USD` / `WORKMATE_SPEND_DAY_USD` | `2` / `5`: spend limits in dollars (per task: asks to continue, automations stop; per day: automations wait). `0` turns one off |
 | `WORKMATE_CONTEXT_CHARS` | unset: the model's own context window decides (about 70% of it, from the provider's model list; 400000 when unknown). Set: a ceiling |
 | `WORKMATE_ENGINE_APPROVAL` | `edits` (engines may edit files in the workspace; `full` = their own bypass mode) |
 | `WORKMATE_CLAUDE_MODEL`, `WORKMATE_CODEX_MODEL` | none (each agent's own default) |
@@ -157,6 +158,11 @@ src/log.js             the daemon log and the Problems list
 src/models.js          the model chain: backups, rest periods, switching
 src/accounts.js        accounts: separate sign-ins, key accounts, checks, sign-in
 src/engines.js         coding-agent engines: find, start and translate claude / codex / copilot / agy / codebuddy headless
+src/run.js             the run kernel: one lifecycle for every top-level run (WorkMate's loop and engines are drivers), spend limits
+src/events.js          the run event protocol (types, required fields, version)
+src/eventlog.js        a task's event log (sessions/<id>.events.ndjson)
+src/usage.js           the daily usage ledger and the usage view
+src/evals.js           eval harness (evals/tasks.js, npm run eval)
 src/context.js         context budget per model (the provider's context window), WORKMATE_CONTEXT_CHARS as a ceiling
 src/notify.js          automation alerts and the morning brief
 src/checkpoints.js     what each task changed: before/after contents, diffs, undo

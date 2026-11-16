@@ -474,3 +474,20 @@ remove the file a test checks before it runs.
   `/private/var/…` spelling was added. · Rule now: every path put in a profile is listed by both spellings.
 - 2026-11-16 · `codex -c key=value` accepts an unparseable value as a plain string (a broken value exits 0), so a
   config probe proves nothing unless the parsed result is read back (`codex mcp get <name> --json` does).
+- 2026-11-16 · A test script written at run time (a new `#!/usr/bin/env node` file, with or without `.cjs`) hung at its
+  first exec on this Mac, while the same bytes ran with `node file` and old fixtures ran fine (new files carry
+  `com.apple.provenance`; the machine's code-signing checks have stalled before). · Rule now: tests drive behaviour
+  through an existing fixture (env or prompt markers, e.g. FAKE_CODEX_VERSION, UNREADABLE), never a freshly created
+  executable; bound probes with `perl -e 'alarm N; exec @ARGV'` (no `timeout` here).
+- 2026-11-16 · Rewriting `plan/workflow.json` with my own `json.dump(indent=1)` while `workflow.py` writes indent 2
+  churned 3,000 lines in two commits. · Rule now: edit the plan only through `workflow.py`, or write it with
+  `json.dumps(plan, indent=2, ensure_ascii=False) + "\n"`.
+- 2026-11-16 · Replacing a test by slicing the file from one test's start to the next test's start also deleted the
+  shared `run` helper and a whole test that sat between them (caught by `run is not defined`). · Rule now: after a
+  slice edit of a test file, diff the test names before and after (`git diff --stat` is not enough).
+- 2026-11-16 · The Telegram test sent `/mode ask` as soon as the answer arrived, but a run sends its answer before it
+  finishes settling changes, so the channel sometimes replied "Still working" (failed once under a loaded suite).
+  · Rule now: a test that starts the next action waits for the run itself to end, not for its last message.
+- 2026-11-16 · Design review: two run paths (WorkMate loop, engines) each owned title, message, changes, done and
+  saving, so every cross-cutting feature was built twice. · Rule now: one run kernel (src/run.js); a driver returns
+  an outcome and never emits done or changes (test/kernel-k2.test.js counts exactly one of each per run).

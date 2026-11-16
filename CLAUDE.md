@@ -5,7 +5,11 @@
 - No runtime dependencies. Keep it that way unless a dependency removes real complexity.
 - WorkMate is an original implementation. Never copy code or prompt text from the WorkBuddy bundle.
 - One authority per decision: tool policy per mode lives in `toolsForMode` (src/agent.js); the approval gate in
-  `executeCall`; the workspace boundary in `resolveInWorkspace` (src/tools.js); paths of user data in src/config.js.
+  `executeCall`; what runs without asking in `autoAllows` on the request's effect (src/permissions.js; a new gated tool
+  declares `effect`); a run's lifecycle in `runTask` (src/run.js: drivers never emit done/changes); event shapes in
+  `EVENT_SCHEMA` (src/events.js: add a new event there first); the workspace boundary in `resolveInWorkspace`
+  (src/tools.js); paths of user data in src/config.js.
+- Quality: `npm run eval` (golden tasks, evals/tasks.js) after a change to the prompt, the loop or tools.
 - Operations: deploy to the owner's running app only with `scripts/deploy-local.sh` (never replace the bundle: macOS
   kills fresh ad-hoc bundles here); prove changes with `npm test`, then `node scripts/live-smoke.mjs` on the real
   model when the change touches the loop or tools; check real use with `node scripts/session-audit.mjs` and
