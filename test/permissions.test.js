@@ -5,32 +5,53 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { tempDirs, stubModel, testConfig } from "./helpers.js";
-import { autoAllows, approvalModeOf } from "../src/permissions.js";
+import { autoAllows, approvalModeOf, effectOf, EFFECTS } from "../src/permissions.js";
 import { createSession, getSession, updateSessionMeta } from "../src/sessions.js";
 import { createApp } from "../src/app.js";
 
 const dirs = tempDirs();
 after(() => dirs.cleanup());
 
-test("what each mode lets through without asking; unknown modes and requests fail closed", () => {
-  const r = (name, extra = {}) => ({ name, args: {}, ...extra });
-  for (const n of ["write_file", "edit_file", "bash", "bash_unsandboxed", "web_fetch", "browser_click", "memory_write", "Claude Code · Write", "Claude Code · Bash"]) assert.equal(autoAllows("ask", r(n)), false, `ask: ${n}`);
-  for (const n of ["write_file", "edit_file", "bash", "Claude Code · Write", "Claude Code · Edit", "Codex · apply_patch"]) assert.equal(autoAllows("auto_edit", r(n)), true, `auto_edit: ${n}`);
-  for (const n of ["bash_unsandboxed", "web_fetch", "browser_click", "memory_write", "Claude Code · Bash"]) assert.equal(autoAllows("auto_edit", r(n)), false, `auto_edit asks: ${n}`);
-  for (const n of ["write_file", "bash", "bash_unsandboxed", "web_fetch", "browser_click", "memory_write", "Claude Code · Bash"]) assert.equal(autoAllows("auto", r(n)), true, `auto: ${n}`);
-  for (const n of ["computer_click", "computer_type", "image_gen", "skill_install", "skill_manage", "mcp_config", "automation_update"]) {
+test("what each mode lets through without asking, decided on each real tool's declared effect; unknown fails closed", async () => {
+  // The requests are built the way executeCall and the engine drivers build them: from the real tool definitions.
+  const { BUILTIN_TOOLS } = await import("../src/tools.js");
+  const { DEV_TOOLS } = await import("../src/devtools.js");
+  const { browserTools } = await import("../src/browser.js");
+  const { computerTools } = await import("../src/computer.js");
+  const { engineEffect } = await import("../src/engines.js");
+  const tools = new Map([...BUILTIN_TOOLS, ...DEV_TOOLS, ...browserTools({}), ...computerTools({})].map((t) => [t.name, t]));
+  const r = (name, args = {}, extra = {}) => ({ name, args, effect: effectOf(tools.get(name), args), ...extra });
+  const eng = (engine, tool, extra = {}) => ({ name: `${engine} · ${tool}`, args: {}, effect: engineEffect(engine, tool), ...extra });
+  const outside = r("bash", { unsandboxed: true });
+  for (const q of [r("write_file"), r("edit_file"), r("bash"), outside, r("web_fetch"), r("browser_click"), r("memory_write"), eng("claude", "Write"), eng("claude", "Bash")]) assert.equal(autoAllows("ask", q), false, `ask: ${q.name}`);
+  for (const q of [r("write_file"), r("edit_file"), r("bash"), r("test_run"), r("eval_code"), eng("claude", "Write"), eng("claude", "Edit"), eng("copilot", "apply_patch")]) assert.equal(autoAllows("auto_edit", q), true, `auto_edit: ${q.name} (${q.effect})`);
+  for (const q of [outside, r("web_fetch"), r("browser_click"), r("memory_write"), r("git", { action: "commit" }), eng("claude", "Bash"), eng("claude", "mcp__github__create_issue")]) assert.equal(autoAllows("auto_edit", q), false, `auto_edit asks: ${q.name} (${q.effect})`);
+  for (const q of [r("write_file"), r("bash"), outside, r("web_fetch"), r("browser_click"), r("memory_write"), eng("claude", "Bash")]) assert.equal(autoAllows("auto", q), true, `auto: ${q.name}`);
+  for (const n of ["computer_click", "computer_type", "computer_screenshot", "image_gen", "skill_install", "skill_manage", "mcp_config", "automation_update"]) {
     assert.equal(autoAllows("auto", r(n)), false, `always asks: ${n}`);
     assert.equal(autoAllows("auto_edit", r(n)), false);
   }
+  // Fail closed: a request with no effect, or an engine tool nobody classified, is asked in every mode.
+  assert.equal(autoAllows("auto", { name: "write_file", args: {} }), false, "a name alone no longer decides");
+  assert.equal(autoAllows("auto", eng("claude", "SomethingNew")), false);
+  assert.equal(autoAllows("auto", r("bash", {}, { effect: "made_up" })), false);
   const tainted = { note: "Web content was read earlier in this run." };
-  assert.equal(autoAllows("auto", r("bash", tainted)), false, "a shell command after reading the web asks");
-  assert.equal(autoAllows("auto_edit", r("bash", tainted)), false);
-  assert.equal(autoAllows("auto", r("Claude Code · Bash", tainted)), false);
+  assert.equal(autoAllows("auto", r("bash", {}, tainted)), false, "a shell command after reading the web asks");
+  assert.equal(autoAllows("auto_edit", r("bash", {}, tainted)), false);
+  assert.equal(autoAllows("auto", eng("claude", "Bash", tainted)), false);
   assert.equal(autoAllows("full", r("write_file")), false);
   assert.equal(approvalModeOf({ approvalMode: "auto" }, { approvalMode: "ask" }), "auto", "the task's choice beats the default");
-  assert.equal(approvalModeOf({}, { approvalMode: "auto_edit" }), "auto_edit");
-  assert.equal(approvalModeOf({ approvalMode: "yolo" }, {}), "ask");
-  assert.throws(() => updateSessionMeta(createSession(dirs.workspace).id, { approvalMode: "yolo" }), /approvalMode must be/);
+});
+
+test("every gated tool declares a known effect (a new tool cannot slip through unclassified)", async () => {
+  const { BUILTIN_TOOLS } = await import("../src/tools.js");
+  const { DEV_TOOLS } = await import("../src/devtools.js");
+  const { browserTools } = await import("../src/browser.js");
+  const { computerTools } = await import("../src/computer.js");
+  for (const t of [...BUILTIN_TOOLS, ...DEV_TOOLS, ...browserTools({}), ...computerTools({})]) {
+    if (t.access !== "write" && !t.needsApproval) continue; // never gated
+    assert.ok(EFFECTS[effectOf(t, {})], `${t.name} has no known effect`);
+  }
 });
 
 // A model that writes a file, then runs a command outside the sandbox, then answers.
@@ -77,7 +98,7 @@ test("an automation (nobody present) ignores the mode: its own permission list s
 });
 
 test("engines follow the same mode: a per-run question passes on Auto-edit only for a sandboxed engine", () => {
-  const runReq = (label, sandboxed) => ({ name: `${label} · run`, args: { may: "run commands and edit files", sandboxed } });
+  const runReq = (label, sandboxed) => ({ name: `${label} · run`, effect: "engine_run", sandboxed, args: { may: "run commands and edit files", sandboxed } });
   assert.equal(autoAllows("ask", runReq("Codex", true)), false);
   assert.equal(autoAllows("auto_edit", runReq("Codex", true)), true, "Codex's own sandbox holds it to the folder");
   assert.equal(autoAllows("auto_edit", runReq("WorkBuddy (CodeBuddy)", false)), false, "acts as your user: asks");

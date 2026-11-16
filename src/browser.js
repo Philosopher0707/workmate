@@ -271,12 +271,12 @@ function requestGuard(browser) {
 export function browserTools(browser) {
   if (!browser.guard) browser.guard = requestGuard(browser);
   return [
-    { name: "browser_navigate", access: "read", ...UNSEEN_URL, description: "Open a URL in the browser window and return the page text and its interactive elements.", parameters: obj({ url: { type: "string" } }, ["url"]), run: async ({ url }, ctx) => { browser.config = ctx?.config; return browser.navigate((await assertPublicUrl(url, ctx?.config)).href); } },
+    { name: "browser_navigate", effect: "network", access: "read", ...UNSEEN_URL, description: "Open a URL in the browser window and return the page text and its interactive elements.", parameters: obj({ url: { type: "string" } }, ["url"]), run: async ({ url }, ctx) => { browser.config = ctx?.config; return browser.navigate((await assertPublicUrl(url, ctx?.config)).href); } },
     { name: "browser_snapshot", access: "read", description: "Read the current page: text plus numbered interactive elements.", parameters: obj({}), run: () => browser.snapshot() },
     { name: "browser_screenshot", access: "read", description: "Take a screenshot of the current page (returned as an image).", parameters: obj({}), run: async () => ({ text: "screenshot taken", images: [await browser.screenshot()] }) },
     { name: "browser_scroll", access: "read", description: "Scroll the page up or down by most of a screen.", parameters: obj({ direction: { type: "string", enum: ["up", "down"] } }), run: ({ direction }) => browser.scroll(direction) },
-    { name: "browser_click", access: "write", description: "Click an element by its ref.", parameters: obj({ ref }, ["ref"]), run: ({ ref: r }) => browser.click(r) },
-    { name: "browser_type", access: "write", description: "Type text into an input by its ref (replaces its content); submit=true presses Enter afterwards. Never type passwords or payment details.", parameters: obj({ ref, text: { type: "string" }, submit: { type: "boolean" } }, ["ref", "text"]), run: ({ ref: r, text, submit }) => browser.type(r, text, { submit }) },
-    { name: "browser_press", access: "write", description: "Press a key in the page: Enter, Tab, Escape, Backspace, arrows, PageUp/PageDown, Space.", parameters: obj({ key: { type: "string" } }, ["key"]), run: ({ key }) => browser.press(key) },
+    { name: "browser_click", effect: "browser", access: "write", description: "Click an element by its ref.", parameters: obj({ ref }, ["ref"]), run: ({ ref: r }) => browser.click(r) },
+    { name: "browser_type", effect: "browser", access: "write", description: "Type text into an input by its ref (replaces its content); submit=true presses Enter afterwards. Never type passwords or payment details.", parameters: obj({ ref, text: { type: "string" }, submit: { type: "boolean" } }, ["ref", "text"]), run: ({ ref: r, text, submit }) => browser.type(r, text, { submit }) },
+    { name: "browser_press", effect: "browser", access: "write", description: "Press a key in the page: Enter, Tab, Escape, Backspace, arrows, PageUp/PageDown, Space.", parameters: obj({ key: { type: "string" } }, ["key"]), run: ({ key }) => browser.press(key) },
   ];
 }

@@ -362,7 +362,7 @@ export const DEV_TOOLS = [
     },
   },
   {
-    name: "test_run", access: "write",
+    name: "test_run", effect: "shell", access: "write",
     description: "Run the project's tests and get a short report: verdict, pass/fail/skip counts, the names of failing tests and only their failure output (passing noise removed). Detects npm/pnpm/yarn (node:test, vitest, jest, mocha), pytest, cargo and go; pass command to run something else. Runs in the same sandbox as bash. Use it to verify a change before saying it works.",
     parameters: obj({
       command: str("Test command to run instead of the detected one, e.g. 'npm test -- test/foo.test.js'"),
@@ -386,7 +386,7 @@ export const DEV_TOOLS = [
     },
   },
   {
-    name: "git", access: "write",
+    name: "git", effect: "vcs", access: "write",
     description: "Git in the workspace. status: branch, changed files and change sizes. diff: the changes (staged=true for the staged ones; ref compares with a commit or branch; path limits it). log: recent commits. commit: stage files (or use what is staged) and commit with message, after a check that refuses secret files (.env, keys) and secrets in the added lines. Only commit needs approval.",
     parameters: obj({
       action: { type: "string", enum: ["status", "diff", "log", "commit"] },
@@ -450,7 +450,7 @@ export const DEV_TOOLS = [
     }),
   },
   {
-    name: "http_probe", access: "write",
+    name: "http_probe", effect: "network", access: "write",
     description: "Send an HTTP request to a server on this computer (localhost, 127.0.0.1, [::1]) and get status, timing, headers and body: for testing your own dev servers and local APIs. Any method, headers, JSON body. Redirects are reported, not followed. GET/HEAD to the local origins the user allowed in Settings run freely; anything else asks first. For websites use web_fetch.",
     parameters: obj({
       url: str("e.g. http://localhost:3000/api/health"),
@@ -536,7 +536,7 @@ export const DEV_TOOLS = [
     },
   },
   {
-    name: "eval_code", access: "write", // runs code: gated like bash (src/eval.js says why)
+    name: "eval_code", effect: "shell", access: "write", // runs code: gated like bash (src/eval.js says why)
     description: "Evaluate JavaScript (calculations, testing a regex, reshaping data) in a separate sandboxed Node process with no network. Returns console output and the last value. Needs approval like bash.",
     parameters: obj({ code: str("JavaScript code to evaluate"), timeout_ms: { type: "integer", description: "Execution timeout in ms (default 3000, max 10000)" } }, ["code"]),
     run: ({ code, timeout_ms }, ctx) => evalCode(code, timeout_ms, { workspace: ctx.workspace, config: ctx.config, signal: ctx.signal }),

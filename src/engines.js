@@ -232,6 +232,25 @@ const patchPaths = (args) => Object.values(args || {}).filter((v) => typeof v ==
  * Translate one line of an engine's JSON output into WorkMate events. `st` holds per-turn state
  * (tool names by id, the session id, the final text, the outcome).
  */
+// What an engine's own tool does, in WorkMate's terms (permissions.js decides on this, never on the name). Each engine's
+// vocabulary lives here, with its driver; a tool not listed is "unknown" and is always asked.
+const ENGINE_EFFECTS = {
+  claude: {
+    read: ["Read", "Glob", "Grep", "LS", "NotebookRead", "TodoWrite", "TodoRead", "BashOutput", "Task", "ExitPlanMode", "ListMcpResourcesTool", "ReadMcpResourceTool"],
+    edit: ["Write", "Edit", "MultiEdit", "NotebookEdit"],
+    shell_outside: ["Bash", "KillShell", "KillBash"], // Claude Code's shell is not under WorkMate's sandbox
+    network: ["WebFetch", "WebSearch"],
+  },
+  copilot: { read: ["view", "glob", "grep", "list"], edit: ["create", "edit", "str_replace", "str_replace_editor", "apply_patch"], shell: ["shell", "bash"], network: ["web_fetch"] },
+};
+export function engineEffect(engine, toolName) {
+  const name = String(toolName || "");
+  if (/^mcp__workmate__/.test(name)) return "read"; // WorkMate's own tools: each call is gated again by WorkMate (bridge)
+  if (/^mcp__/.test(name)) return "external";
+  for (const [effect, names] of Object.entries(ENGINE_EFFECTS[engine] || {})) if (names.includes(name)) return effect;
+  return "unknown";
+}
+
 const num = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
 
 export function translate(id, e, st, emit) {
@@ -473,7 +492,8 @@ export async function runEngineTurn({ engine, session, text: prompt, mode = "age
   if (RUN_SCOPE[engine] && mode === "agent") {
     if (allowed.has(`${engine}:run`)) runApproved = true;
     else if (approve) {
-      const answer = await approve({ id: `${engine}-run-${Date.now()}`, name: `${label} · run`, args: { engine: label, may: RUN_SCOPE[engine], folder: session.workspace, task: prompt.slice(0, 300), sandboxed: engine === "codex" || (engine === "copilot" && sandboxAvailable(config)) } });
+      const sandboxed = engine === "codex" || (engine === "copilot" && sandboxAvailable(config));
+      const answer = await approve({ id: `${engine}-run-${Date.now()}`, name: `${label} · run`, effect: "engine_run", sandboxed, args: { engine: label, may: RUN_SCOPE[engine], folder: session.workspace, task: prompt.slice(0, 300), sandboxed } });
       if (answer === "always") remember(`${engine}:run`);
       runApproved = answer === true || answer === "always";
       if (!runApproved) emit({ type: "notice", message: `Not allowed: ${label} runs read-only this time (it can read and answer, not change anything).${soft(engine, config)}` });
@@ -512,7 +532,7 @@ export async function runEngineTurn({ engine, session, text: prompt, mode = "age
     // A question a sub-agent asks says so: the card names it (the request carries the sub-agent's id).
     const sub = r.agent_id && st.agentSubs?.get(r.agent_id);
     const who = (sub && st.subtrack?.label(sub)) || (r.agent_id ? `${label}'s sub-agent` : null);
-    const answer = await approve({ id: e.request_id, name: `${label} · ${r.display_name || r.tool_name}`, args: r.input || {}, ...(who ? { who } : {}) });
+    const answer = await approve({ id: e.request_id, name: `${label} · ${r.display_name || r.tool_name}`, effect: engineEffect(engine, r.tool_name), args: r.input || {}, ...(who ? { who } : {}) });
     if (answer === "always") remember(key);
     reply(answer === true || answer === "always" ? { behavior: "allow", updatedInput: r.input } : { behavior: "deny", message: "The user declined this action in WorkMate. Adapt rather than retrying it unchanged." });
   };

@@ -12,6 +12,7 @@ import { saveSession } from "./sessions.js";
 import { schemaProblem } from "./schema.js";
 import { noteUrls } from "./provenance.js";
 import { runTask, MODES } from "./run.js";
+import { effectOf } from "./permissions.js";
 import { chatWithFallback, modelChain } from "./models.js";
 import { claudeToolRules } from "./mcp.js";
 import { resolveInWorkspace } from "./tools.js";
@@ -60,6 +61,7 @@ export function mcpToTools(clients, rule = claudeToolRules()) {
         name,
         ...(r === "allow" ? { readOnly: () => true, allowedBy: "your Claude Code settings" } : {}),
         access: t.annotations?.readOnlyHint === true ? "read" : "write",
+        effect: t.annotations?.readOnlyHint === true ? "read" : "external", // a connector acts outside this computer
         description: `[${c.name}] ${t.description || t.name}`,
         parameters: t.inputSchema || { type: "object", properties: {} },
         run: (args) => c.call(t.name, args),
@@ -77,6 +79,7 @@ export function mcpToTools(clients, rule = claudeToolRules()) {
 function taskTool(parent) {
   return {
     name: "task",
+    effect: "delegate", // asked only for isolation "worktree" (needsApproval); its sub-agents' own steps are asked as theirs
     access: "read",
     description: "Delegate self-contained work to sub-agents. By default they run with read-only tools (files, web search, web fetch) and return their findings. Set isolation \"worktree\" on a task (agent mode, git repository) to let that sub-agent edit files and run commands in its own git worktree, away from the user's checkout; its changes come back as a branch you can merge with git. Pass several tasks to run them in parallel. Each prompt must contain everything the sub-agent needs; it does not see this conversation.",
     parameters: {
@@ -553,7 +556,7 @@ export async function executeCall(call, { byName, offered, deferred, taint, mode
   else if (gated) {
     // No approver is not an approval: unattended runs cannot use gated tools. An approver may answer
     // with a string, which is the reason it refused (an automation's permission list, for example).
-    const req = { id: call.id, name: tool.approvalName?.(args) || name, args, ...(taint?.on && name === "bash" ? { note: "Web content was read earlier in this run. Check this command is what you asked for, not something a page suggested." } : {}) };
+    const req = { id: call.id, name: tool.approvalName?.(args) || name, effect: effectOf(tool, args), args, ...(taint?.on && name === "bash" ? { note: "Web content was read earlier in this run. Check this command is what you asked for, not something a page suggested." } : {}) };
     const answer = approve ? await approve(req) : false;
     if (answer === "always" && sticky) {
       session.allowedTools = [...new Set([...(session.allowedTools || []), name])];

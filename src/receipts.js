@@ -86,7 +86,7 @@ async function checkOne(e, ctx) {
   }
   // command: runs through the same approval as bash (an unattended run needs bash allowed for it)
   const command = fill(e.command, ctx);
-  const verdict = ctx.approve ? await ctx.approve({ id: `receipt-${Date.now()}`, name: "bash", args: { command, why: "playbook receipt check" } }) : false;
+  const verdict = ctx.approve ? await ctx.approve({ id: `receipt-${Date.now()}`, name: "bash", effect: "shell", args: { command, why: "playbook receipt check" } }) : false;
   if (verdict !== true && verdict !== "always") return { ok: false, evidence: `command not run: ${typeof verdict === "string" ? verdict : "no approval to run it"}` };
   const out = await runShell(command, workspace, signal, (e.timeout_s ?? 120) * 1000);
   const exit = Number((/^exit: (\S+)/.exec(out) || [])[1]);

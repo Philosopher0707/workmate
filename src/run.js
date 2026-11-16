@@ -119,7 +119,7 @@ export function spendBudget({ config = {}, attended = false, approve = null, emi
       if (!b.over()) return true;
       if (attended && approve) {
         asking ??= (async () => {
-          const answer = await approve({ id: `spend-${Date.now()}`, name: "spend_limit", args: { spent: `$${b.spent().toFixed(2)}`, limit: `$${taskLimit.toFixed(2)}`, next: `$${(taskLimit * GROW).toFixed(2)}` } });
+          const answer = await approve({ id: `spend-${Date.now()}`, name: "spend_limit", effect: "spend", args: { spent: `$${b.spent().toFixed(2)}`, limit: `$${taskLimit.toFixed(2)}`, next: `$${(taskLimit * GROW).toFixed(2)}` } });
           if (answer === true || answer === "always") { taskLimit *= GROW; emit({ type: "notice", message: `Spend limit raised to $${taskLimit.toFixed(2)} for this task.` }); return true; }
           return false;
         })();

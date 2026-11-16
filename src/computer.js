@@ -128,10 +128,10 @@ export class Computer {
 
 export function computerTools(computer) {
   return [
-    { name: "computer_screenshot", access: "write", description: "Capture the main screen (sent to the model as an image). Coordinates for other computer_* tools are in this image's pixels.", parameters: obj({}), run: () => computer.screenshot() },
-    { name: "computer_click", access: "write", description: "Click at (x, y) in the latest screenshot's pixels.", parameters: obj({ x: { type: "number" }, y: { type: "number" }, button: { type: "string", enum: ["left", "right"] }, count: { type: "integer", description: "1 = click, 2 = double-click" } }, ["x", "y"]), run: ({ x, y, button, count }) => computer.click(x, y, button, count) },
-    { name: "computer_type", access: "write", description: "Type text at the current focus. Never type passwords or payment details.", parameters: obj({ text: { type: "string" } }, ["text"]), run: ({ text }) => computer.type(text) },
-    { name: "computer_key", access: "write", description: "Press a key or combination, e.g. return, tab, escape, cmd+c, cmd+shift+t.", parameters: obj({ combo: { type: "string" } }, ["combo"]), run: ({ combo }) => computer.key(combo) },
-    { name: "computer_scroll", access: "write", description: "Scroll by lines: positive up, negative down.", parameters: obj({ amount: { type: "integer" } }, ["amount"]), run: ({ amount }) => computer.scroll(amount) },
+    { name: "computer_screenshot", effect: "control", access: "write", description: "Capture the main screen (sent to the model as an image). Coordinates for other computer_* tools are in this image's pixels.", parameters: obj({}), run: () => computer.screenshot() },
+    { name: "computer_click", effect: "control", access: "write", description: "Click at (x, y) in the latest screenshot's pixels.", parameters: obj({ x: { type: "number" }, y: { type: "number" }, button: { type: "string", enum: ["left", "right"] }, count: { type: "integer", description: "1 = click, 2 = double-click" } }, ["x", "y"]), run: ({ x, y, button, count }) => computer.click(x, y, button, count) },
+    { name: "computer_type", effect: "control", access: "write", description: "Type text at the current focus. Never type passwords or payment details.", parameters: obj({ text: { type: "string" } }, ["text"]), run: ({ text }) => computer.type(text) },
+    { name: "computer_key", effect: "control", access: "write", description: "Press a key or combination, e.g. return, tab, escape, cmd+c, cmd+shift+t.", parameters: obj({ combo: { type: "string" } }, ["combo"]), run: ({ combo }) => computer.key(combo) },
+    { name: "computer_scroll", effect: "control", access: "write", description: "Scroll by lines: positive up, negative down.", parameters: obj({ amount: { type: "integer" } }, ["amount"]), run: ({ amount }) => computer.scroll(amount) },
   ];
 }
