@@ -24,5 +24,5 @@ try {
   check("/help answered in the log", /\/style[\s\S]*\/security-review/.test(await b.evaluate(`document.querySelector('#log').innerText`)), true);
   check("style setting present", await b.evaluate(`[...document.querySelectorAll('select[name=outputStyle] option')].map(o => o.value)`), ["default", "concise", "proactive", "explanatory", "learning"]);
   check("model never called", stub.requests.length, 0);
-} finally { await b.close(); await srv.close(); await stub.close(); fs.rmSync(root, { recursive: true, force: true }); }
+} finally { await b.close(); await srv.close(); await stub.close(); fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); }
 process.exit(ok ? 0 : 1);

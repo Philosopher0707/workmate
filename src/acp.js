@@ -37,7 +37,8 @@ export function createAcpClient({ write, setup, hooks }) {
     }
     st.sessionId = sessionId;
     if (setup.modeId) {
-      const r = await request("session/set_mode", { sessionId, modeId: setup.modeId });
+      // ACP's session modes, or (OpenCode) a "mode" configuration option with the same values.
+      const r = setup.modeVia === "config" ? await request("session/set_config_option", { sessionId, configId: "mode", value: setup.modeId }) : await request("session/set_mode", { sessionId, modeId: setup.modeId });
       if (r.error) return fail(`could not switch to ${setup.modeId} mode: ${r.error.message}`); // read-only must hold: fail closed
     }
     if (setup.model) {
@@ -94,16 +95,35 @@ export function translateAcp(u, st, emit) {
     case "agent_thought_chunk": { const t = textOf(u.content); if (t.trim()) emit({ type: "thinking", text: t.slice(0, 8000) }); return; }
     case "tool_call": {
       const id = String(u.toolCallId || "");
-      const name = String(u.name || u.title || u.kind || "tool");
-      st.tools.set(id, { name, kind: u.kind, done: false });
-      emit({ type: "tool_call", id, name, args: (u.rawInput && typeof u.rawInput === "object" ? u.rawInput : u.args && typeof u.args === "object" ? u.args : {}) });
-      if (u.kind === "edit" && st.writeStarted) for (const l of u.locations || []) if (l?.path) st.writeStarted(id, l.path, name);
-      if (u.status === "completed" || u.status === "failed") finish(id, u);
+      st.tools.set(id, { name: String(u.name || u.title || u.kind || "tool"), kind: u.kind, done: false, shown: false });
+      show(id, u);
       return;
     }
-    case "tool_call_update": if (u.status === "completed" || u.status === "failed") finish(String(u.toolCallId || ""), u); return;
+    case "tool_call_update": {
+      const id = String(u.toolCallId || "");
+      if (!st.tools.has(id)) st.tools.set(id, { name: String(u.name || u.title || u.kind || "tool"), kind: u.kind, done: false, shown: false });
+      show(id, u);
+      return;
+    }
     case "plan": if (Array.isArray(u.entries)) emit({ type: "todos", todos: u.entries.map((e) => ({ content: String(e.content || ""), status: e.status === "completed" ? "completed" : e.status === "in_progress" ? "in_progress" : "pending" })) }); return;
     default: return; // usage, titles, commands, mode changes, the echoed user message
+  }
+  // The step's row appears once its input is known: OpenCode first reports a pending call with empty input, then the
+  // input in an update; Antigravity sends it at once.
+  function show(id, x) {
+    const t = st.tools.get(id);
+    const input = x.rawInput && typeof x.rawInput === "object" ? x.rawInput : x.args && typeof x.args === "object" ? x.args : null;
+    const ended = x.status === "completed" || x.status === "failed";
+    if (!t.shown && ((input && Object.keys(input).length) || ended || x.status === "in_progress")) {
+      t.shown = true;
+      emit({ type: "tool_call", id, name: t.name, args: input || {} });
+      const kind = x.kind || t.kind;
+      if (kind === "edit" && st.writeStarted) {
+        const paths = [...(x.locations || []).map((l) => l?.path), input?.path, input?.filePath, input?.file_path, input?.Path].filter(Boolean);
+        for (const p of new Set(paths)) st.writeStarted(id, p, t.name);
+      }
+    }
+    if (ended) finish(id, x);
   }
   function finish(id, x) {
     const t = st.tools.get(id);

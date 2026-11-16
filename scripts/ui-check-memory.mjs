@@ -27,5 +27,5 @@ try {
   await b.evaluate(`window.confirm = () => true; document.querySelector('#memDialog').close(); document.querySelector('#memory [data-mem-name="2020-01-01.md"]').click()`); await sleep(500);
   await b.evaluate(`document.querySelector('#memTrash').click()`); await sleep(800);
   check("moved to trash", [fs.existsSync(path.join(ws, ".workmate", "memory", "2020-01-01.md")), fs.readdirSync(path.join(ws, ".workmate", "memory", ".trash")).length], [false, 1]);
-} finally { await b.close(); await srv.close(); await stub.close(); fs.rmSync(root, { recursive: true, force: true }); }
+} finally { await b.close(); await srv.close(); await stub.close(); fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); }
 process.exit(ok ? 0 : 1);

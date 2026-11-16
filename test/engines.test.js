@@ -17,7 +17,7 @@ import { listChanges, undoChanges } from "../src/checkpoints.js";
 const dirs = tempDirs();
 after(() => dirs.cleanup());
 const FIX = path.join(path.dirname(fileURLToPath(import.meta.url)), "fixtures");
-const config = { ...testConfig("http://127.0.0.1:9/v1"), claudeBin: path.join(FIX, "fake-claude.cjs"), codexBin: path.join(FIX, "fake-codex.cjs"), antigravityBin: path.join(FIX, "fake-agy.cjs"), copilotBin: path.join(FIX, "fake-copilot.cjs"), workbuddyCli: path.join(FIX, "fake-codebuddy.cjs") };
+const config = { ...testConfig("http://127.0.0.1:9/v1"), claudeBin: path.join(FIX, "fake-claude.cjs"), codexBin: path.join(FIX, "fake-codex.cjs"), antigravityBin: path.join(FIX, "fake-agy.cjs"), copilotBin: path.join(FIX, "fake-copilot.cjs"), workbuddyCli: path.join(FIX, "fake-codebuddy.cjs"), opencodeBin: path.join(FIX, "fake-agy.cjs") }; // the ACP fake stands in for opencode
 const run = async (engine, text, { mode = "agent", session, cfg = {}, approve } = {}) => {
   const s = session || Object.assign(createSession(dirs.workspace), { engine });
   const events = [];
@@ -109,7 +109,7 @@ test("engine failures are explained: not signed in, usage limit, not installed; 
 
 test("the daemon lists installed engines and a task's engine is set through the API", async () => {
   const list = await detectEngines(config, { fresh: true });
-  assert.deepEqual(list.map((e) => [e.id, e.available, e.version, e.experimental]), [["claude", true, "2.1.292 (Claude Code)", false], ["codex", true, "codex-cli 0.166.0", false], ["antigravity", true, "1.4.12", false], ["copilot", true, "GitHub Copilot CLI 1.0.107.", false], ["workbuddy", true, "2.165.0", false]]);
+  assert.deepEqual(list.map((e) => [e.id, e.available, e.version, e.experimental]), [["claude", true, "2.1.292 (Claude Code)", false], ["codex", true, "codex-cli 0.166.0", false], ["antigravity", true, "1.4.12", false], ["copilot", true, "GitHub Copilot CLI 1.0.107.", false], ["opencode", true, "1.4.12", false], ["workbuddy", true, "2.165.0", false]]);
   const stub = await stubModel([{ content: "x" }]);
   const srv = await startServer({ workspace: dirs.workspace, config: { ...testConfig(stub.apiBase), claudeBin: config.claudeBin, codexBin: config.codexBin }, port: 0, scheduler: false, mcp: false, channels: false });
   const api = (p, init = {}) => fetch(new URL(p, srv.url), { ...init, headers: { "content-type": "application/json", "x-workmate-token": srv.token } });

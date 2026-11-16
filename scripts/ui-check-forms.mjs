@@ -28,5 +28,5 @@ try {
   await until(`document.querySelector('#log').innerText.includes('booked')`);
   const seen = stub.requests[1].body.messages.at(-1).content;
   check("typed answers reached the model", /"city": "Lyon"[\s\S]*"guests": 12[\s\S]*"slot": "evening"[\s\S]*"extras": \[\s*"cake"\s*\]/.test(seen), true);
-} finally { await b.close(); await srv.close(); await stub.close(); fs.rmSync(root, { recursive: true, force: true }); }
+} finally { await b.close(); await srv.close(); await stub.close(); fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); }
 process.exit(ok ? 0 : 1);

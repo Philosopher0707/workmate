@@ -54,5 +54,5 @@ try {
   await until(`getComputedStyle(document.querySelector('#perms')).display === 'none'`);
   check("✕ takes it back for the task itself", (await (await call(`/api/sessions/${sid}`)).json()).allowedTools, []);
   void calls;
-} finally { await b.close(); await srv.close(); await stub.close(); fs.rmSync(root, { recursive: true, force: true }); }
+} finally { await b.close(); await srv.close(); await stub.close(); fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); }
 process.exit(ok ? 0 : 1);

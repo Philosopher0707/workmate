@@ -275,6 +275,7 @@ pre.mem { white-space: pre-wrap; background: var(--code); padding: 10px; border-
       <div class="row"><span style="flex:1"><label>Claude Code model (empty: its default)</label><input name="claudeModel" placeholder="e.g. claude-sonnet-5-5"></span><span style="flex:1"><label>Codex model (empty: its default)</label><input name="codexModel" placeholder="e.g. gpt-6-luna"></span></div>
       <div class="row"><span style="flex:1"><label>claude program (empty: found automatically)</label><input name="claudeBin" placeholder="/opt/homebrew/bin/claude"></span><span style="flex:1"><label>codex program (empty: found automatically)</label><input name="codexBin" placeholder="/opt/homebrew/bin/codex"></span></div>
       <div class="row"><span style="flex:1"><label>GitHub Copilot model (empty: auto)</label><input name="copilotModel" placeholder="e.g. auto"></span><span style="flex:1"><label>copilot program (empty: found automatically)</label><input name="copilotBin" placeholder="/opt/homebrew/bin/copilot"></span></div>
+      <div class="row"><span style="flex:1"><label>OpenCode model (provider/model as OpenCode names it; empty: OpenCode's default)</label><input name="opencodeModel" placeholder="e.g. opencode/big-pickle"></span><span style="flex:1"><label>opencode program (empty: found automatically)</label><input name="opencodeBin" placeholder="/opt/homebrew/bin/opencode"></span></div>
       <div class="row"><span style="flex:1"><label>Antigravity model (empty: its default)</label><input name="antigravityModel" placeholder="e.g. gemini-3.8-flash"></span><span style="flex:1"><label>agy program (empty: found automatically)</label><input name="antigravityBin" placeholder="~/.local/bin/agy"></span></div>
       <div class="row"><span style="flex:1"><label>WorkBuddy (CodeBuddy) model (empty: its default)</label><input name="workbuddyModel"></span><span style="flex:1"><label>CodeBuddy CLI script (empty: the one inside WorkBuddy AI.app)</label><input name="workbuddyCli"></span></div>
       <label>Morning brief at (HH:MM, empty for none): a summary of the last 24 hours of automations and problems</label><input name="briefTime" placeholder="09:30">
@@ -630,7 +631,7 @@ async function setApproval(m) {
   renderApproval(state.session);
 }
 // An "always allowed" key as people read it: claude:Write → "Claude Code · Write", codex:run → "Codex (whole run)".
-const ENGINE_LABELS = { claude: "Claude Code", codex: "Codex", copilot: "GitHub Copilot", antigravity: "Antigravity", workbuddy: "WorkBuddy" };
+const ENGINE_LABELS = { claude: "Claude Code", codex: "Codex", copilot: "GitHub Copilot", antigravity: "Antigravity", opencode: "OpenCode", workbuddy: "WorkBuddy" };
 function permLabel(t) {
   const m = /^([a-z]+):(.+)$/.exec(t);
   if (!m) return t;
@@ -846,7 +847,7 @@ async function refresh() {
 }
 
 // ---- Engines and accounts: Run on (composer) and the Accounts sheet ----
-const ENGINE_META = { workmate: { name: "WorkMate", sub: "OpenRouter or any compatible API", color: "#2f6fde", mark: "W" }, claude: { name: "Claude Code", color: "#d97757", mark: "C" }, codex: { name: "Codex", color: "#10a37f", mark: "X" }, workbuddy: { name: "WorkBuddy", sub: "CodeBuddy agent", color: "#7c4dff", mark: "B" }, antigravity: { name: "Antigravity", sub: "agy", color: "#4285f4", mark: "A" }, copilot: { name: "GitHub Copilot", sub: "Copilot CLI, signs in through GitHub", color: "#24292f", mark: "G" } };
+const ENGINE_META = { workmate: { name: "WorkMate", sub: "OpenRouter or any compatible API", color: "#2f6fde", mark: "W" }, claude: { name: "Claude Code", color: "#d97757", mark: "C" }, codex: { name: "Codex", color: "#10a37f", mark: "X" }, workbuddy: { name: "WorkBuddy", sub: "CodeBuddy agent", color: "#7c4dff", mark: "B" }, antigravity: { name: "Antigravity", sub: "agy", color: "#4285f4", mark: "A" }, copilot: { name: "GitHub Copilot", sub: "Copilot CLI, signs in through GitHub", color: "#24292f", mark: "G" }, opencode: { name: "OpenCode", sub: "every provider you signed in to in OpenCode, Zen's free models too", color: "#3b3b3b", mark: "O", oneLogin: true } };
 const STATE_TEXT = { ok: "signed in", signed_out: "needs sign-in", limit: "limit reached", blocked: "blocked by macOS", error: "check failed", unknown: "not checked" };
 function currentEngine() { return state.session?.engine || prefs.engine || "workmate"; }
 function currentAccount() {
@@ -915,7 +916,7 @@ async function loadAccounts() { accData = await getJson("/api/accounts"); render
 function acctRow(a) {
   const c = a.check || {}; const st = c.state || "unknown";
   const kind = { settings: "Settings key", system: "This Mac's login", home: "Separate sign-in", key: "API key" }[a.kind];
-  const sub = [c.identity, c.detail, c.at ? `checked ${ago(c.at)}` : "not checked yet"].filter(Boolean).join(" · ");
+  const sub = [a.model ? `model ${a.model}` : null, a.apiBase && /opencode\.ai/.test(a.apiBase) ? "OpenCode Zen" : null, c.identity, c.detail, c.at ? `checked ${ago(c.at)}` : "not checked yet"].filter(Boolean).join(" · ");
   const u = c.usage; const pct = u && u.limit ? Math.min(100, Math.round((u.used / u.limit) * 100)) : null;
   const canSign = a.engine !== "workmate";
   return `<div class="acct" data-id="${a.id}">
@@ -932,9 +933,9 @@ function renderAccounts() {
     const list = accData.accounts.filter((a) => a.engine === id);
     const status = id === "workmate" ? `<span class="pill ok">built in</span>` : info.available ? `<span class="pill ok">installed</span>` : `<span class="pill bad">${esc(info.problem || "not installed")}</span>`;
     return `<section class="ecard" data-engine="${id}">
-      <div class="ecard-head"><span class="mark" style="background:${m.color}">${m.mark}</span><div class="grow"><div class="name">${esc(m.name)}${info.experimental ? ` <span class="pill">experimental</span>` : ""}</div><div class="ver">${esc([info.version, m.sub].filter(Boolean).join(" · "))}</div></div>${status}<button data-add>${id === "workmate" ? "+ Add key" : "+ Add account"}</button></div>
+      <div class="ecard-head"><span class="mark" style="background:${m.color}">${m.mark}</span><div class="grow"><div class="name">${esc(m.name)}${info.experimental ? ` <span class="pill">experimental</span>` : ""}</div><div class="ver">${esc([info.version, m.sub].filter(Boolean).join(" · "))}</div></div>${status}${m.oneLogin || id === "copilot" ? "" : `<button data-add>${id === "workmate" ? "+ Add key" : "+ Add account"}</button>`}</div>
       <div class="acct-list">${list.map(acctRow).join("")}</div>
-      <form class="addform" data-form><input name="label" placeholder="${id === "workmate" ? "Name, e.g. Team key" : "Name, e.g. Work"}" maxlength="40" required>${id === "workmate" ? `<input name="apiKey" type="password" placeholder="API key (sk-or-…)" autocomplete="off" required><input name="apiBase" placeholder="API base (empty: OpenRouter)">` : ""}<button class="primary" type="submit">${id === "workmate" ? "Save key" : "Create and sign in"}</button><button type="button" data-cancel>Cancel</button></form>
+      <form class="addform" data-form><input name="label" placeholder="${id === "workmate" ? "Name, e.g. Team key" : "Name, e.g. Work"}" maxlength="40" required>${id === "workmate" ? `<select name="provider" data-provider><option value="">OpenRouter</option><option value="https://opencode.ai/zen/v1">OpenCode Zen</option><option value="custom">Other OpenAI-compatible…</option></select><input name="apiKey" type="password" placeholder="API key" autocomplete="off" required><input name="apiBase" placeholder="API base URL" style="display:none"><input name="model" placeholder="Model (empty: the one in Settings)" maxlength="120">` : ""}<button class="primary" type="submit">${id === "workmate" ? "Save key" : "Create and sign in"}</button><button type="button" data-cancel>Cancel</button></form>
       ${id === "workbuddy" ? `<div class="note">CodeBuddy has no status command: Check runs one short test turn.</div>` : ""}
     </section>`;
   }).join("");
@@ -977,10 +978,18 @@ $("#accountsBody").addEventListener("click", async (e) => {
     m.style.left = `${Math.max(8, Math.min(r.right - m.offsetWidth, innerWidth - m.offsetWidth - 8))}px`; m.style.top = `${r.bottom + 4}px`;
   }
 });
+// The provider list fills the base URL; "Other" shows the field. OpenCode Zen's model ids are short (big-pickle).
+$("#accountsBody").addEventListener("change", (e) => {
+  if (!e.target.matches?.("[data-provider]")) return;
+  const f = e.target.form; const v = e.target.value;
+  f.apiBase.style.display = v === "custom" ? "" : "none";
+  f.model.placeholder = v.includes("opencode.ai") ? "Model, e.g. big-pickle (required for Zen)" : "Model (empty: the one in Settings)";
+});
 $("#accountsBody").addEventListener("submit", async (e) => {
   e.preventDefault();
   const f = e.target; const engine = f.closest(".ecard").dataset.engine;
-  const body = { engine, label: f.label.value, ...(engine === "workmate" ? { apiKey: f.apiKey.value, apiBase: f.apiBase.value.trim() || undefined } : {}) };
+  const base = engine === "workmate" ? (f.provider.value === "custom" ? f.apiBase.value.trim() : f.provider.value) : "";
+  const body = { engine, label: f.label.value, ...(engine === "workmate" ? { apiKey: f.apiKey.value, apiBase: base || undefined, model: f.model.value.trim() || undefined } : {}) };
   let a;
   try { a = await getJson("/api/accounts", { method: "POST", body: JSON.stringify(body) }); } catch (err) { alert(err.message); return; }
   await loadAccounts(); refresh().catch(() => {});
@@ -1334,7 +1343,7 @@ function usageText(u) {
 async function openSettings() {
   const s = await getJson("/api/settings");
   const f = $("#settingsForm");
-  for (const k of ["model", "fallbackModels", "briefTime", "approvalMode", "claudeModel", "codexModel", "claudeBin", "codexBin", "antigravityModel", "antigravityBin", "copilotModel", "copilotBin", "workbuddyModel", "workbuddyCli", "imageModel", "apiBase", "localOrigins", "maxTokens", "maxTurns", "subagentParallel", "searchProvider", "outputStyle", "bashSandbox", "spendTaskUsd", "spendDayUsd"]) f[k].value = s[k] ?? "";
+  for (const k of ["model", "fallbackModels", "briefTime", "approvalMode", "claudeModel", "codexModel", "claudeBin", "codexBin", "antigravityModel", "antigravityBin", "copilotModel", "copilotBin", "opencodeModel", "opencodeBin", "workbuddyModel", "workbuddyCli", "imageModel", "apiBase", "localOrigins", "maxTokens", "maxTurns", "subagentParallel", "searchProvider", "outputStyle", "bashSandbox", "spendTaskUsd", "spendDayUsd"]) f[k].value = s[k] ?? "";
   for (const k of ["apiKey", "tavilyKey", "braveKey", "tgToken", "slApp", "slBot"]) f[k].value = "";
   $("#keyState").textContent = s.apiKey ? "(set)" : "(not set)";
   $("#tavilyState").textContent = s.tavilyKey ? "(set)" : ""; $("#braveState").textContent = s.braveKey ? "(set)" : "";
@@ -1356,7 +1365,7 @@ $("#settingsForm").addEventListener("submit", async (e) => {
   const f = e.target;
   const body = { features: { browserUse: f.browserUse.checked, computerUse: f.computerUse.checked },
     channels: { telegram: { enabled: f.tgEnabled.checked, token: f.tgToken.value.trim(), allowedChatIds: f.tgChats.value, allowedUserIds: f.tgUsers.value, notify: f.tgNotify.checked }, slack: { enabled: f.slEnabled.checked, appToken: f.slApp.value.trim(), botToken: f.slBot.value.trim(), allowedUserIds: f.slUsers.value } } };
-  for (const k of ["model", "fallbackModels", "briefTime", "approvalMode", "claudeModel", "codexModel", "claudeBin", "codexBin", "antigravityModel", "antigravityBin", "copilotModel", "copilotBin", "workbuddyModel", "workbuddyCli", "imageModel", "apiBase", "localOrigins", "maxTokens", "maxTurns", "subagentParallel", "searchProvider", "outputStyle", "bashSandbox", "spendTaskUsd", "spendDayUsd"]) body[k] = f[k].value.trim();
+  for (const k of ["model", "fallbackModels", "briefTime", "approvalMode", "claudeModel", "codexModel", "claudeBin", "codexBin", "antigravityModel", "antigravityBin", "copilotModel", "copilotBin", "opencodeModel", "opencodeBin", "workbuddyModel", "workbuddyCli", "imageModel", "apiBase", "localOrigins", "maxTokens", "maxTurns", "subagentParallel", "searchProvider", "outputStyle", "bashSandbox", "spendTaskUsd", "spendDayUsd"]) body[k] = f[k].value.trim();
   for (const k of ["apiKey", "tavilyKey", "braveKey"]) if (f[k].value.trim()) body[k] = f[k].value.trim();
   try { await api("/api/settings", { method: "POST", body: JSON.stringify(body) }); state.approvalDefault = body.approvalMode || state.approvalDefault; renderApproval(state.session); $("#settingsDialog").close(); refresh(); }
   catch (err) { $("#setErr").textContent = err.message; }

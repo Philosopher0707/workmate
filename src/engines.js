@@ -33,6 +33,10 @@ export const ENGINES = {
   // flags (--allow-tool/--deny-tool) are enforced by the CLI (live: "Permission to run this tool was denied due to the following rules"),
   // and WorkMate also runs it in the OS sandbox (writes only in the workspace and ~/.copilot, none at all when read-only).
   copilot: { label: "GitHub Copilot", bin: "copilot" },
+  // OpenCode (`opencode acp`, ACP; 2.0.20 checked live 2026-11-16): every provider the owner signed in to in OpenCode,
+  // including OpenCode Zen's free models (they work only inside OpenCode). Its tools run in the acp process itself, so
+  // the OS sandbox holds a read-only run (live: "operation not permitted").
+  opencode: { label: "OpenCode", bin: "opencode" },
   // WorkBuddy's own agent: the CodeBuddy Code CLI bundled inside the WorkBuddy app, run with Node. Its headless
   // output is Claude Code's stream-json, so it shares that translation. It needs its own sign-in (once, in a
   // terminal: start it and type /login); WorkMate does not take the WorkBuddy app's session.
@@ -76,8 +80,9 @@ export function findBinary(id, config = {}) {
 // The versions each engine's output translation was checked against (live runs, or recordings in test/fixtures/recorded).
 // Engines change their headless output between releases without notice (Antigravity's once changed and the old parser read
 // none of it), so a run on a version outside this range says so, and output WorkMate cannot read at all is an error.
-export const TESTED_VERSIONS = { claude: ["2.1.292", "2.1.311"], codex: ["0.166.0", "0.166.0"], copilot: ["1.0.107", "1.0.112"], antigravity: ["1.4.12", "1.5.9"] };
+export const TESTED_VERSIONS = { claude: ["2.1.292", "2.1.311"], codex: ["0.166.0", "0.166.0"], copilot: ["1.0.107", "1.0.112"], antigravity: ["1.4.12", "1.5.9"], opencode: ["2.0.20", "2.0.20"] };
 const ACP_MIN_AGY = [1, 5, 9];
+const ACP_SYSTEM_PROMPT = new Set(["antigravity"]); // ACP engines that take a system-prompt addition (_meta)
 const parseVersion = (text) => { const m = /(\d+)\.(\d+)\.(\d+)/.exec(String(text || "")); return m ? m.slice(1, 4).map(Number) : null; };
 const cmpVersion = (a, b) => { for (let i = 0; i < 3; i++) if (a[i] !== b[i]) return a[i] - b[i]; return 0; };
 
@@ -155,7 +160,7 @@ const text = (c) => (typeof c === "string" ? c : Array.isArray(c) ? c.map((x) =>
  */
 // Engines that can mount WorkMate's tools for one run (an MCP server given on the command line). Antigravity (agy 1.5)
 // has only a persistent `agy mcp add`, which would change the user's own setup, and WorkBuddy is not verified.
-export const MOUNTS_TOOLS = new Set(["claude", "codex", "copilot", "antigravity"]); // antigravity: over ACP only
+export const MOUNTS_TOOLS = new Set(["claude", "codex", "copilot", "antigravity", "opencode"]); // antigravity: over ACP only
 const toml = (v) => JSON.stringify(v); // a JSON string or array of strings is valid TOML for codex -c
 
 /**
@@ -190,6 +195,7 @@ export function engineArgs(id, { mode, config, resumeId, prompt, workspace, guid
     const common = ["--json", "--skip-git-repo-check", "-c", `sandbox_mode="${sandbox}"`, ...(guidelines ? ["-c", `developer_instructions=${toml(guidelines)}`] : []), ...server, ...(config.codexModel ? ["-m", config.codexModel] : [])];
     return { args: resumeId ? ["exec", "resume", resumeId, ...common, prompt] : ["exec", ...common, "-C", workspace, prompt], stdin: null };
   }
+  if (id === "opencode") return { args: ["acp"], stdin: "", keepStdinOpen: true, acp: true };
   if (id === "antigravity" && config.antigravityProtocol !== "print") {
     // ACP (agy acp, src/acp.js): the session is set up over stdin (identity, WorkMate's tools, mode, model); see runEngineTurn.
     return { args: ["acp"], stdin: "", keepStdinOpen: true, acp: true };
@@ -211,7 +217,7 @@ export function engineArgs(id, { mode, config, resumeId, prompt, workspace, guid
 }
 
 // Engines that cannot ask per action get one approval per run (Agent mode), WorkMate-style.
-const RUN_SCOPE = { codex: "run commands and edit files in this folder (Codex's sandbox: this folder only, no network)", workbuddy: "run commands and edit files with your user's permissions", antigravity: "run commands and edit files with your user's permissions", copilot: "run commands and edit files in this folder (GitHub Copilot: this folder only, inside WorkMate's sandbox)" };
+const RUN_SCOPE = { codex: "run commands and edit files in this folder (Codex's sandbox: this folder only, no network)", workbuddy: "run commands and edit files with your user's permissions", antigravity: "run commands and edit files with your user's permissions", copilot: "run commands and edit files in this folder (GitHub Copilot: this folder only, inside WorkMate's sandbox)" , opencode: "run commands and edit files with your user's permissions" };
 
 // Antigravity has no enforced read-only mode of its own (live test: --sandbox let a write through), so an unapproved
 // run is started under macOS's sandbox-exec with file writes denied everywhere except the places the program needs
@@ -224,7 +230,7 @@ const READ_ONLY_PROFILE = `(version 1)(allow default)(deny file-write*)
   (subpath (string-append (param "HOME") "/Library/Application Support/Antigravity")))
 (deny file-write* (subpath (param "WS")))`;
 const SANDBOX_EXEC = "/usr/bin/sandbox-exec";
-const ENFORCED_ENGINES = new Set(["antigravity", "copilot"]);
+const ENFORCED_ENGINES = new Set(["antigravity", "copilot", "opencode"]);
 /** Whether an unapproved run of this engine can be sandboxed by the OS here. */
 const canEnforceReadOnly = (engine, config) => ENFORCED_ENGINES.has(engine) && process.platform === "darwin" && config.engineSandbox !== false && fs.existsSync(SANDBOX_EXEC);
 function sandboxed(run, workspace) {
@@ -586,9 +592,13 @@ export async function runEngineTurn({ engine, session, text: prompt, mode = "age
     acp = createAcpClient({
       write: (o) => { try { child.stdin.write(`${JSON.stringify(o)}\n`); } catch { /* gone */ } },
       setup: {
-        engine, label, cwd: session.workspace, prompt: handoff + prompt, systemPrompt: guidelines, resumeId,
-        fallbackPrompt: contextHandoff(session.messages, { fromIndex: 0, engineLabel: label }) + prompt,
-        mcpServers: acpMcpServers(BRIDGE_SERVER, bridge?.server), modeId: approvedRun ? null : "plan", model: config.antigravityModel || null,
+        engine, label, cwd: session.workspace, resumeId, mcpServers: acpMcpServers(BRIDGE_SERVER, bridge?.server),
+        // Antigravity takes WorkMate's instructions as a system-prompt addition; OpenCode has no such channel, so they
+        // travel in the message (all of them on a new conversation, a reminder on later turns), like Copilot's.
+        ...(ACP_SYSTEM_PROMPT.has(engine)
+          ? { systemPrompt: guidelines, prompt: handoff + prompt, fallbackPrompt: contextHandoff(session.messages, { fromIndex: 0, engineLabel: label }) + prompt }
+          : { prompt: `${resumeId ? engineReminder({ engineLabel: label, tools: mountTools }) : `<workmate_instructions>\n${guidelines}\n</workmate_instructions>\n\n`}${handoff}${prompt}`, fallbackPrompt: `<workmate_instructions>\n${guidelines}\n</workmate_instructions>\n\n${contextHandoff(session.messages, { fromIndex: 0, engineLabel: label })}${prompt}` }),
+        modeId: approvedRun ? null : "plan", modeVia: engine === "opencode" ? "config" : "mode", model: config[`${engine}Model`] || null,
       },
       hooks: {
         st, emit: (ev) => engineEmit(ev), onNotice: (message) => emit({ type: "notice", message }),

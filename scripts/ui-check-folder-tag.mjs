@@ -20,5 +20,5 @@ try {
   check("tags", await b.evaluate(`[...document.querySelectorAll('#sessions .sess')].map(e => e.querySelector('.t').textContent.trim()).sort()`), ["Elsewhere taskold-folder", "Here task"]);
   check("scope badge", await b.evaluate(`document.querySelector('#scope').textContent`), "📁 chosen-folder");
   check("scope title", (await b.evaluate(`document.querySelector('#scope').title`)).endsWith("chosen-folder"), true);
-} finally { await b.close(); await srv.close(); await stub.close(); fs.rmSync(root, { recursive: true, force: true }); }
+} finally { await b.close(); await srv.close(); await stub.close(); fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); }
 process.exit(ok ? 0 : 1);

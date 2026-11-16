@@ -16,11 +16,13 @@ const srv = await startServer({ workspace: ws, config: { ...testConfig(stub.apiB
 const b = new BrowserSession({ headless: true, profileDir: path.join(root, "profile") });
 const ev = (js) => b.evaluate(js); const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const click = async (sel) => {
-  await ev(`document.querySelector(${JSON.stringify(sel)})?.scrollIntoView({ block: "center" })`); await sleep(80);
+  await ev(`document.querySelector(${JSON.stringify(sel)})?.scrollIntoView({ block: "center", behavior: "instant" })`); await sleep(50); await sleep(80);
+  // Scrolled into view first, as a person would (the sheet scrolls once it holds more engines).
+  await ev(`document.querySelector(${JSON.stringify(sel)})?.scrollIntoView({ block: "center", behavior: "instant" })`); await sleep(50);
   const r = JSON.parse(await ev(`JSON.stringify(document.querySelector(${JSON.stringify(sel)})?.getBoundingClientRect() || null)`));
   if (!r) throw new Error("missing " + sel);
   const x = r.x + r.width / 2, y = r.y + r.height / 2;
-  if (!(await ev(`document.querySelector(${JSON.stringify(sel)}).contains(document.elementFromPoint(${x}, ${y}))`))) throw new Error("not clickable " + sel);
+  if (!(await ev(`document.querySelector(${JSON.stringify(sel)}).contains(document.elementFromPoint(${x}, ${y}))`))) throw new Error("not clickable " + sel + " covered by " + await ev(`(() => { const e = document.elementFromPoint(${x}, ${y}); return e ? e.outerHTML.slice(0, 160) : "nothing"; })()`) + " at " + Math.round(x) + "," + Math.round(y));
   for (const type of ["mouseMoved", "mousePressed", "mouseReleased"]) await b.send("Input.dispatchMouseEvent", { type, x, y, button: "left", clickCount: type === "mouseMoved" ? 0 : 1 });
 };
 const type = async (text) => b.send("Input.insertText", { text });
@@ -31,7 +33,7 @@ try {
   if (process.env.LIGHT) await b.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "light" }] });
   await sleep(1200);
   await click("#openAccounts");
-  await until("document.querySelector('#accountsDialog').open && document.querySelectorAll('.ecard').length === 6");
+  await until("document.querySelector('#accountsDialog').open && document.querySelectorAll('.ecard').length === 7");
   await until(`document.querySelector('.acct[data-id="claude:system"] .sub').textContent.includes('me@example.com')`);
   console.log("1 cards:", await ev("[...document.querySelectorAll('.ecard .name')].map(e=>e.textContent).join(' | ')"));
   console.log("2 claude built-in row:", await ev(`document.querySelector('.acct[data-id="claude:system"]').innerText.replace(/\\n+/g,' | ')`));
@@ -63,4 +65,13 @@ try {
   await until("document.querySelector('#log').innerText.includes('hello (default)')");
   const call = JSON.parse(fs.readFileSync(path.join(ws, "fake-claude-call.json"), "utf8"));
   console.log("8 task ran with the Work folder:", call.env.CLAUDE_CONFIG_DIR === envFor(work).CLAUDE_CONFIG_DIR);
-} finally { await b.close(); await srv.close(); await stub.close(); fs.rmSync(root, { recursive: true, force: true }); }
+  // An OpenCode Zen key: the provider list fills the base URL, and the model is kept with the key.
+  await click("#acctBtn").catch(() => ev("openAccounts()")); await until("document.querySelector('#accountsDialog').open");
+  await click(".ecard[data-engine=workmate] [data-add]"); await sleep(150);
+  await ev(`(() => { const f = document.querySelector(".ecard[data-engine=workmate] [data-form]"); f.label.value = "Zen"; f.provider.value = "https://opencode.ai/zen/v1"; f.provider.dispatchEvent(new Event("change", { bubbles: true })); f.apiKey.value = "zen-ui-key-1234567"; f.model.value = "big-pickle"; })()`);
+  console.log("9 Zen form hides the base URL field:", await ev(`document.querySelector(".ecard[data-engine=workmate] [data-form] [name=apiBase]").style.display === "none"`));
+  await click(".ecard[data-engine=workmate] [data-form] button[type=submit]");
+  await until(`[...document.querySelectorAll('.ecard[data-engine=workmate] .acct')].some((r) => r.innerText.includes('model big-pickle'))`, 15000);
+  const zen = listAccounts().find((a) => a.label === "Zen");
+  console.log("10 Zen account stored:", JSON.stringify([zen?.apiBase, zen?.model]));
+} finally { await b.close(); await srv.close(); await stub.close(); fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); }

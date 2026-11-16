@@ -43,5 +43,5 @@ try {
   check("the daemon stored the same key", (await (await call(`/api/sessions/${sid}`)).json()).allowedTools, ["claude:Bash"]);
   await b.evaluate(`document.querySelector('#perms [data-revoke]').click()`); await sleep(700);
   check("✕ takes it back on the daemon", (await (await call(`/api/sessions/${sid}`)).json()).allowedTools, []);
-} finally { await b.close(); await srv.close(); await stub.close(); fs.rmSync(root, { recursive: true, force: true }); }
+} finally { await b.close(); await srv.close(); await stub.close(); fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); }
 process.exit(ok ? 0 : 1);

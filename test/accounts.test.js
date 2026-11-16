@@ -18,7 +18,7 @@ const lastCall = (f) => JSON.parse(fs.readFileSync(path.join(dirs.workspace, f),
 
 test("every engine has a built-in account; separate sign-ins get a private folder and the engine's variable", () => {
   const ids = listAccounts().map((a) => a.id);
-  assert.deepEqual(ids, ["workmate:settings", "claude:system", "codex:system", "workbuddy:system", "antigravity:system", "copilot:system"]);
+  assert.deepEqual(ids, ["workmate:settings", "claude:system", "codex:system", "workbuddy:system", "antigravity:system", "copilot:system", "opencode:system"]);
   assert.ok(listAccounts().every((a) => a.default), "built-ins are the defaults to begin with");
   const work = createAccount({ engine: "claude", label: "  Work  " });
   assert.equal(work.label, "Work");
@@ -134,4 +134,28 @@ test("the accounts API lists, creates, renames, makes default, checks and remove
     assert.equal((await api(`/api/accounts/${created.body.id}`, { method: "DELETE" })).body.ok, true);
     assert.equal((await api("/api/accounts/claude:system", { method: "DELETE" })).status, 400);
   } finally { await srv.close(); await stub.close(); }
+});
+
+test("an OpenCode Zen key account: its own model (no Settings backups), checked through the provider's model list", async () => {
+  const { createAccount, configFor, checkAccount, PROVIDERS } = await import("../src/accounts.js");
+  const zen = PROVIDERS.find((p) => p.id === "opencode-zen");
+  assert.equal(zen.apiBase, "https://opencode.ai/zen/v1");
+  const a = createAccount({ engine: "workmate", label: "Zen", apiKey: "zen-test-key-123456", apiBase: zen.apiBase, model: "big-pickle" });
+  const cfg = configFor(a, { model: "nvidia/x:free", fallbackModels: "openrouter/free", apiBase: "https://openrouter.ai/api/v1" });
+  assert.deepEqual([cfg.apiBase, cfg.model, cfg.fallbackModels, cfg.apiKey], [zen.apiBase, "big-pickle", "", "zen-test-key-123456"]);
+  assert.throws(() => createAccount({ engine: "workmate", label: "Bad", apiKey: "k-123456789012", model: "has space" }), /model must be a model id/);
+  const models = { data: [{ id: "big-pickle", api: { "chat-completions": {} }, limit: { context: 200000 } }, { id: "only-responses", api: { responses: {} } }] };
+  const fetchImpl = async (url) => (url.endsWith("/key") ? { ok: false, status: 404 } : { ok: true, status: 200, json: async () => models });
+  assert.match((await checkAccount(a.id, {}, { fetchImpl })).detail, /2 models offered; big-pickle is one of them/);
+  const b = createAccount({ engine: "workmate", label: "Zen2", apiKey: "zen-test-key-123456", apiBase: zen.apiBase, model: "only-responses" });
+  const cb = await checkAccount(b.id, {}, { fetchImpl });
+  assert.deepEqual([cb.state, /not chat completions/.test(cb.detail)], ["error", true]);
+  const c = createAccount({ engine: "workmate", label: "Zen3", apiKey: "zen-test-key-123456", apiBase: zen.apiBase, model: "nope" });
+  assert.match((await checkAccount(c.id, {}, { fetchImpl })).detail, /nope is not in this provider's list/);
+  const denied = await checkAccount(a.id, {}, { fetchImpl: async (url) => (url.endsWith("/key") ? { ok: false, status: 404 } : { ok: false, status: 401 }) });
+  assert.equal(denied.state, "signed_out");
+  const { learnModelWindows, contextBudget, forgetModelWindows } = await import("../src/context.js");
+  await learnModelWindows(cfg, { fetchImpl: async () => ({ ok: true, json: async () => models }) });
+  assert.ok(contextBudget(cfg) > 400000 && contextBudget(cfg) < 500000, "Zen's limit.context sets the budget");
+  forgetModelWindows();
 });

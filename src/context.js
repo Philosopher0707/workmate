@@ -42,7 +42,7 @@ export async function learnModelWindows(config, { fetchImpl = fetch } = {}) {
       if (r.ok) {
         const fresh = new Map();
         for (const m of (await r.json())?.data || []) {
-          const n = Number(m?.context_length ?? m?.top_provider?.context_length);
+          const n = Number(m?.context_length ?? m?.top_provider?.context_length ?? m?.limit?.context); // OpenRouter; OpenCode Zen
           if (typeof m?.id === "string" && Number.isFinite(n) && n > 0) fresh.set(m.id, n);
         }
         if (fresh.size) models = fresh;

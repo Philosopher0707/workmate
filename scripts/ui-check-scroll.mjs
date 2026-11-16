@@ -42,5 +42,5 @@ try {
   await b.evaluate(`document.querySelector('#input').value = 'hello'; document.querySelector('#send').click()`);
   await sleep(1500);
   check("sending a message lands on the newest line", await b.evaluate(gap) <= 2, true);
-} finally { await b.close(); await srv.close(); await stub.close(); fs.rmSync(root, { recursive: true, force: true }); }
+} finally { await b.close(); await srv.close(); await stub.close(); fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); }
 process.exit(ok ? 0 : 1);

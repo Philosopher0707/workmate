@@ -86,6 +86,8 @@ export const SETTING_KEYS = {
   copilotModel: "WORKMATE_COPILOT_MODEL",
   antigravityBin: "WORKMATE_ANTIGRAVITY_BIN",
   antigravityModel: "WORKMATE_ANTIGRAVITY_MODEL",
+  opencodeModel: "WORKMATE_OPENCODE_MODEL",
+  opencodeBin: "WORKMATE_OPENCODE_BIN",
   workbuddyCli: "WORKMATE_WORKBUDDY_CLI",
   workbuddyModel: "WORKMATE_WORKBUDDY_MODEL",
 };
@@ -143,6 +145,9 @@ export function loadConfig(overrides = {}) {
     copilotModel: get("WORKMATE_COPILOT_MODEL") || "",
     antigravityBin: get("WORKMATE_ANTIGRAVITY_BIN") || "",
     antigravityModel: get("WORKMATE_ANTIGRAVITY_MODEL") || "",
+    // OpenCode: provider/model as OpenCode names it (e.g. opencode/big-pickle); empty = OpenCode's own default.
+    opencodeModel: get("WORKMATE_OPENCODE_MODEL") || "",
+    opencodeBin: get("WORKMATE_OPENCODE_BIN") || "",
     workbuddyCli: get("WORKMATE_WORKBUDDY_CLI") || "",
     workbuddyModel: get("WORKMATE_WORKBUDDY_MODEL") || "",
   };

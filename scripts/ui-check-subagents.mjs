@@ -72,5 +72,5 @@ try {
   await b.evaluate(`[...document.querySelectorAll('#ctxBody .ctx-sec')].find((d) => d.textContent.includes('Your memory files')).open = true`);
   check("the memory section shows the exact text sent", await b.evaluate(`[...document.querySelectorAll('#ctxBody .ctx-sec')].find((d) => d.textContent.includes('Your memory files')).querySelector('pre').textContent.includes('Reports go in out/.')`), true);
   if (process.env.SHOT) fs.writeFileSync(process.env.SHOT, Buffer.from(await b.screenshot?.() || "", "base64"));
-} finally { await b.close(); await srv.close(); await stub.close(); fs.rmSync(root, { recursive: true, force: true }); }
+} finally { await b.close(); await srv.close(); await stub.close(); fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); }
 process.exit(ok ? 0 : 1);

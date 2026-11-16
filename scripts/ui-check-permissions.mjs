@@ -42,5 +42,5 @@ try {
   check("the task is now on Auto-approve, and the control says so", [(await (await call(`/api/sessions/${sid}`)).json()).approvalMode, await b.evaluate(`document.querySelector('#approval').value`)], ["auto", "auto"]);
   check("the second step's row says the mode allowed it", await b.evaluate(`[...document.querySelectorAll('#log > .tool .tags')].map((t) => t.textContent.includes("permission mode"))`), [false, true]);
   check("both files were written", [fs.existsSync(path.join(ws, "a.md")), fs.existsSync(path.join(ws, "b.md"))], [true, true]);
-} finally { await b.close(); await srv.close(); await stub.close(); fs.rmSync(root, { recursive: true, force: true }); }
+} finally { await b.close(); await srv.close(); await stub.close(); fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); }
 process.exit(ok ? 0 : 1);

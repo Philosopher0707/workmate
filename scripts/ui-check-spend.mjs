@@ -26,5 +26,5 @@ try {
   await b.evaluate(`const f = document.querySelector('#settingsForm'); f.spendTaskUsd.value = '1.5'; f.spendDayUsd.value = '0'; document.querySelector('#settingsForm button[value=ok]').click()`); await sleep(900);
   const s = await (await fetch(new URL("/api/settings", srv.url), { headers: { "x-workmate-token": srv.token } })).json();
   check("limits saved", [s.spendTaskUsd, s.spendDayUsd], ["1.5", "0"]);
-} finally { await b.close(); await srv.close(); await stub.close(); fs.rmSync(root, { recursive: true, force: true }); }
+} finally { await b.close(); await srv.close(); await stub.close(); fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); }
 process.exit(ok ? 0 : 1);

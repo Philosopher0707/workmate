@@ -101,3 +101,25 @@ test("an older agy keeps the print mode (ACP was checked on 1.5.9)", async () =>
     assert.equal(call.args[0], "-p");
   } finally { process.env.FAKE_AGY_VERSION = "1.5.9"; forgetEngineVersions(); }
 });
+
+// OpenCode speaks the same protocol (`opencode acp`); the fake stands in for it too.
+test("OpenCode: WorkMate's instructions in the message (a reminder later), its tools mounted, plan and model as options", async () => {
+  const oc = { ...config, opencodeBin: path.join(FIX, "fake-agy.cjs"), opencodeModel: "opencode/big-pickle" };
+  const s = Object.assign(createSession(dirs.workspace), { engine: "opencode" });
+  const turn = async (text, mode = "agent") => { const ev = []; const out = await runTurn({ session: s, text, mode, config: oc, emit: (e) => ev.push(e), approve: async () => true, ask: async () => "" }); return { out, ev }; };
+  const a = await turn("read the note");
+  assert.equal(a.out, "completed");
+  let r = rec();
+  assert.match(r.prompt, /^<workmate_instructions>\nYou are WorkMate[\s\S]*running on OpenCode[\s\S]*<\/workmate_instructions>\n\nread the note$/);
+  assert.equal(r.new._meta, undefined, "no system-prompt channel is assumed for OpenCode");
+  assert.equal(r.new.mcpServers[0].name, "workmate");
+  assert.equal(r.model, "opencode/big-pickle");
+  assert.equal(r.mode, "default", "an approved run keeps OpenCode's own mode");
+  assert.equal(s.messages.at(-1).content, "The note says hello.");
+  const b = await turn("and then?", "plan");
+  r = rec();
+  assert.equal(r.loaded, "acp-sess-1");
+  assert.match(r.prompt, /^<workmate_reminder>[\s\S]*running on OpenCode[\s\S]*and then\?$/);
+  assert.equal(r.mode, "plan", "Plan mode is OpenCode's plan mode (set as its mode option)");
+  assert.equal(b.out, "completed");
+});

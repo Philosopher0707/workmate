@@ -71,7 +71,7 @@ if (args[0] === "acp") {
         send({ id: m.id, result: {} });
       }
       else if (m.method === "session/set_mode") { rec.mode = m.params.modeId; save(); send({ id: m.id, result: {} }); }
-      else if (m.method === "session/set_config_option") { rec.model = m.params.value; save(); send({ id: m.id, result: {} }); }
+      else if (m.method === "session/set_config_option") { if (m.params.configId === "mode") rec.mode = m.params.value; else rec.model = m.params.value; save(); send({ id: m.id, result: {} }); }
       else if (m.method === "session/prompt") { const text = m.params.prompt.map((p) => p.text).join(""); turn(m.params.sessionId, text).then((r) => send({ id: m.id, result: r })); }
       else if (m.method === "session/cancel") { rec.cancelled = true; save(); }
       else if (m.id !== undefined) send({ id: m.id, error: { code: -32601, message: "unknown " + m.method } });
