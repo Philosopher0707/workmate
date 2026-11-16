@@ -224,10 +224,17 @@ export async function checkAccount(id, config = {}, { fetchImpl = fetch } = {}) 
     return done({ state: "error", detail: (r.err || r.out).trim().split("\n").slice(-1)[0]?.slice(0, 200) || "no answer" });
   }
   if (a.engine === "copilot") {
-    // GitHub CLI holds the credentials Copilot uses; `gh auth status` answers without a model call.
-    const gh = await call(["--version"], 20000);
-    if (gh.code === 137 || gh.signal === "SIGKILL") return done({ state: "blocked", detail: "macOS refused to start the Copilot CLI (security policy); a restart usually clears it" });
-    return done({ state: "unknown", detail: "signed in through GitHub CLI; a task will tell whether your plan includes Copilot" });
+    // Copilot's own record (copilot help environment, 1.0.112): a token variable wins, else the accounts `copilot login`
+    // stored in $COPILOT_HOME/config.json (default ~/.copilot). Read without a model call; never the token itself.
+    const v = await call(["--version"], 20000);
+    if (v.code === 137 || v.signal === "SIGKILL") return done({ state: "blocked", detail: "macOS refused to start the Copilot CLI (security policy); a restart usually clears it" });
+    const tokenVar = ["COPILOT_GITHUB_TOKEN", "GH_TOKEN", "GITHUB_TOKEN"].find((k) => env[k]);
+    if (tokenVar) return done({ state: "ok", detail: `signed in with the ${tokenVar} token` });
+    const users = copilotUsers(env);
+    if (users.length) return done({ state: "ok", detail: "signed in with copilot login", identity: users.join(", ") });
+    const gh = await run(config.ghBin || "gh", ["auth", "status"], env, 20000);
+    const who = `${gh.out}\n${gh.err}`.match(/Logged in to \S+ account (\S+)/)?.[1];
+    return done(who ? { state: "unknown", detail: `GitHub CLI is signed in as ${who}, but Copilot has no sign-in of its own; if a task fails, press Sign in` } : { state: "signed_out", detail: "not signed in (copilot login)" });
   }
   if (a.engine === "opencode") {
     // `opencode auth list` names the signed-in providers (never their keys); no model call.
@@ -237,11 +244,26 @@ export async function checkAccount(id, config = {}, { fetchImpl = fetch } = {}) 
     return done(providers.length ? { state: "ok", detail: `signed in to ${providers.join(", ")}` } : { state: "signed_out", detail: "no providers signed in (opencode auth login)" });
   }
   if (a.engine === "antigravity") {
-    const r = await call(["--version"]);
+    // `agy models` lists the account's models and answers "Please sign in" when signed out (agy 1.5.9); no model call.
+    const r = await call(["models"], 45000);
+    const t = `${r.out}\n${r.err}`;
     if (r.code === 137 || r.signal === "SIGKILL") return done({ state: "blocked", detail: "macOS refused to start agy (security policy); a restart usually clears it" });
-    return done({ state: "unknown", detail: "agy has no status command; a task will tell" });
+    if (/sign in/i.test(t) && r.code !== 0) return done({ state: "signed_out", detail: "not signed in" });
+    const models = t.split("\n").filter((l) => /^\S+\t/.test(l)).length;
+    if (r.code === 0 && models) return done({ state: "ok", detail: `signed in · ${models} models available` });
+    return done({ state: "error", detail: t.trim().split("\n").slice(-1)[0]?.slice(0, 200) || "no answer from agy models" });
   }
   return done({ state: "unknown", detail: "" });
+}
+
+/** The logins Copilot keeps in its config (JSON with comment lines); names only. */
+function copilotUsers(env) {
+  try {
+    const dir = env.COPILOT_HOME || path.join(env.HOME || process.env.HOME || "", ".copilot");
+    const text = fs.readFileSync(path.join(dir, "config.json"), "utf8").split("\n").filter((l) => !/^\s*\/\//.test(l)).join("\n");
+    const c = JSON.parse(text);
+    return (Array.isArray(c.loggedInUsers) ? c.loggedInUsers : []).map((u) => String(u?.login || "")).filter(Boolean);
+  } catch { return []; }
 }
 
 const sq = (s) => `'${String(s).replace(/'/g, `'\\''`)}'`;

@@ -71,6 +71,30 @@ test("WorkMate key accounts: the task's key is the one sent; the key never comes
   } finally { await stub.close(); }
 });
 
+test("Antigravity and Copilot checks report the real sign-in (they said 'unknown' whatever it was)", async () => {
+  const cfg = { ...config, antigravityBin: path.join(FIX, "fake-agy.cjs"), copilotBin: path.join(FIX, "fake-copilot.cjs"), ghBin: path.join(FIX, "no-such-gh") };
+  const agy = await checkAccount("antigravity:system", cfg);
+  assert.deepEqual([agy.state, agy.detail], ["ok", "signed in · 2 models available"]);
+  process.env.FAKE_AGY_SIGNED_OUT = "1";
+  try { assert.equal((await checkAccount("antigravity:system", cfg)).state, "signed_out"); } finally { delete process.env.FAKE_AGY_SIGNED_OUT; }
+
+  const home = fs.mkdtempSync(path.join(dirs.workspace, "copilot-home-"));
+  const saved = Object.fromEntries(["COPILOT_HOME", "COPILOT_GITHUB_TOKEN", "GH_TOKEN", "GITHUB_TOKEN"].map((k) => [k, process.env[k]]));
+  for (const k of Object.keys(saved)) delete process.env[k];
+  process.env.COPILOT_HOME = home;
+  try {
+    assert.deepEqual([(await checkAccount("copilot:system", cfg)).state], ["signed_out"], "no login, no token, no GitHub CLI");
+    fs.writeFileSync(path.join(home, "config.json"), '// written by copilot\n{ "loggedInUsers": [{ "host": "https://github.com", "login": "octo", "kind": "user" }], "lastLoggedInUser": { "host": "https://github.com", "login": "octo" } }\n');
+    const c = await checkAccount("copilot:system", cfg);
+    assert.deepEqual([c.state, c.identity], ["ok", "octo"]);
+    fs.rmSync(path.join(home, "config.json"));
+    process.env.GH_TOKEN = "ghp_not_a_real_token_000";
+    const t = await checkAccount("copilot:system", cfg);
+    assert.deepEqual([t.state, t.detail], ["ok", "signed in with the GH_TOKEN token"]);
+    assert.ok(!JSON.stringify(t).includes("ghp_"), "the token is never reported");
+  } finally { for (const [k, v] of Object.entries(saved)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; } }
+});
+
 test("checks ask each tool for its status (free) and the provider for key usage", async () => {
   const sys = await checkAccount("claude:system", config);
   assert.deepEqual([sys.state, sys.identity], ["ok", "me@example.com"]);

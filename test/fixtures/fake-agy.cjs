@@ -4,6 +4,10 @@
 // user_input|agent_response|tool, text_delta, tool_info) and a terminal result (status SUCCESS|ERROR).
 const fs = require("node:fs");
 const args = process.argv.slice(2);
+if (args[0] === "models") {
+  if (process.env.FAKE_AGY_SIGNED_OUT) { console.log("Fetching available models..."); console.error("Error: Please sign in to view available models. Launch the CLI without arguments to sign in."); process.exit(1); }
+  console.log("Fetching available models...\ngemini-3.8-flash-high\tGemini 3.8 Flash (High)\nclaude-sonnet-4-6\tClaude Sonnet 4.6 (Thinking)"); process.exit(0);
+}
 if (args[0] === "--version") { console.log(process.env.FAKE_AGY_VERSION || "1.4.12"); process.exit(0); }
 // `agy acp` (1.5.9): an ACP server over stdio, with the shapes recorded live on 2026-11-16 (session/new → modes, tool_call
 // with kind/title/locations/rawInput, agent_message_chunk, prompt result with stopReason and usage).

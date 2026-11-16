@@ -516,3 +516,11 @@ remove the file a test checks before it runs.
 - Rule now: what the model gets and what the user sees are separate. The page and the export rebuild the full
   conversation from the compaction archives (`fullConversation` in src/compact.js); journal entries get `gm`, their
   place in that list. Tests: wb2.test.js "a summarized task still shows…", scripts/ui-check-compacted.mjs.
+
+## 2026-11-17 · Antigravity and Copilot accounts never showed "signed in"
+- What happened: the owner signed in to both and used their models, but Manage accounts kept the old status.
+- Cause: their checks were placeholders that only ran `--version` and always returned "unknown" ("a task will tell"),
+  and nothing ever told.
+- Rule now: every account check asks the tool's real sign-in record, without a model call: `agy models` (answers
+  "Please sign in" when signed out; verified with an empty HOME), Copilot's token variables or `loggedInUsers` in
+  `$COPILOT_HOME/config.json` (per `copilot help environment`). A check that cannot know says why, never a fixed "unknown".
