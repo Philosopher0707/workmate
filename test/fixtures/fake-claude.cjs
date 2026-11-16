@@ -43,6 +43,14 @@ async function run() {
   fs.writeFileSync("fake-claude-call.json", JSON.stringify({ args, prompt, cwd: process.cwd(), appendSystemPrompt: opt("--append-system-prompt"), env: { OPENROUTER_API_KEY: process.env.OPENROUTER_API_KEY ?? null, CLAUDE_CONFIG_DIR: process.env.CLAUDE_CONFIG_DIR ?? null } }));
   if (/LOGIN/.test(prompt)) { out({ type: "result", subtype: "error_during_execution", is_error: true, result: "Invalid API key · Please run /login", session_id: sid }); return; }
   if (/HANG/.test(prompt)) { setInterval(() => {}, 1000); return; }
+  if (/PLANWRITE/.test(prompt)) { // like 2.1.x in plan mode: asks to leave plan mode, then to write
+    const exit = await ask("ExitPlanMode", { plan: "write planned.txt" });
+    const w = exit.behavior === "allow" ? await ask("Write", { file_path: path.resolve("planned.txt"), content: "x" }) : exit;
+    if (w.behavior === "allow") fs.writeFileSync("planned.txt", "x");
+    out({ type: "assistant", message: { content: [{ type: "text", text: w.behavior === "allow" ? "wrote it" : `stopped: ${w.message}` }] }, session_id: sid });
+    out({ type: "result", subtype: "success", result: w.behavior === "allow" ? "wrote it" : "plan only", session_id: sid });
+    return;
+  }
   if (/CLAUDE_WRITE/.test(prompt)) {
     out({ type: "system", subtype: "init", session_id: sid, model: "fake" });
     out({ type: "assistant", message: { content: [{ type: "tool_use", id: "tw1", name: "Write", input: { file_path: path.resolve("cc-wrote.txt"), content: "w\n" } }] } });

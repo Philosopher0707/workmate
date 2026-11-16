@@ -49,7 +49,7 @@ async function runOne(task, { runTurn, createSession, config, chat, target, offl
       },
     });
     const final = session.messages.filter((x) => x.role === "assistant" && x.content).at(-1)?.content || answer;
-    const [pass, detail] = task.check({ ws, answer: String(final) });
+    const [pass, detail] = await task.check({ ws, answer: String(final) });
     Object.assign(m, { pass: Boolean(pass) && m.outcome === "completed", detail: m.outcome === "completed" ? String(detail).slice(0, 300) : `run ended: ${m.outcome}; ${String(detail).slice(0, 200)}` });
   } catch (err) {
     m.detail = `error: ${String(err.message).slice(0, 300)}`;

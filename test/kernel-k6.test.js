@@ -62,3 +62,15 @@ test("real recorded runs (Claude Code 2.1.311, Copilot 1.0.107) still translate 
     for (const e of events) assert.equal(eventProblem(e), null, `${engine}: ${JSON.stringify(e).slice(0, 200)}`);
   }
 });
+
+test("Plan and Ask mode: an engine cannot leave plan mode or write, even when an approver would say yes", async () => {
+  for (const mode of ["plan", "ask"]) {
+    const s = Object.assign(createSession(dirs.workspace), { engine: "claude" });
+    const asked = [];
+    const ev = [];
+    await runTurn({ session: s, text: "PLANWRITE", mode, config: { ...testConfig("http://127.0.0.1:9/v1"), claudeBin: path.join(FIX, "fake-claude.cjs") }, emit: (e) => ev.push(e), approve: async (r) => { asked.push(r.name); return true; }, ask: async () => "" });
+    assert.equal(fs.existsSync(path.join(dirs.workspace, "planned.txt")), false, `${mode}: nothing written`);
+    assert.deepEqual(asked, [], `${mode}: never put to the approver`);
+    assert.match(s.messages.at(-1).content, /stopped: This task is in (Plan|Ask) mode in WorkMate/);
+  }
+});

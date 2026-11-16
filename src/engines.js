@@ -564,6 +564,12 @@ export async function runEngineTurn({ engine, session, text: prompt, mode = "age
     const reply = (response) => { try { child.stdin.write(JSON.stringify({ type: "control_response", response: { subtype: "success", request_id: e.request_id, response } }) + "\n"); } catch { /* process gone */ } };
     if (r.subtype !== "can_use_tool") return reply({});
     const key = `${engine}:${r.tool_name}`;
+    // Plan and Ask mode change nothing, whoever would approve: only reading passes. Leaving plan mode (ExitPlanMode)
+    // is the engine asking to start the work, which is the person's step (they switch to Agent). Seen in the eval
+    // 2026-11-16: Claude Code in Plan mode asked ExitPlanMode, then Write, and an approver said yes to both.
+    if (mode !== "agent" && (r.tool_name === "ExitPlanMode" || engineEffect(engine, r.tool_name) !== "read")) {
+      return reply({ behavior: "deny", message: `This task is in ${mode === "plan" ? "Plan" : "Ask"} mode in WorkMate: nothing may be changed. ${mode === "plan" ? "Give the plan as your answer and stop; the user switches to Agent mode to run it." : "Answer from what you can read."}` });
+    }
     if (allowed.has(key)) return reply({ behavior: "allow", updatedInput: r.input });
     if (!approve) return reply({ behavior: "deny", message: "Nobody is here to approve this action in WorkMate." });
     // A question a sub-agent asks says so: the card names it (the request carries the sub-agent's id).
