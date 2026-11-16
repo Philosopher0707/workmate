@@ -524,3 +524,12 @@ remove the file a test checks before it runs.
 - Rule now: every account check asks the tool's real sign-in record, without a model call: `agy models` (answers
   "Please sign in" when signed out; verified with an empty HOME), Copilot's token variables or `loggedInUsers` in
   `$COPILOT_HOME/config.json` (per `copilot help environment`). A check that cannot know says why, never a fixed "unknown".
+
+## 2026-11-17 · Changes cards piled up at the end of a reopened task
+- What happened: the owner saw every run's "Changed files" card collect at the bottom of the chat.
+- Cause: openSession drew the conversation, then appended every saved change record after it. Live runs were fine
+  (the card arrives inside its run).
+- Rule now: a reopened task places each card in the run that made it (the newest run that started before the record
+  was saved, from the journal), above that run's line. Check: scripts/ui-check-changes-place.mjs (fails on the old page).
+- Hurdle: I saved `git diff` to a patch file to test the old page; the rtk hook rewrote it into a summary, the patch was
+  empty, and my edits were gone until I re-ran the edit script. Save code with `rtk proxy git diff` or copy the file.
