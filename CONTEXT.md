@@ -35,16 +35,27 @@ The rounds before this rewrite (2026-11-09 … 2026-11-16) are in `knowledge/rou
 
 ## Checks
 
-- `npm test` (297 on 2026-11-16, local fakes only), `npm run audit:security`, `node scripts/ui-check-*.mjs`
+- `npm test` (306 on 2026-11-16, local fakes only), `npm run audit:security`, `node scripts/ui-check-*.mjs`
   (real browser; `ui-check-spend.mjs` is new), `node scripts/live-smoke.mjs`, `npm run eval`,
   `node scripts/session-audit.mjs` after every shipped round.
 - Deploy only with `scripts/deploy-local.sh` (it refuses while a task runs).
 
+## After the design review (2026-11-16, same day)
+
+- Antigravity runs over ACP (`agy acp`, src/acp.js, agy >= 1.5.9): identity as a system-prompt addition, WorkMate's
+  tools as the session's MCP server, resume by id, Plan mode set and enforced. Live-checked.
+- Plan/Ask mode is enforced on Claude Code's questions (the first engine eval found Claude Code leaving plan mode and
+  writing when an approver said yes).
+- "Always allow" chips hold the daemon's key (approval cards carry `key`); `edit_file replace_all`; task menu
+  "Download event log"; evals at 20 tasks.
+- Eval baselines (20 tasks, 2026-11-16): free model nemotron-3.5-super-vl 20/20 (221 s, $0); Claude Code haiku 19/20
+  before the Plan-mode fix (plan task passes after); Antigravity over ACP 20/20 (856 s); Copilot 19/20, the miss was a
+  checker bug (a typographic apostrophe), passes after the fix. Engines report no turn count; Copilot reports no tokens.
+
 ## Not verified / open
 
 - Codex live (the account rejects every model), WorkBuddy (not installed), real Telegram/Slack, computer use.
-- Antigravity gets WorkMate's identity but not its tools (only a persistent `agy mcp add` exists).
-- `session.allowedTools` still mixes key formats (`write_file`, `claude:Write`, `codex:run`); kept for stored tasks.
-- Evals: 10 tasks, not the ~20 proposed; no engine eval run yet (each uses the owner's engine quota).
-- No API or page yet for reading a task's event log (it is written and read by `readEventLog`).
+- Antigravity's own permission preset (the owner's is AUTO) means it never asks per action; WorkMate's run approval
+  decides, and Plan/declined runs are read-only (plan mode plus the sandbox).
+- `session.allowedTools` keys: a WorkMate tool name, or `<engine>:<tool>` / `<engine>:run`; the page labels them.
 - Paused behind the kernel, now unblocked: `wb2-im`, `wb2-media`, `wb2-teams`; `wb2-lsp`; owner testing continues.

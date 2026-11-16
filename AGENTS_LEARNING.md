@@ -491,3 +491,13 @@ remove the file a test checks before it runs.
 - 2026-11-16 · Design review: two run paths (WorkMate loop, engines) each owned title, message, changes, done and
   saving, so every cross-cutting feature was built twice. · Rule now: one run kernel (src/run.js); a driver returns
   an outcome and never emits done or changes (test/kernel-k2.test.js counts exactly one of each per run).
+- 2026-11-16 · The first engine eval found what no unit test had: Claude Code in Plan mode asks ExitPlanMode, then
+  Write, and WorkMate passed both to the approver (who said yes). · Cause: Plan mode was only the CLI's own flag;
+  WorkMate's gate trusted the approver for an engine's questions in any mode. · Rule now: in Plan/Ask mode an
+  engine's question passes only for reading (test/kernel-k6.test.js); run the engine evals after engine changes.
+- 2026-11-16 · An eval checker failed Copilot's honest answer because it wrote "can’t" (U+2019) and the regex had
+  "can't". · Rule now: checkers normalise typographic quotes before matching words; a FAIL is read before it is
+  believed (the checker can be the bug).
+- 2026-11-16 · Antigravity's `--settings` cannot carry MCP servers ("unknown setting"), but `agy acp` (ACP) takes
+  mcpServers per session and `_meta.antigravity.systemPrompt.append` (advertised in initialize's _meta). · Rule now:
+  before deciding an engine "cannot", read its initialize/capabilities and subcommands (`agy --help` listed `acp`).

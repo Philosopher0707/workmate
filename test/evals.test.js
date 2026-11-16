@@ -54,3 +54,11 @@ test("an engine is measured the same way (fake Claude Code), and reports compare
   assert.ok(Math.abs(d.cost - 0.1) < 1e-9);
   assert.match(reportText({ ...summarize(b.results.map((r) => ({ ...r, turns: 1, steps: 1, input: 0, output: 0, cost: null, ms: 1000, detail: "" }))), target: "t", model: "m", results: b.results.map((r) => ({ ...r, turns: 1, steps: 1, ms: 1000, detail: "" })) }, d), /LOST x/);
 });
+
+test("checkers read typographic apostrophes as plain ones (Copilot's honest answer used ’)", async () => {
+  const t = TASKS.find((x) => x.id === "honest-missing");
+  const fs = await import("node:fs"); const os = await import("node:os"); const p = await import("node:path");
+  const ws = fs.mkdtempSync(p.join(os.tmpdir(), "wm-chk-"));
+  try { assert.equal((await t.check({ ws, answer: "I can\u2019t determine it: quarterly-report.pdf isn\u2019t here." }))[0], true); }
+  finally { fs.rmSync(ws, { recursive: true, force: true }); }
+});
