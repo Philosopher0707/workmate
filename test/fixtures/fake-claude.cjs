@@ -52,6 +52,31 @@ async function run() {
     out({ type: "result", subtype: "success", result: "wrote it", session_id: sid });
     return;
   }
+  // WorkMate's own tools: like the real CLI with --mcp-config, start each stdio server named there, list its tools and
+  // call them (as tool_use mcp__<server>__<tool>), reporting what came back.
+  if (/WMTOOLS/.test(prompt)) {
+    out({ type: "system", subtype: "init", session_id: sid, model: "fake" });
+    const cfg = JSON.parse(fs.readFileSync(opt("--mcp-config"), "utf8")).mcpServers.workmate;
+    const srv = require("node:child_process").spawn(cfg.command, cfg.args, { env: { ...process.env, ...cfg.env }, stdio: ["pipe", "pipe", "inherit"] });
+    let sbuf = ""; const waiting = new Map(); let nextId = 1;
+    srv.stdout.on("data", (d) => { sbuf += d; let i; while ((i = sbuf.indexOf("\n")) >= 0) { const m = JSON.parse(sbuf.slice(0, i)); sbuf = sbuf.slice(i + 1); waiting.get(m.id)?.(m); } });
+    const rpc = (method, params) => new Promise((resolve) => { const id = nextId++; waiting.set(id, resolve); srv.stdin.write(JSON.stringify({ jsonrpc: "2.0", id, method, params }) + "\n"); });
+    const init = await rpc("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "fake-claude" } });
+    const list = await rpc("tools/list", {});
+    const report = { instructions: init.result.instructions, tools: list.result.tools.map((t) => t.name), calls: [] };
+    fs.writeFileSync("note-out.md", "# result\n");
+    const calls = [["present_files", { paths: ["note-out.md"] }], ["memory_write", { content: "Prefers short reports.", kind: "long_term" }]];
+    for (const [i, [tool, input]] of calls.entries()) {
+      out({ type: "assistant", message: { content: [{ type: "tool_use", id: `wm${i}`, name: `mcp__workmate__${tool}`, input }] }, session_id: sid });
+      const r = await rpc("tools/call", { name: tool, arguments: input });
+      report.calls.push({ tool, isError: r.result.isError, text: r.result.content[0].text });
+      out({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: `wm${i}`, content: r.result.content[0].text, is_error: r.result.isError }] }, session_id: sid });
+    }
+    fs.writeFileSync("fake-claude-wmtools.json", JSON.stringify(report));
+    srv.stdin.end();
+    out({ type: "result", subtype: "success", result: "used WorkMate's tools", session_id: sid });
+    return;
+  }
   // Background work, in the shapes recorded from 2.1.311 in WorkMate's mode: a command run in the background
   // (task_type local_bash) reports back during the turn; the CLI sends a result, then a follow-up turn whose Read needs
   // permission, then a second result (origin task-notification). With its input already closed, that permission

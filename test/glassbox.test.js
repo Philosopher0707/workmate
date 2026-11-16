@@ -339,7 +339,7 @@ test("an engine task shows what the engine was handed: WorkMate's guidelines and
   await runTurn({ session: s, text: "read the note", mode: "agent", config: { ...testConfig("http://127.0.0.1:9/v1"), claudeBin: path.join(FIX, "fake-claude.cjs") }, emit: (e) => events.push(e) });
   const lp = getSession(s.id).lastPrompt;
   assert.equal(lp.engine, "Claude Code");
-  assert.match(lp.system, /inside WorkMate/);
+  assert.match(lp.system, /^You are WorkMate/);
   assert.match(lp.handoff, /earlier question[\s\S]*earlier answer/);
   assert.equal(lp.prompt, "read the note");
   assert.ok(Array.isArray(lp.memory));

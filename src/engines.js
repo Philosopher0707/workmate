@@ -8,7 +8,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { childPath } from "./config.js";
-import { engineGuidelinesParts, contextHandoff } from "./prompt.js";
+import { engineGuidelinesParts, engineReminder, contextHandoff } from "./prompt.js";
+import { openBridge, bridgeAvailable, isBridgeToolName, BRIDGE_SERVER, BRIDGE_TOOLS } from "./bridge.js";
 import { engineSubagents, keepSubagent } from "./subagents.js";
 import { argSummary } from "./journal.js";
 import { sandboxedCommand, sandboxAvailable } from "./sandbox.js";
@@ -123,7 +124,18 @@ const text = (c) => (typeof c === "string" ? c : Array.isArray(c) ? c.map((x) =>
  * Command line for one turn of an engine. `prompt` already carries the context handoff; `guidelines` are WorkMate's
  * conventions; `runApproved` is the user's per-run yes (engines that cannot ask per action).
  */
-export function engineArgs(id, { mode, config, resumeId, prompt, workspace, guidelines = "", runApproved = false }) {
+// Engines that can mount WorkMate's tools for one run (an MCP server given on the command line). Antigravity (agy 1.5)
+// has only a persistent `agy mcp add`, which would change the user's own setup, and WorkBuddy is not verified.
+export const MOUNTS_TOOLS = new Set(["claude", "codex", "copilot"]);
+const toml = (v) => JSON.stringify(v); // a JSON string or array of strings is valid TOML for codex -c
+
+/**
+ * mcp: { server: {command,args,env}, file } when WorkMate's tools are mounted (the file holds the config for engines
+ * that read one). reminder: sent in the message on later turns by engines whose instructions travel in the message.
+ */
+export function engineArgs(id, { mode, config, resumeId, prompt, workspace, guidelines = "", runApproved = false, mcp = null, reminder = "" }) {
+  // Instructions in the message: the full text on a fresh conversation, a short reminder on every later turn.
+  const inMessage = (p) => (!guidelines ? p : resumeId ? `${reminder}${p}` : `<workmate_instructions>\n${guidelines}\n</workmate_instructions>\n\n${p}`);
   // No engine runs with its own checks switched off: the task's permission mode (src/permissions.js) answers its
   // questions, so every action stays visible and recorded. (engineApproval "full" used to bypass them; it now only
   // sets the default mode to Auto-approve, see config.js.)
@@ -138,29 +150,29 @@ export function engineArgs(id, { mode, config, resumeId, prompt, workspace, guid
     // permission (control_request can_use_tool, the SDK host protocol), and WorkMate shows its approval card.
     const perm = mode !== "agent" ? "plan" : full ? "bypassPermissions" : "default";
     return {
-      args: ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--permission-mode", perm, "--permission-prompt-tool", "stdio", ...(guidelines ? ["--append-system-prompt", guidelines] : []), ...(config.claudeModel ? ["--model", config.claudeModel] : []), ...(resumeId ? ["--resume", resumeId] : [])],
+      args: ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--permission-mode", perm, "--permission-prompt-tool", "stdio", ...(guidelines ? ["--append-system-prompt", guidelines] : []), ...(mcp ? ["--mcp-config", mcp.file, "--allowedTools", `mcp__${BRIDGE_SERVER}`] : []), ...(config.claudeModel ? ["--model", config.claudeModel] : []), ...(resumeId ? ["--resume", resumeId] : [])],
       stdin: JSON.stringify({ type: "user", message: { role: "user", content: prompt } }) + "\n", keepStdinOpen: true,
     };
   }
   if (id === "codex") {
     const sandbox = mode !== "agent" ? "read-only" : full ? "danger-full-access" : runApproved ? "workspace-write" : "read-only";
-    const text = resumeId || !guidelines ? prompt : `<workmate_instructions>\n${guidelines}\n</workmate_instructions>\n\n${prompt}`;
-    const common = ["--json", "--skip-git-repo-check", "-c", `sandbox_mode="${sandbox}"`, ...(config.codexModel ? ["-m", config.codexModel] : [])];
-    return { args: resumeId ? ["exec", "resume", resumeId, ...common, text] : ["exec", ...common, "-C", workspace, text], stdin: null };
+    // Codex takes WorkMate's instructions as developer instructions, on every turn (a resumed one too).
+    const server = mcp ? [`mcp_servers.${BRIDGE_SERVER}.command=${toml(mcp.server.command)}`, `mcp_servers.${BRIDGE_SERVER}.args=${toml(mcp.server.args)}`, `mcp_servers.${BRIDGE_SERVER}.env={${Object.entries(mcp.server.env).map(([k, v]) => `${k}=${toml(v)}`).join(",")}}`, `mcp_servers.${BRIDGE_SERVER}.tool_timeout_sec=3600`, `mcp_servers.${BRIDGE_SERVER}.startup_timeout_sec=20`].flatMap((c) => ["-c", c]) : [];
+    const common = ["--json", "--skip-git-repo-check", "-c", `sandbox_mode="${sandbox}"`, ...(guidelines ? ["-c", `developer_instructions=${toml(guidelines)}`] : []), ...server, ...(config.codexModel ? ["-m", config.codexModel] : [])];
+    return { args: resumeId ? ["exec", "resume", resumeId, ...common, prompt] : ["exec", ...common, "-C", workspace, prompt], stdin: null };
   }
   if (id === "antigravity") {
     const approvedRun = mode === "agent" && (full || runApproved);
     const skip = approvedRun ? ["--dangerously-skip-permissions"] : [];
     const readOnly = approvedRun ? [] : ["--mode", "plan", "--sandbox"];
-    const text = resumeId || !guidelines ? prompt : `<workmate_instructions>\n${guidelines}\n</workmate_instructions>\n\n${prompt}`;
-    return { args: ["-p", text, "--output-format", "stream-json", ...skip, ...readOnly, ...(config.antigravityModel ? ["--model", config.antigravityModel] : []), ...(resumeId ? ["--conversation", resumeId] : [])], stdin: null };
+    return { args: ["-p", inMessage(prompt), "--output-format", "stream-json", ...skip, ...readOnly, ...(config.antigravityModel ? ["--model", config.antigravityModel] : []), ...(resumeId ? ["--conversation", resumeId] : [])], stdin: null };
   }
   if (id === "copilot") {
     const approvedRun = mode === "agent" && (full || runApproved);
     // Unapproved: reads only, enforced by the CLI itself (deny rules win). Approved: its tools run without asking, inside the sandbox.
-    const perm = approvedRun ? ["--allow-all-tools"] : ["--allow-tool", "read", "--deny-tool", "write", "--deny-tool", "shell"];
-    const text = resumeId || !guidelines ? prompt : `<workmate_instructions>\n${guidelines}\n</workmate_instructions>\n\n${prompt}`;
-    return { args: ["-p", text, "--output-format", "json", "--disable-client-telemetry", "--secret-env-vars", "OPENROUTER_API_KEY,WORKMATE_API_KEY,TAVILY_API_KEY,BRAVE_API_KEY", ...perm, ...(mode === "plan" ? ["--mode", "plan"] : []), ...(config.copilotModel ? ["--model", config.copilotModel] : []), ...(resumeId ? ["--resume", resumeId] : [])], stdin: null };
+    // WorkMate's own tools are always allowed to Copilot: each call is gated in WorkMate itself (src/bridge.js).
+    const perm = approvedRun ? ["--allow-all-tools"] : ["--allow-tool", "read", "--deny-tool", "write", "--deny-tool", "shell", ...(mcp ? ["--allow-tool", BRIDGE_SERVER] : [])];
+    return { args: ["-p", inMessage(prompt), ...(mcp ? ["--additional-mcp-config", `@${mcp.copilotFile}`] : []), "--output-format", "json", "--disable-client-telemetry", "--secret-env-vars", "OPENROUTER_API_KEY,WORKMATE_API_KEY,TAVILY_API_KEY,BRAVE_API_KEY", ...perm, ...(mode === "plan" ? ["--mode", "plan"] : []), ...(config.copilotModel ? ["--model", config.copilotModel] : []), ...(resumeId ? ["--resume", resumeId] : [])], stdin: null };
   }
   throw new Error(`unknown engine: ${id}`);
 }
@@ -429,7 +441,7 @@ export function translate(id, e, st, emit) {
  * Run one user turn on an engine. Same contract as the built-in loop: appends to session.messages,
  * emits UI events, returns "completed" | "error" | "aborted".
  */
-export async function runEngineTurn({ engine, session, text: prompt, mode = "agent", config = {}, emit = () => {}, signal, persist = () => {}, account = null, accountEnv = {}, approve = null }) {
+export async function runEngineTurn({ engine, session, text: prompt, mode = "agent", config = {}, emit = () => {}, signal, persist = () => {}, account = null, accountEnv = {}, approve = null, ask = null, workmateTools = null }) {
   const run = resolveCommand(engine, config);
   if (!run) {
     const msg = `${ENGINES[engine]?.label || engine} is not installed (or not found). Install it, or set its path in Settings → Engines.`;
@@ -447,7 +459,10 @@ export async function runEngineTurn({ engine, session, text: prompt, mode = "age
   const fromIndex = resumeId ? (session.engineSession.upto ?? session.messages.length - 1) : 0;
   const handoff = contextHandoff(session.messages, { fromIndex, engineLabel: label });
   if (handoff) emit({ type: "notice", message: `${label} receives this task's earlier conversation${resumeId ? " since its last turn" : ""}.` });
-  const built = engineGuidelinesParts({ workspace: session.workspace, mode, config, engineLabel: label });
+  // WorkMate's own tools for this run (src/bridge.js), for engines that can mount them. Opened just before the engine
+  // starts and closed when it exits, so a run that never starts leaves no open door.
+  const mountTools = Boolean(workmateTools && MOUNTS_TOOLS.has(engine) && session.workspace && bridgeAvailable());
+  const built = engineGuidelinesParts({ workspace: session.workspace, mode, config, engineLabel: label, tools: mountTools, projectFile: engine === "antigravity" });
   const guidelines = built.text;
   const allowed = new Set(session.allowedTools || []);
   const remember = (key) => { allowed.add(key); session.allowedTools = [...allowed]; };
@@ -465,8 +480,13 @@ export async function runEngineTurn({ engine, session, text: prompt, mode = "age
   const enforce = !runApproved && canEnforceReadOnly(engine, config);
   // What the engine is handed, as the page shows it: WorkMate's guidelines, the conversation it had not seen, the message.
   session.lastPrompt = { at: new Date().toISOString(), engine: label, mode, system: guidelines, memory: built.memory, handoff, prompt: String(prompt).slice(0, 4000), readOnly: !runApproved && mode === "agent" ? (enforce ? "enforced" : "asked") : mode !== "agent" ? "mode" : false };
-  emit({ type: "context", engine: label, system: [{ tag: "workmate_guidelines", chars: guidelines.length }, ...(handoff ? [{ tag: "workmate_context", chars: handoff.length }] : [])], memory: built.memory, skills: [], tools: [], deferred: [], messages: 1, omitted: 0, imagesDropped: 0, chars: guidelines.length + handoff.length + prompt.length });
-  const { args, stdin, keepStdinOpen } = engineArgs(engine, { mode, config, resumeId, prompt: handoff + prompt, workspace: session.workspace, guidelines, runApproved });
+  emit({ type: "context", engine: label, system: [{ tag: "workmate_guidelines", chars: guidelines.length }, ...(handoff ? [{ tag: "workmate_context", chars: handoff.length }] : [])], memory: built.memory, skills: [], tools: mountTools ? BRIDGE_TOOLS.map((n) => `workmate.${n}`) : [], deferred: [], messages: 1, omitted: 0, imagesDropped: 0, chars: guidelines.length + handoff.length + prompt.length });
+  let bridge = null;
+  if (mountTools) {
+    try { bridge = openBridge({ session, mode, workspace: session.workspace, config, emit, approve, ask, signal, label, execute: workmateTools.execute, toolsForMode: workmateTools.toolsForMode }); }
+    catch (err) { emit({ type: "notice", message: `WorkMate's own tools could not be given to ${label} this time: ${err.message}` }); }
+  }
+  const { args, stdin, keepStdinOpen } = engineArgs(engine, { mode, config, resumeId, prompt: handoff + prompt, workspace: session.workspace, guidelines, runApproved, mcp: bridge, reminder: engineReminder({ engineLabel: label, tools: mountTools }) });
   const recorder = session.workspace ? createRecorder({ sessionId: session.id, workspace: session.workspace, prompt }) : null;
   // The workspace as the turn starts: whatever the engine changes, by any tool or command, is found against it.
   const base = recorder ? await takeBaseline(session.workspace, { config }) : null;
@@ -481,10 +501,12 @@ export async function runEngineTurn({ engine, session, text: prompt, mode = "age
   // Copilot always runs in the OS sandbox: writes only in the workspace (none when read-only) and its own state folder; it signs in through
   // GitHub CLI's credentials and the keychain, so those stay readable for it and nothing else changes.
   if (engine === "copilot" && sandboxAvailable(config)) {
-    const box = sandboxedCommand(run.cmd, run.prefix, { workspace: session.workspace, config, extraWrite: [path.join(os.homedir(), ".copilot"), path.join(os.homedir(), ".config", "gh")], unhide: [".config/gh", "Library/Keychains"], writeWorkspace: runApproved || config.engineApproval === "full" ? mode === "agent" : false });
+    const box = sandboxedCommand(run.cmd, run.prefix, { workspace: session.workspace, config, extraWrite: [path.join(os.homedir(), ".copilot"), path.join(os.homedir(), ".config", "gh")], unhide: [".config/gh", "Library/Keychains"], allowRead: bridge ? [bridge.dir] : [], writeWorkspace: runApproved || config.engineApproval === "full" ? mode === "agent" : false });
     launch = { ...run, cmd: box.cmd, prefix: box.args };
   }
-  const child = spawn(launch.cmd, [...launch.prefix, ...args], { cwd: session.workspace, env: { ...childEnv(), ...run.env, ...accountEnv }, stdio: [stdin == null ? "ignore" : "pipe", "pipe", "pipe"], detached: true });
+  // A WorkMate tool can wait on the user (an approval, ask_user): Claude Code's MCP tool timeout is raised to match.
+  const bridgeEnv = bridge && engine === "claude" ? { MCP_TOOL_TIMEOUT: String(3600_000) } : {};
+  const child = spawn(launch.cmd, [...launch.prefix, ...args], { cwd: session.workspace, env: { ...childEnv(), ...run.env, ...accountEnv, ...bridgeEnv }, stdio: [stdin == null ? "ignore" : "pipe", "pipe", "pipe"], detached: true });
   if (stdin != null) { child.stdin.on("error", () => {}); if (keepStdinOpen) child.stdin.write(stdin); else child.stdin.end(stdin); }
   // Claude Code's permission questions (control_request can_use_tool) become WorkMate approval cards.
   const answerControl = async (e) => {
@@ -521,6 +543,13 @@ export async function runEngineTurn({ engine, session, text: prompt, mode = "age
   const stop = () => { if (stopped) return; stopped = true; killGroup("SIGTERM"); setTimeout(() => killGroup("SIGKILL"), KILL_GRACE_MS).unref(); };
   signal?.addEventListener("abort", stop, { once: true });
   const limit = setTimeout(() => { st.error = `stopped after ${config.engineMaxMinutes || DEFAULT_MAX_MINUTES} minutes`; stop(); }, (config.engineMaxMinutes || DEFAULT_MAX_MINUTES) * 60000);
+  // A call to WorkMate's own tools is shown once, by WorkMate (with who allowed it); the engine's report of it is dropped.
+  const bridged = new Set();
+  const engineEmit = (ev) => {
+    if (ev.type === "tool_call" && isBridgeToolName(ev.name)) { bridged.add(ev.id); return; }
+    if ((ev.type === "tool_result" || ev.type === "tool_info") && bridged.has(ev.id)) return;
+    emit(ev);
+  };
   let buf = "", stderr = "";
   child.stdout.on("data", (d) => {
     buf += d;
@@ -535,13 +564,14 @@ export async function runEngineTurn({ engine, session, text: prompt, mode = "age
       if (e.type === "system" && e.subtype === "task_started" && e.task_id && e.is_backgrounded) { bg.pending.add(e.task_id); bg.known.add(e.task_id); }
       if (e.type === "system" && e.subtype === "task_notification" && bg.known.has(e.task_id)) { bg.pending.delete(e.task_id); bg.notified++; }
       if (e.type === "system" && e.subtype === "background_tasks_changed" && Array.isArray(e.tasks)) { const now = new Set(e.tasks.map((t) => t.task_id)); for (const t of bg.pending) if (!now.has(t)) bg.pending.delete(t); }
-      try { translate(engine, e, st, emit); } catch { /* a line we do not understand */ }
+      try { translate(engine, e, st, engineEmit); } catch { /* a line we do not understand */ }
       if (keepStdinOpen && e.type === "result") onResult();
       if (engine === "copilot" && e.type === "result") setTimeout(() => stop(), 4000).unref(); // the CLI can linger after its result (live run); end it, the turn is complete
     }
   });
   child.stderr.on("data", (d) => { stderr = (stderr + d).slice(-4000); });
   const exitCode = await new Promise((resolve) => { child.on("error", (err) => { st.error = err.message; resolve(-1); }); child.on("close", (code, sig) => resolve(code ?? (sig === "SIGKILL" ? 137 : sig))); });
+  bridge?.close();
   clearTimeout(limit);
   clearTimeout(bg.timer);
   signal?.removeEventListener("abort", stop);

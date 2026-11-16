@@ -460,3 +460,17 @@ remove the file a test checks before it runs.
 - 2026-11-16 · `diff a b | grep -c '^[<>]'` printed 0 for two different files: the rtk hook rewrites `diff` and its
   output has no `<`/`>` prefixes. · Rule now: use `/usr/bin/diff` (or `rtk proxy diff`) when a diff result decides
   something.
+
+## One identity for every engine (2026-11-16)
+- 2026-11-16 · Engines answered as themselves and ignored WorkMate's tools because WorkMate's own prompt told them
+  "You are running as <engine> inside WorkMate", sent the rules to three engines only in the first message, and offered
+  them no WorkMate tool. · Cause: identity written as a wrapper, not an identity; no per-run tool channel. · Rule now:
+  every engine gets "You are WorkMate … running on <engine>" through its strongest channel on every turn, and
+  WorkMate's tools through the per-run MCP bridge (test/bridge.test.js, live checks recorded in CONTEXT.md).
+- 2026-11-16 · The sandbox hid `~/.workmate` by name only; with WORKMATE_HOME elsewhere WorkMate's keys and run tokens
+  were readable by sandboxed commands (found by the bridge test, whose home is a temp folder). · Rule now: the profile
+  denies the real `userDir()` too. A protection named by a default path is checked with the path moved.
+- 2026-11-16 · macOS sandbox rules match real paths: an allowance for `/var/folders/…` did nothing until the
+  `/private/var/…` spelling was added. · Rule now: every path put in a profile is listed by both spellings.
+- 2026-11-16 · `codex -c key=value` accepts an unparseable value as a plain string (a broken value exits 0), so a
+  config probe proves nothing unless the parsed result is read back (`codex mcp get <name> --json` does).

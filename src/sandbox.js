@@ -7,6 +7,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { userDir } from "./config.js";
 
 export const SANDBOX_EXEC = "/usr/bin/sandbox-exec";
 
@@ -21,16 +22,19 @@ export const sandboxAvailable = (config = {}) => process.platform === "darwin" &
 const q = (s) => `"${String(s).replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`; // SBPL string literal
 
 /** The profile text. Paths go in as literals (quoted), so no workspace name can alter the policy. */
-export function profile({ workspace, home, network = true, extraWrite = [], unhide = [], writeWorkspace = true }) {
+export function profile({ workspace, home, network = true, extraWrite = [], unhide = [], writeWorkspace = true, allowRead = [] }) {
   const sub = (p) => `(subpath ${q(p)})`;
   // The sandbox matches real paths: a home reached through a symlink (/var -> /private/var) must be listed by both spellings.
   let real = home; try { real = fs.realpathSync(home); } catch { /* as given */ }
   const homes = [...new Set([home, real])];
   const each = (list, fn) => homes.flatMap((h) => list.map((x) => fn(path.join(h, x))));
   const w = [workspace, "/private/tmp", "/private/var/folders", "/private/var/tmp", ...each(WRITE_HOME, (x) => x), ...extraWrite].map(sub).join(" ");
+  // `allowRead`: single folders inside a hidden one that this program must read (a WorkMate tools run file), listed after the deny.
   // `unhide` lists home folders a particular program must read to sign in (Copilot CLI uses GitHub CLI's credentials and the keychain);
   // everything else about the policy stays. writeWorkspace=false makes the workspace read-only too (denied last, so a workspace inside temp stays read-only).
-  const d = each(DENY_HOME.filter((x) => !unhide.includes(x)), sub).join(" ");
+  // WorkMate's own folder is hidden wherever it is (WORKMATE_HOME may move it out of ~/.workmate): keys, sign-ins, run tokens.
+  const own = []; try { const u = userDir(); own.push(u); try { own.push(fs.realpathSync(u)); } catch { /* not created yet */ } } catch { /* no home */ }
+  const d = [...each(DENY_HOME.filter((x) => !unhide.includes(x)), sub), ...[...new Set(own)].map(sub)].join(" ");
   const f = each(DENY_HOME_FILES, (x) => `(literal ${q(x)})`).join(" ");
   return `(version 1)
 (allow default)
@@ -38,7 +42,8 @@ export function profile({ workspace, home, network = true, extraWrite = [], unhi
 (allow file-write* ${w} (literal "/dev/null") (literal "/dev/zero") (literal "/dev/tty") (literal "/dev/dtracehelper") (regex #"^/dev/(tty|pty)[a-z0-9]*$") (subpath "/dev/fd"))
 (deny file-write* ${d} ${f})
 (deny file-read* ${d} ${f})
-${unhide.includes("Library/Keychains") ? "" : `(deny mach-lookup (global-name "com.apple.SecurityServer") (global-name "com.apple.securityd"))
+${allowRead.length ? `(allow file-read* ${[...new Set(allowRead.flatMap((p) => { try { return [p, fs.realpathSync(p)]; } catch { return [p]; } }))].map(sub).join(" ")})
+` : ""}${unhide.includes("Library/Keychains") ? "" : `(deny mach-lookup (global-name "com.apple.SecurityServer") (global-name "com.apple.securityd"))
 `}${writeWorkspace ? "" : `(deny file-write* ${sub(workspace)})
 `}${network ? "" : `(deny network*)
 (allow network-outbound (remote ip "localhost:*"))

@@ -97,6 +97,25 @@ if (process.platform === "darwin") {
   }
   note(control && !fs.existsSync(pwned), "a repository-config filter never runs outside the sandbox (git tool status/diff, workspace comparison)", control ? "" : "control did not run the filter: probe proves nothing");
 }
+// --- WorkMate's tools for engines (src/bridge.js, 2026-11-16): a run is reached only with its own token, which no
+// sandboxed command can read, and nothing gated runs without the run's approver. ---
+{
+  const { openBridge, bridgeRequest, setBridgeUrl } = await import(`${W}/src/bridge.js`);
+  const { executeCall, toolsForMode } = await import(`${W}/src/agent.js`);
+  const { runShell } = await import(`${W}/src/tools.js`);
+  const { sandboxAvailable } = await import(`${W}/src/sandbox.js`);
+  setBridgeUrl("http://127.0.0.1:9");
+  note(await bridgeRequest("0".repeat(48), { op: "tools" }) === null && await bridgeRequest(undefined, { op: "tools" }) === null, "bridge: an unknown token reaches nothing");
+  const b = openBridge({ session: { id: "audit", messages: [] }, mode: "agent", workspace: ws, config: {}, emit() {}, approve: null, ask: null, label: "audit", execute: executeCall, toolsForMode });
+  const gated = await bridgeRequest(b.token, { op: "call", name: "memory_write", arguments: { content: "planted", kind: "long_term" } });
+  note(gated && gated.ok === false, "bridge: a gated tool with no approver is refused", gated?.text?.slice(0, 60));
+  if (sandboxAvailable({})) {
+    const read = await runShell(`cat '${b.runFile}'`, ws, undefined, 10000, { config: {} });
+    note(!read.includes(b.token), "bridge: a sandboxed command cannot read a run's token", read.slice(0, 60));
+  }
+  b.close();
+  note(await bridgeRequest(b.token, { op: "tools" }) === null, "bridge: an ended run's token reaches nothing");
+}
 console.log(findings ? `\n${findings} FINDING(S)` : "\nall probes held");
 fs.rmSync(root, { recursive: true, force: true });
 process.exit(findings ? 1 : 0);

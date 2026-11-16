@@ -325,7 +325,7 @@ export async function runTurn(o) {
   // A task set to an installed coding agent (Claude Code, Codex) runs there; same events, same session.
   if (depth === 0 && session.engine && session.engine !== "workmate") {
     const account = accountFor(session.engine, session.account);
-    return runEngineTurn({ engine: session.engine, session, text: rawText, mode, config: baseConfig, emit, signal, account, accountEnv: envFor(account), approve, persist: () => { if (!session.ephemeral) saveSession(session); } });
+    return runEngineTurn({ engine: session.engine, session, text: rawText, mode, config: baseConfig, emit, signal, account, accountEnv: envFor(account), approve, ask, workmateTools: { execute: executeCall, toolsForMode }, persist: () => { if (!session.ephemeral) saveSession(session); } });
   }
   // WorkMate's own loop: the task's key account (or the default one) supplies the key and base; sub-agents
   // inherit it through o.config.
@@ -510,7 +510,7 @@ export async function runTurn(o) {
   return "turn_limit";
 }
 
-async function executeCall(call, { byName, offered, deferred, taint, mode, workspace, session, emit, approve, ask, signal, config, truncated, recorder }) {
+export async function executeCall(call, { byName, offered, deferred, taint, mode, workspace, session, emit, approve, ask, signal, config, truncated, recorder }) {
   const name = call.function.name;
   let args;
   try {

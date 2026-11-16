@@ -164,6 +164,7 @@ src/netguard.js        which URLs may be opened without approval
 src/schema.js          tool-argument checks against each tool's JSON schema
 src/provenance.js      which URLs a task has seen (unseen ones need approval)
 src/devtools.js        developer tools: code_outline, find_symbol, test_run, git, port_inspect, http_probe, sqlite_query, secret_scan, eval_code
+src/bridge.js          WorkMate's own tools for engines (per-run MCP bridge, bin/workmate-mcp.js), gated like its own calls
 src/worktree.js        isolated sub-agents: a git worktree per sub-agent, its work returned as a branch
 src/eval.js            eval_code: JavaScript in a separate sandboxed Node process (no network; gated like bash)
 src/prompt.js          system prompt

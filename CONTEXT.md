@@ -260,3 +260,31 @@ Fixed tool descriptions, fallback result outputs, and file change checkpoints ac
   repository-config filter can no longer run outside the sandbox (test + audit probe, control included).
 - Checks: 264 tests, audit green, two mutation probes per new guard, live agy run. Next: layer 2 (WorkMate's tools
   offered to engines over MCP, so approvals and journal are the same too); `git_worktree` sandboxing (residual).
+
+
+## One identity and one toolset for every engine (2026-11-16)
+
+Owner: "jaise openmausbot me sabhi coding agent works under the single identity, why can't it work in workmate". Before:
+engines were told "You are running as <engine> inside WorkMate", Codex/Copilot/Antigravity got the rules only in the
+first message (lost on resume), and no WorkMate tool reached an engine. Studied OpenMausBot's installed server: soul via
+`--append-system-prompt-file` / Codex `developer_instructions`, refreshed on resume; its MCP server mounted per run.
+- **Identity** (src/prompt.js `engineGuidelinesParts`, `engineReminder`): "You are WorkMate … running on <engine>",
+  WorkMate's rules, memory, the owner's contract (~/SKILLS/WORKFLOW.md), project file for Antigravity. Channel per engine:
+  Claude Code/WorkBuddy system prompt (every run); Codex `-c developer_instructions` (every turn, resume too);
+  Copilot/Antigravity have no system flag: full text on a new conversation, a short reminder on every later turn.
+- **WorkMate's tools for engines** (src/bridge.js, bin/workmate-mcp.js, POST /api/bridge): present_files, ask_user,
+  ask_form, memory_write, recall, skill, automation_update. Each call goes through `executeCall` (schema, approval
+  under the task's permission mode with "who" = the engine, row, journal); the engine's own row for it is dropped.
+  Mounted for Claude Code (`--mcp-config`, `--allowedTools mcp__workmate`, MCP_TOOL_TIMEOUT 1 h), Codex (`-c
+  mcp_servers.workmate.*`, tool timeout 1 h), Copilot (`--additional-mcp-config @file`, `--allow-tool workmate`). Not
+  Antigravity (only a persistent `agy mcp add`) or WorkBuddy (not installed, unverified).
+- **Security**: one random token per run in `~/.workmate/bridge/run-*/run.json` (0600), never in argv; refused once the
+  run ends. The sandbox now hides WorkMate's real folder wherever WORKMATE_HOME puts it (before: only `~/.workmate` by
+  name), so no sandboxed command can read a token; sandboxed Copilot gets read access to its own run folder only.
+- **Verified**: test/bridge.test.js (fake Claude spawns the real MCP server from --mcp-config; plan mode; ended/unknown
+  tokens; sandbox), audit probes, 2 mutation probes caught; 276 tests; live Claude Code (haiku): "I am WorkMate … running
+  on Claude Code", present_files via the bridge, one row, files cleaned; live Copilot (sandboxed): same; Codex: the real
+  CLI parses the mcp_servers overrides (`codex mcp get workmate --json`); a live Codex turn not possible (account
+  rejects every model).
+- **Limits**: each vendor's base prompt stays (Claude Code still has its own), so a model may occasionally name its
+  vendor; Antigravity gets identity but not WorkMate's tools.

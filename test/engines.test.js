@@ -39,7 +39,7 @@ test("Claude Code engine: its tools, text and task list reach the UI; the next m
   const c1 = call("fake-claude-call.json");
   assert.equal(c1.prompt, "read the note", "a fresh task has no earlier conversation to hand over");
   assert.ok(c1.args.includes("stream-json") && c1.args.includes("--permission-prompt-tool"));
-  assert.match(c1.appendSystemPrompt, /inside WorkMate[\s\S]*<working_rules>/, "WorkMate's conventions go along");
+  assert.match(c1.appendSystemPrompt, /^You are WorkMate[\s\S]*running on Claude Code[\s\S]*<working_rules>/, "one identity: Claude Code runs as WorkMate, with its rules");
   assert.equal(c1.env.OPENROUTER_API_KEY, null, "WorkMate's own key is not passed to the engine");
   const second = await run("claude", "and now?", { session: getSession(s.id) });
   assert.match(second.events.filter((e) => e.type === "text").map((e) => e.delta).join(""), /continued sess-123: and now\?/);
@@ -74,9 +74,13 @@ test("Codex engine: commands, file changes, task list and messages; resume uses 
   const c = call("fake-codex-call.json");
   assert.deepEqual(c.args.slice(0, 1), ["exec"]);
   assert.ok(c.args.includes("-C") && c.args.at(-1).endsWith("do it"));
-  assert.match(c.args.at(-1), /^<workmate_instructions>[\s\S]*inside WorkMate/, "a new Codex session gets WorkMate's conventions in its prompt");
+  // Codex gets WorkMate's identity and rules as developer instructions (not in the message), on every turn.
+  const dev = (args) => args.find((a) => a.startsWith("developer_instructions="));
+  assert.match(JSON.parse(dev(c.args).slice("developer_instructions=".length)), /^You are WorkMate[\s\S]*running on Codex[\s\S]*<working_rules>/);
+  assert.equal(c.args.at(-1), "do it", "the message is the user's own");
   const again = await run("codex", "more", { session: getSession(s.id) });
   assert.deepEqual(call("fake-codex-call.json").args.slice(0, 3), ["exec", "resume", "thread-abc"]);
+  assert.ok(dev(call("fake-codex-call.json").args), "a resumed Codex turn still gets them");
   assert.match(again.events.find((e) => e.type === "text").delta, /resumed thread-abc/);
 });
 

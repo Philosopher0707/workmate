@@ -1442,6 +1442,23 @@
       "log": [
         "2026-11-15 residual from uniform-changes security finding"
       ]
+    },
+    {
+      "id": "one-identity",
+      "title": "One WorkMate identity and toolset for every engine (OpenMausBot-style)",
+      "deps": [],
+      "gate": "approved",
+      "steps": [
+        "identity via each engine's strongest channel, every turn",
+        "WorkMate tools over a per-run MCP bridge, gated by executeCall",
+        "sandbox hides WorkMate's real folder",
+        "live checks per engine"
+      ],
+      "done_when": "bridge tests + audit green; live Claude Code and Copilot answer as WorkMate and use present_files through WorkMate",
+      "status": "done",
+      "log": [
+        "2026-11-16 owner: 'ok do it ... make it to the production level'. Done; Codex not run live (account), Antigravity identity only."
+      ]
     }
   ],
   "goal_history": [

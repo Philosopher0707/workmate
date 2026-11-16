@@ -22,6 +22,7 @@ import { refreshVersions } from "./versions.js";
 import { checkModel } from "./llm.js";
 import { modelHealth } from "./models.js";
 import { detectEngines } from "./engines.js";
+import { bridgeRequest, setBridgeUrl, clearBridgeUrl } from "./bridge.js";
 import { listAccounts, createAccount, updateAccount, removeAccount, checkAccount, openSignIn } from "./accounts.js";
 import { automationMessage, briefDue, markBriefSent, morningBrief, failLines } from "./notify.js";
 import { spawn } from "node:child_process";
@@ -303,6 +304,13 @@ export async function startServer({ workspace, config, port = 4317, host = "127.
       if (!url.pathname.startsWith("/api/")) return json(res, 404, { error: "not found" });
       const parts = url.pathname.split("/").filter(Boolean); // ["api", ...]
       const [, area, id, action] = parts;
+      // An engine's "workmate" MCP server (bin/workmate-mcp.js) speaks for one run with that run's own token, never the
+      // page's: it reaches only WorkMate's tools for that run, through the same gate (src/bridge.js).
+      if (area === "bridge" && !id) {
+        if (req.method !== "POST") return json(res, 405, { error: "POST only" });
+        const out = await bridgeRequest(String(req.headers["x-workmate-bridge"] || ""), await readBody(req));
+        return out ? json(res, 200, out) : json(res, 401, { error: "unknown or ended run" });
+      }
       const fileRead = req.method === "GET" && area === "file" && url.searchParams.get("key") === fileKey;
       if (!sameSecret(req.headers["x-workmate-token"], token) && !fileRead) return json(res, 401, { error: "bad token" });
 
@@ -506,6 +514,8 @@ export async function startServer({ workspace, config, port = 4317, host = "127.
 
   await new Promise((resolve, reject) => { server.once("error", reject); server.listen(port, host, resolve); });
   const actualPort = server.address().port;
+  const bridgeUrl = `http://127.0.0.1:${actualPort}`;
+  setBridgeUrl(bridgeUrl);
   return {
     url: `http://${host}:${actualPort}/`,
     port: actualPort,
@@ -525,6 +535,7 @@ export async function startServer({ workspace, config, port = 4317, host = "127.
       for (const run of runs.values()) run.ac.abort();
       await Promise.allSettled([...runs.values()].map((r) => r.promise));
       await app.close();
+      clearBridgeUrl(bridgeUrl);
       server.closeAllConnections?.();
       await new Promise((r) => server.close(r));
     },
