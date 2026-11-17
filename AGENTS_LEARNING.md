@@ -562,3 +562,12 @@ remove the file a test checks before it runs.
 - Rule now: pieces in a row fill one block (thinkingInto; a step or answer in between starts a new one), every piece
   is kept, and the event log joins thinking like text. Checks: acp.test.js "thinking streamed in pieces…",
   scripts/ui-check-thinking.mjs (fails on the old page with three blocks).
+
+## 2026-11-17 · Changes cards still piled up (the first fix leaned on the journal)
+- What happened: after 528f42a the owner's long OpenCode task (877855f0) still showed 20 of 21 cards at the end.
+- Cause: placement used the journal's run times, but the journal keeps 3000 entries per task; this task had dropped
+  3300, so only its last 8 runs remained and every older card had nowhere to go. My check had only short tasks.
+- Rule now: a card is placed by the prompt its change record keeps (matched in order to the messages that started
+  turns); run times are only the fallback. Verified on a copy of the real task: 0 cards at the end (was 20), all 21
+  under their own prompt. Check: ui-check-changes-place.mjs now also trims the journal (fails on 528f42a).
+- Lesson: verify a display fix on the owner's real (long) data, not only on a fresh three-turn task.

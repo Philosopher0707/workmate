@@ -769,10 +769,11 @@ function emptyState() {
     <div class="chips">${["Research the main options for X and write a cited report", "Analyse the CSV files here and chart the trends", "Make a 6-slide deck from my notes", "Every Monday at 9, summarise last week's files"].map((c) => `<button data-chip="${esc(c)}">${esc(c)}</button>`).join("")}</div></div>`;
 }
 
-let runPlaces = []; // { at, before | after }: the end of each run as renderSession drew it
+let runPlaces = []; // { at, before | after }: the end of each run as renderSession drew it (from the journal)
+let userTurns = [], turnCursor = 0; // { prompt, el }: each message that started a turn, in order
 function renderSession(s) {
   renderPerms(s);
-  runPlaces = [];
+  runPlaces = []; userTurns = []; turnCursor = 0;
   subcards.clear();
   if (!s.messages.length) { emptyState(); renderTodos([]); return; }
   $("#log").innerHTML = ""; pinned = true;
@@ -816,8 +817,9 @@ function renderSession(s) {
     if (run !== prev) { endRun(prev); prev = run; }
     if (m.role === "user") {
       const kind = wmKind(m);
-      if (kind) wmNote(m, kind);
-      else if (typeof m.content === "string") add(esc(m.content).replace(/\n/g, "<br>"), "msg user");
+      const el = kind ? wmNote(m, kind) : typeof m.content === "string" ? add(esc(m.content).replace(/\n/g, "<br>"), "msg user") : null;
+      // A run's changes record keeps the first 120 characters of the message that started it (src/checkpoints.js).
+      if (el && typeof m.content === "string" && !m.compacted) userTurns.push({ prompt: m.content.slice(0, 120), el });
       return;
     }
     if (m.role !== "assistant") return;
@@ -1136,13 +1138,27 @@ document.addEventListener("click", (e) => {
 });
 
 // ---- Changes made by a task: review (diff) and undo, per file or all at once ----
+/** Where a reopened task shows a run's changes card: at the end of the turn its prompt started (above that turn's run
+ * line), matched in order; the journal's run times only when no message matches (the journal keeps 3000 entries, so a
+ * long task has lost its early runs, while every change record keeps its prompt). */
+function placeOf(c) {
+  const k = userTurns.findIndex((t, i) => i >= turnCursor && t.prompt === c.prompt);
+  if (k >= 0) {
+    turnCursor = k + 1;
+    const next = userTurns[k + 1]?.el || null;
+    let end = next ? next.previousElementSibling : $("#log").lastElementChild;
+    if (end?.matches(".runsum")) return { before: end }; // above the turn's run line
+    return next ? { before: next } : { after: end };
+  }
+  return runPlaces.filter((r) => r.at && c.at && r.at <= c.at).at(-1) || null;
+}
 /** The changes card of one run. Opening a task puts each card in its own run (the newest run that started before the
  * change was saved), not all of them at the end; live, the card arrives in its run anyway. */
 function renderChanges(sessionId, c, { placed = false } = {}) {
   const live = c.files.filter((f) => !f.undone);
   const sum = (k) => live.reduce((n, f) => n + (f[k] || 0), 0);
   const el = add("", "card changes");
-  const place = placed ? runPlaces.filter((r) => r.at && c.at && r.at <= c.at).at(-1) : null;
+  const place = placed ? placeOf(c) : null;
   if (place?.before?.isConnected) place.before.before(el);
   else if (place?.after?.isConnected) place.after.after(el);
   const draw = (note = "") => {

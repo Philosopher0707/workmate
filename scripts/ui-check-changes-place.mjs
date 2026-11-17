@@ -8,7 +8,7 @@ const ws = path.join(root, "ws"); fs.mkdirSync(ws, { recursive: true });
 const { stubModel, testConfig } = await import(`${W}/test/helpers.js`);
 const { startServer } = await import(`${W}/src/server.js`);
 const { BrowserSession } = await import(`${W}/src/browser.js`);
-const { createSession, saveSession } = await import(`${W}/src/sessions.js`);
+const { createSession, saveSession, getSession } = await import(`${W}/src/sessions.js`);
 const stub = await stubModel([
   { toolCalls: [{ name: "write_file", args: { path: "a.txt", content: "one\n" } }] }, { content: "wrote a" },
   { toolCalls: [{ name: "write_file", args: { path: "b.txt", content: "two\n" } }] }, { content: "wrote b" },
@@ -31,5 +31,11 @@ try {
   // The chat in order, one letter per row: U(ser), C(hanges card) with its files, S(ummary line).
   const order = await b.evaluate(`[...document.querySelectorAll('#log > *')].map((e) => e.matches('.msg.user') ? 'U:' + e.textContent.trim() : e.matches('.card.changes') ? 'C:' + [...e.querySelectorAll('.frow .p')].map((p) => p.textContent).join(',') : e.matches('.runsum') ? 'S' : null).filter(Boolean)`);
   check("each changes card sits in its own run, above its run line", order, ["U:make a", "C:a.txt", "S", "U:make b", "C:b.txt", "S", "U:and now?", "S"]);
+  // A long task's journal keeps only its newest 3000 entries: the first two runs' entries are gone. The change records
+  // still name their prompts, so the cards stay in their turns (they piled up at the end before, 2026-11-17).
+  const saved = getSession(s.id); saved.activity = saved.activity.filter((x, i, all) => i >= all.findLastIndex((y) => y.k === "run")); saved.activityDropped = 40; saveSession(saved);
+  await b.evaluate(`openSession(${JSON.stringify(s.id)})`); await sleep(1500);
+  const order2 = await b.evaluate(`[...document.querySelectorAll('#log > *')].map((e) => e.matches('.msg.user') ? 'U:' + e.textContent.trim() : e.matches('.card.changes') ? 'C:' + [...e.querySelectorAll('.frow .p')].map((p) => p.textContent).join(',') : e.matches('.runsum') ? 'S' : null).filter(Boolean)`);
+  check("…also when the journal no longer has those runs", order2, ["U:make a", "C:a.txt", "U:make b", "C:b.txt", "U:and now?", "S"]);
 } finally { await b.close(); await srv.close(); await stub.close(); fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); }
 process.exit(ok ? 0 : 1);
