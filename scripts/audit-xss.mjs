@@ -106,5 +106,5 @@ try {
   if (!caught.includes("control")) bad++;
   const shown = await ev(`document.querySelector('#sessions .sess')?.innerText || ''`);
   console.log(shown.includes("<img src=x") ? "ok   payload text is displayed as text, not parsed" : "FAIL payload text not visible: " + shown.slice(0, 80));
-} finally { await b.close(); await srv.close(); await stub.close(); fs.rmSync(root, { recursive: true, force: true }); }
+} finally { await b.close(); await srv.close(); await stub.close(); fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); } // the browser may still be writing its profile
 process.exit(bad ? 1 : 0);

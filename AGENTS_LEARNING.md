@@ -616,3 +616,15 @@ remove the file a test checks before it runs.
   change the app's sign-in (its next refresh succeeded); no further runs there.
 - Also: the earlier blocked-country test made the fake write fake-codebuddy-call.json into the repo root (a check
   runs in no workspace); the fake no longer records for sign-in checks.
+
+## 2026-11-17 · Engines had the skill tool but were never told which skills exist
+- What happened: owner asked whether every agent can use WorkMate's skills. Engines with WorkMate's tools got
+  `skill`, but their instructions listed no skills ("name one that does not exist to see the list"), while
+  WorkMate's own agent gets the whole list; so engines effectively used none. The tool's description even said the
+  skills are "listed in the system prompt".
+- Rule now: an engine with WorkMate's tools gets `<available_skills>` (name + up to 200 characters, project skills
+  marked untrusted; 27 skills ≈ 4.6k characters); one without the tools gets none. Test: bridge.test.js "an engine
+  with WorkMate's tools is told which skills exist…". Live: OpenCode (big-pickle), asked about adding an agent CLI,
+  chose and loaded coding-agent-engines on its own and quoted its first rule.
+- Also: audit-xss and audit-approval failed twice with ENOTEMPTY while deleting their temp folder (the browser was
+  still writing its profile); every check had passed. Cleanup now retries (maxRetries 10).

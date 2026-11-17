@@ -25,5 +25,5 @@ try {
   await until(`document.querySelectorAll('.card.approval').length >= 2`);
   const t2 = await b.evaluate(`[...document.querySelectorAll('.card.approval pre')].pop().textContent`);
   check("an edit shows what is replaced and with what", /replace:\nold text[\s\S]*with:\nNEW TEXT/.test(t2), JSON.stringify(t2.slice(0, 80)));
-} finally { await b.close(); await srv.close(); await stub.close(); fs.rmSync(root, { recursive: true, force: true }); }
+} finally { await b.close(); await srv.close(); await stub.close(); fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); } // the browser may still be writing its profile
 process.exit(bad ? 1 : 0);

@@ -81,6 +81,20 @@ test("a sandboxed command cannot read a run's token; a sandboxed engine is let i
   } finally { b.close(); }
 });
 
+// Seen 2026-11-17: engines with the skill tool were never told which skills exist, so they used none.
+test("an engine with WorkMate's tools is told which skills exist; one without them is not", async () => {
+  const { engineGuidelinesParts } = await import("../src/prompt.js");
+  const { listSkills } = await import("../src/skills.js");
+  const names = listSkills(dirs.workspace).map((k) => k.name);
+  assert.ok(names.length > 0, "built-in skills exist");
+  const withTools = engineGuidelinesParts({ workspace: dirs.workspace, mode: "agent", engineLabel: "OpenCode", tools: true }).text;
+  assert.match(withTools, /<available_skills>/);
+  for (const n of names) assert.ok(withTools.includes(`- ${n}`), `${n} is listed`);
+  assert.doesNotMatch(withTools, /name one that does not exist/);
+  const without = engineGuidelinesParts({ workspace: dirs.workspace, mode: "agent", engineLabel: "WorkBuddy", tools: false }).text;
+  assert.doesNotMatch(without, /<available_skills>/, "an engine that cannot load skills is not offered them");
+});
+
 test("every engine is told it is WorkMate, through its strongest channel, on later turns too; tools are mounted where possible", () => {
   const g = "You are WorkMate, running on X.";
   const mcp = { server: { command: "/n", args: ["/s.js", "/r.json"], env: { ELECTRON_RUN_AS_NODE: "1" } }, file: "/c.json", copilotFile: "/p.json" };
