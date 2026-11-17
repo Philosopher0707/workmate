@@ -3,8 +3,9 @@
 // OpenMausBot keeps engine homes apart. WorkMate's own engine uses API key accounts. WorkMate never reads the
 // tools' credentials: it points them at a folder, asks them for their status, and opens Terminal for sign-in.
 // Design: knowledge/accounts-design.md.
-import { execFile } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import crypto from "node:crypto";
+import dns from "node:dns";
 import fs from "node:fs";
 import { registerSecret } from "./redact.js";
 import path from "node:path";
@@ -176,7 +177,7 @@ const run = (cmd, args, env, timeout = 30000) => new Promise((resolve) => {
  * Ask an account's tool whether it is signed in (free where the tool has a status command). Saves and returns
  * { state, detail, identity?, usage?, at }. state: ok | signed_out | limit | blocked | error | unknown.
  */
-export async function checkAccount(id, config = {}, { fetchImpl = fetch } = {}) {
+export async function checkAccount(id, config = {}, { fetchImpl = fetch, lookupImpl } = {}) {
   const a = getAccount(id);
   if (!a) throw new Error("no such account");
   const at = new Date().toISOString();
@@ -219,8 +220,8 @@ export async function checkAccount(id, config = {}, { fetchImpl = fetch } = {}) 
     // No status command: one tiny headless turn answers "Authentication required" when signed out.
     const r = await call(["-p", "--output-format", "stream-json", "--permission-mode", "plan", "Reply with exactly: OK"], 90000);
     if (r.code === 137) return done({ state: "blocked", detail: "macOS refused to start the CodeBuddy CLI" });
-    if (/Authentication required|\/login/i.test(r.out)) return done({ state: "signed_out", detail: "not signed in" });
-    if (/"subtype":"success"/.test(r.out)) return done({ state: "ok", detail: "signed in (a one-line test turn answered)" });
+    if (/Authentication required|\/login/i.test(r.out)) return done((await workbuddyBlocked(lookupImpl)) ? { state: "blocked", detail: WB_BLOCKED } : { state: "signed_out", detail: "not signed in" });
+    if (/"subtype":"success"/.test(r.out)) { if (wbLogin?.id === a.id) stopWorkbuddyLogin(); return done({ state: "ok", detail: "signed in (a one-line test turn answered)" }); }
     return done({ state: "error", detail: (r.err || r.out).trim().split("\n").slice(-1)[0]?.slice(0, 200) || "no answer" });
   }
   if (a.engine === "copilot") {
@@ -282,7 +283,8 @@ export function signInCommand(id, config = {}) {
 }
 
 /** Open Terminal running the sign-in command (AppleScript `do script`: no new executable file is made). */
-export async function openSignIn(id, config = {}, { osascript = "osascript", runner = run } = {}) {
+export async function openSignIn(id, config = {}, { osascript = "osascript", runner = run, fetchImpl = fetch, lookupImpl } = {}) {
+  if (getAccount(id)?.engine === "workbuddy") return startWorkbuddyLogin(getAccount(id), config, { runner, fetchImpl, lookupImpl });
   const command = signInCommand(id, config);
   if (!command) throw new Error("this account signs in with an API key, not in Terminal");
   if (process.platform !== "darwin") return { opened: false, command };
@@ -291,4 +293,72 @@ export async function openSignIn(id, config = {}, { osascript = "osascript", run
   const as = command.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
   const r = await runner(osascript, ["-e", 'tell application "Terminal" to activate', "-e", `tell application "Terminal" to do script "${as}"`], process.env, 15000);
   return { opened: r.code === 0, command, ...(r.code ? { error: (r.err || "").trim().slice(0, 200) } : {}) };
+}
+
+// WorkBuddy's CLI (2.165.0) has no /login screen that works here: its interactive mode exits at once without a word
+// (seen 2026-11-17), so the Terminal sign-in could never succeed. Its web server (`--serve`) hands out the real login
+// page: started with the account's folder, asked for the page, the page opened in the browser, and kept running until
+// the sign-in lands (a successful Check stops it) or WB_LOGIN_MS passes. Its routes were read from 2.165.0.
+const WB_LOGIN_MS = 10 * 60000;
+const WB_LOGIN_HOSTS = ["workbuddy.ai", "codebuddy.ai", "codebuddy.cn"];
+let wbLogin = null; // { id, child, timer }
+export function stopWorkbuddyLogin() {
+  if (!wbLogin) return;
+  clearTimeout(wbLogin.timer);
+  try { wbLogin.child.kill(); } catch { /* gone */ }
+  wbLogin = null;
+}
+process.on("exit", stopWorkbuddyLogin);
+
+// WorkBuddy's own DNS answers 0.0.0.1 to some countries (India, seen 2026-11-17: Jio addresses and this Mac's
+// resolvers got 0.0.0.1, a US address got a real server), so its sign-in can never reach its server from there.
+// NAT64 networks hand the same answer back as 64:ff9b::1. Said as that, not as "not signed in".
+const WB_HOST = "www.workbuddy.ai";
+const WB_BLOCKED = "WorkBuddy's servers cannot be reached from this network: www.workbuddy.ai answers 0.0.0.1 (WorkBuddy refuses this country, e.g. India). Signing in cannot work from here; the WorkBuddy app is affected the same way.";
+async function workbuddyBlocked(lookupImpl = (h) => dns.promises.lookup(h, { all: true })) {
+  try {
+    const list = await Promise.race([lookupImpl(WB_HOST), new Promise((_, no) => setTimeout(() => no(new Error("timeout")), 5000).unref?.())]);
+    // 0.x.x.x, or its NAT64 form: 64:ff9b:: plus one group (the IPv4 address's high half is zero) or a dotted 0.x.x.x.
+    return list.length > 0 && list.every(({ address }) => /^0\./.test(address) || /^64:ff9b::([0-9a-f]{1,4}|0\.\d+\.\d+\.\d+)$/i.test(address));
+  } catch { return false; } // cannot tell: not claimed
+}
+
+async function startWorkbuddyLogin(a, config, { runner = run, fetchImpl = fetch, lookupImpl } = {}) {
+  const cmd = resolveCommand("workbuddy", config);
+  if (!cmd) throw new Error("WorkBuddy's CLI was not found (is the WorkBuddy app installed?)");
+  if (await workbuddyBlocked(lookupImpl)) throw new Error(WB_BLOCKED);
+  stopWorkbuddyLogin();
+  const child = spawn(cmd.cmd, [...cmd.prefix, "--serve"], { env: { ...childEnv(), ...cmd.env, ...envFor(a) }, stdio: ["ignore", "pipe", "pipe"] });
+  wbLogin = { id: a.id, child, timer: setTimeout(stopWorkbuddyLogin, WB_LOGIN_MS) };
+  wbLogin.timer.unref?.();
+  const fail = (why) => { stopWorkbuddyLogin(); throw new Error(`WorkBuddy's sign-in page could not be opened: ${why}`); };
+  // The banner names the address and a one-time password for its web UI (colour codes stripped).
+  const banner = await new Promise((resolve) => {
+    let text = "";
+    const t = setTimeout(() => resolve(null), 30000);
+    const read = (d) => {
+      text += String(d).replace(/\x1b\[[0-9;]*m/g, "");
+      const base = text.match(/Endpoint\s+(http:\/\/127\.0\.0\.1:\d+)/)?.[1], password = text.match(/Password\s+(\S+)/)?.[1];
+      if (base && password) { clearTimeout(t); resolve({ base, password }); }
+    };
+    child.stdout.on("data", read); child.stderr.on("data", read);
+    child.on("exit", () => { clearTimeout(t); resolve(null); });
+  });
+  if (!banner) return fail("its CLI did not start its local server");
+  const headers = { "content-type": "application/json", "x-codebuddy-request": "1" };
+  let url;
+  try {
+    const login = await fetchImpl(`${banner.base}/api/v1/auth/login`, { method: "POST", headers, body: JSON.stringify({ password: banner.password }), signal: AbortSignal.timeout(10000) });
+    if (!login.ok) return fail(`its local server refused WorkMate (HTTP ${login.status})`);
+    const cookie = (login.headers.getSetCookie?.() || []).map((c) => c.split(";")[0]).join("; ");
+    const r = await fetchImpl(`${banner.base}/api/v1/auth/account/login`, { method: "POST", headers: { ...headers, cookie }, body: "{}", signal: AbortSignal.timeout(15000) });
+    url = (await r.json().catch(() => ({})))?.data?.authUrl;
+  } catch (err) { return fail(`no answer from its local server (${err.name})`); }
+  // Only the vendor's own https login page is opened: the address comes from the CLI's output.
+  let host = ""; try { const u = new URL(url); if (u.protocol === "https:") host = u.hostname; } catch { /* not a URL */ }
+  if (!WB_LOGIN_HOSTS.some((h) => host === h || host.endsWith(`.${h}`))) return fail(`it gave no WorkBuddy login page (${String(url || "nothing").slice(0, 60)})`);
+  if (process.env.WORKMATE_SIGNIN_DRYRUN === "1") return { opened: false, dryRun: true, browser: true, url };
+  const o = await runner("open", [url], process.env, 15000);
+  if (o.code) return fail(`the browser could not be opened (${(o.err || "").trim().slice(0, 120)})`);
+  return { opened: true, browser: true };
 }

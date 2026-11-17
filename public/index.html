@@ -982,7 +982,7 @@ $("#accountsBody").addEventListener("click", async (e) => {
   if (act === "default") { await getJson(`/api/accounts/${id}`, { method: "PATCH", body: JSON.stringify({ makeDefault: true }) }); await loadAccounts(); return refresh(); }
   if (act === "signin") {
     const r = await getJson(`/api/accounts/${id}/signin`, { method: "POST" }).catch((err) => ({ error: err.message }));
-    toast(r.opened ? `Terminal opened: sign in to “${a.label}”, then press Check` : `Could not open Terminal${r.error ? `: ${r.error}` : ""}. Run this yourself: ${r.command || ""}`);
+    toast(r.opened && r.browser ? `Browser opened: sign in to WorkBuddy there, then press Check` : r.opened ? `Terminal opened: sign in to “${a.label}”, then press Check` : r.error ? `Could not start the sign-in: ${r.error}${r.command ? `. Run this yourself: ${r.command}` : ""}` : `Could not open Terminal. Run this yourself: ${r.command || ""}`);
     return;
   }
   if (act === "more") {
@@ -1019,7 +1019,7 @@ $("#accountsBody").addEventListener("submit", async (e) => {
   try { a = await getJson("/api/accounts", { method: "POST", body: JSON.stringify(body) }); } catch (err) { alert(err.message); return; }
   await loadAccounts(); refresh().catch(() => {});
   if (engine === "workmate") checkAcct(a.id, true);
-  else { const r = await getJson(`/api/accounts/${a.id}/signin`, { method: "POST" }).catch(() => ({})); toast(r.opened ? `Terminal opened: sign in to “${a.label}”, then press Check` : `Created “${a.label}”. Press Sign in to sign it in.`); }
+  else { const r = await getJson(`/api/accounts/${a.id}/signin`, { method: "POST" }).catch(() => ({})); toast(r.opened && r.browser ? `Browser opened: sign in to WorkBuddy there, then press Check` : r.opened ? `Terminal opened: sign in to “${a.label}”, then press Check` : `Created “${a.label}”. Press Sign in to sign it in.`); }
 });
 $("#openAccounts").onclick = openAccounts;
 $("#accClose").onclick = () => $("#accountsDialog").close();

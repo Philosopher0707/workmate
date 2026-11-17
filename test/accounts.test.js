@@ -2,6 +2,7 @@
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { tempDirs, stubModel, testConfig } from "./helpers.js";
@@ -137,6 +138,49 @@ test("sign-in opens Terminal with the account's folder set, through AppleScript 
     assert.match(calls[0][1].at(-1), /^tell application "Terminal" to do script ".*auth login"$/);
   }
   await assert.rejects(openSignIn("workmate:settings", config), /API key/);
+});
+
+// WorkBuddy's CLI 2.165.0 has no working /login screen (its interactive mode exits at once, seen 2026-11-17), so the
+// Terminal sign-in could never succeed. Sign-in asks the CLI's own web server for the vendor's login page instead.
+test("WorkBuddy sign-in opens the vendor's login page from the CLI's own server, with the account's folder; nothing else is opened", async () => {
+  const cfg = { ...config, workbuddyCli: path.join(FIX, "fake-codebuddy.cjs") };
+  const { stopWorkbuddyLogin } = await import("../src/accounts.js");
+  const a = createAccount({ engine: "workbuddy", label: "WB sign-in" });
+  const calls = [];
+  const lookupImpl = async () => [{ address: "43.169.32.91", family: 4 }]; // a country WorkBuddy serves
+  const runner = async (cmdName, args) => { calls.push([cmdName, args]); return { code: 0 }; };
+  try {
+    const r = await openSignIn(a.id, cfg, { runner, lookupImpl });
+    assert.deepEqual(r, { opened: true, browser: true });
+    assert.equal(calls.length, 1, "no Terminal: one call, the browser");
+    assert.equal(calls[0][0], "open");
+    assert.match(calls[0][1][0], /^https:\/\/www\.workbuddy\.ai\/login\?/);
+    const seen = JSON.parse(fs.readFileSync(path.join(os.tmpdir(), "fake-codebuddy-serve-home.json"), "utf8"));
+    assert.equal(seen.home, envFor(a).CODEBUDDY_CONFIG_DIR, "the server runs with the account's own folder");
+    // A page that is not the vendor's own https login page is never opened.
+    for (const bad of ["http://www.workbuddy.ai/login", "https://evil.example/login", "https://workbuddy.ai.evil.example/x", "file:///etc/passwd"]) {
+      process.env.FAKE_WB_LOGIN_URL = bad; calls.length = 0;
+      await assert.rejects(openSignIn(a.id, cfg, { runner, lookupImpl }), /gave no WorkBuddy login page/);
+      assert.equal(calls.length, 0, `${bad} was not opened`);
+    }
+  } finally { delete process.env.FAKE_WB_LOGIN_URL; stopWorkbuddyLogin(); }
+});
+
+// Seen 2026-11-17 from India: www.workbuddy.ai resolves to 0.0.0.1 (64:ff9b::1 over NAT64); a US address gets a real one.
+test("WorkBuddy from a country it refuses: the check and the sign-in say so, never 'not signed in'", async () => {
+  const cfg = { ...config, workbuddyCli: path.join(FIX, "fake-codebuddy.cjs") };
+  const blocked = async () => [{ address: "0.0.0.1", family: 4 }, { address: "64:ff9b::1", family: 6 }];
+  const real = async () => [{ address: "43.169.32.91", family: 4 }, { address: "64:ff9b::2ba9:205b", family: 6 }];
+  const prev = process.env.FAKE_CODEBUDDY_SIGNED_OUT; process.env.FAKE_CODEBUDDY_SIGNED_OUT = "1";
+  try {
+    const c = await checkAccount("workbuddy:system", cfg, { lookupImpl: blocked });
+    assert.equal(c.state, "blocked"); assert.match(c.detail, /0\.0\.0\.1/);
+    assert.equal((await checkAccount("workbuddy:system", cfg, { lookupImpl: real })).state, "signed_out", "a real address is a plain sign-out");
+    assert.equal((await checkAccount("workbuddy:system", cfg, { lookupImpl: async () => { throw new Error("ENOTFOUND"); } })).state, "signed_out", "cannot tell is not claimed");
+    const calls = [];
+    await assert.rejects(openSignIn("workbuddy:system", cfg, { lookupImpl: blocked, runner: async (...a) => { calls.push(a); return { code: 0 }; } }), /cannot be reached from this network/);
+    assert.equal(calls.length, 0, "nothing opened");
+  } finally { if (prev === undefined) delete process.env.FAKE_CODEBUDDY_SIGNED_OUT; else process.env.FAKE_CODEBUDDY_SIGNED_OUT = prev; }
 });
 
 test("the accounts API lists, creates, renames, makes default, checks and removes; secrets stay inside", async () => {

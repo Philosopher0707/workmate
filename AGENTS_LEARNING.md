@@ -585,3 +585,21 @@ remove the file a test checks before it runs.
   `write` created the file.
 - Lesson: when a session is resumed, every per-turn setting must be set every turn; "leave it at the default" is
   only true for a fresh session. A fake must keep the state the real engine keeps.
+
+## 2026-11-17 · WorkBuddy could never be signed in from WorkMate
+- What happened: the owner could not sign WorkBuddy in at all; every run said "Authentication required".
+- Cause (observed): (1) WorkMate's Sign in opened Terminal on the CLI's `/login` screen, but CodeBuddy CLI 2.165.0
+  (WorkBuddy 5.9.4) exits at once without a word in interactive mode (pseudo-terminal run: exit 0, no output, no
+  log), so that path never worked. (2) The CLI kept a stale account record ("account list is empty" on refresh).
+  (3) www.workbuddy.ai answered 0.0.0.1 from this network for a while (Google DoH: 0.0.0.1 for Indian subnets, a real
+  address for a US subnet), then a real address minutes later: when blocked, nothing can sign in, the app included.
+- Rule now: Sign in starts the CLI's own web server (`--serve`, the account's folder), asks it for the vendor login
+  page (`POST /api/v1/auth/account/login`, header x-codebuddy-request, cookie from the password login), opens only an
+  https page on workbuddy.ai / codebuddy.ai / codebuddy.cn, and keeps the server until a Check passes (10 min bound).
+  A 0.0.0.x answer (or its NAT64 form 64:ff9b::1) makes the check and Sign in say "cannot be reached from this
+  network", not "not signed in". Tests: accounts.test.js "WorkBuddy sign-in …" (fails on the old code) and
+  "WorkBuddy from a country it refuses …".
+- Lesson: when a sign-in "does nothing", run the tool's own login yourself first; then check the vendor host's DNS
+  from here and from elsewhere (DoH with a client subnet) before blaming the account.
+- Also: wb2.test.js "a summarized task still shows …" failed twice this morning on HEAD and passed in the full run
+  at 05:12 UTC: flaky, cause unknown, watch it.
