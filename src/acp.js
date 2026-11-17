@@ -119,7 +119,7 @@ const textOf = (content) => {
 export function translateAcp(u, st, emit) {
   switch (u.sessionUpdate) {
     case "agent_message_chunk": { const t = textOf(u.content); if (t) { st.final += t; emit({ type: "text", delta: t }); } return; }
-    case "agent_thought_chunk": { const t = textOf(u.content); if (t.trim()) emit({ type: "thinking", text: t.slice(0, 8000) }); return; }
+    case "agent_thought_chunk": { const t = textOf(u.content); if (t) emit({ type: "thinking", text: t.slice(0, 8000) }); return; } // a piece of it: the page joins them, spaces included
     case "tool_call": {
       const id = String(u.toolCallId || "");
       st.tools.set(id, { name: String(u.name || u.title || u.kind || "tool"), kind: u.kind, done: false, shown: false });

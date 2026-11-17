@@ -554,3 +554,11 @@ remove the file a test checks before it runs.
 - Rule now: a model setting is resolved against the session's own list (id, or name with or without provider); an
   unknown model or a refused choice stops the run with close matches, never a silent run on another model; OpenCode's
   per-provider auth error names the model. Tests: acp.test.js "OpenCode model: …".
+
+## 2026-11-17 · Many "💭 Thinking" blocks for one thought
+- What happened: an OpenCode run showed six empty-looking "Thinking" blocks in a row.
+- Cause: ACP engines stream their thinking a few words at a time (agent_thought_chunk); the page drew one block per
+  piece, acp.js dropped whitespace-only pieces (gluing words), and the event log kept one line per piece.
+- Rule now: pieces in a row fill one block (thinkingInto; a step or answer in between starts a new one), every piece
+  is kept, and the event log joins thinking like text. Checks: acp.test.js "thinking streamed in pieces…",
+  scripts/ui-check-thinking.mjs (fails on the old page with three blocks).

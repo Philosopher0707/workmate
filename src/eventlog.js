@@ -19,7 +19,8 @@ export function openEventLog(sessionId, { ephemeral = false } = {}) {
   let size = 0;
   try { size = fs.statSync(file).size; } catch { /* new log */ }
   let full = size >= MAX_BYTES;
-  const text = new Map(); // "" for the run, sub id for a sub-agent -> joined deltas
+  // Streamed text and thinking pieces are joined: "" for the run, sub id for a sub-agent -> { type, s }.
+  const text = new Map();
   const append = (e) => {
     if (full) return;
     const line = `${stringifyRedacted({ v: EVENT_VERSION, at: new Date().toISOString(), run, e })}\n`;
@@ -34,18 +35,28 @@ export function openEventLog(sessionId, { ephemeral = false } = {}) {
     } catch { /* see above */ }
   };
   const flush = (key) => {
-    const t = text.get(key);
-    if (t === undefined) return;
+    const p = text.get(key);
+    if (p === undefined) return;
     text.delete(key);
-    append(key === "" ? { type: "text", delta: t } : { type: "sub", sub: key, e: { type: "text", delta: t } });
+    const e = p.type === "text" ? { type: "text", delta: p.s } : { type: "thinking", text: p.s };
+    append(key === "" ? e : { type: "sub", sub: key, e });
   };
+  const piece = (x) => (x?.type === "text" ? x.delta : x?.type === "thinking" ? x.text : undefined);
   return {
     run,
     write(e) {
       if (!e || typeof e !== "object") return;
-      if (e.type === "text") { text.set("", (text.get("") || "") + e.delta); return; }
-      if (e.type === "sub" && e.e?.type === "text") { text.set(e.sub, (text.get(e.sub) || "") + e.e.delta); return; }
-      if (e.type === "sub") flush(e.sub); else flush("");
+      const key = e.type === "sub" ? e.sub : "";
+      const x = e.type === "sub" ? e.e : e;
+      const add = piece(x);
+      if (typeof add === "string") {
+        const p = text.get(key);
+        if (p && p.type !== x.type) flush(key);
+        const q = text.get(key) || { type: x.type, s: "" };
+        q.s += add; text.set(key, q);
+        return;
+      }
+      flush(key);
       append(e);
     },
     close() { for (const k of [...text.keys()]) flush(k); },

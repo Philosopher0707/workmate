@@ -153,3 +153,11 @@ test("OpenCode model: a name from its list is used by id; an unknown one stops w
   assert.deepEqual(resolveModel("opencode/big-pickle", [{ value: "opencode/big-pickle", name: "x" }]), { value: "opencode/big-pickle" });
   assert.deepEqual(resolveModel("big pickle", [{ value: "opencode/big-pickle", name: "opencode/Big Pickle" }]), { value: "opencode/big-pickle" });
 });
+
+test("thinking streamed in pieces is kept whole: spaces included, one event in the task's event log", async () => {
+  const { readEventLog } = await import("../src/eventlog.js");
+  const { events, s } = await go("read the note");
+  assert.equal(events.filter((e) => e.type === "thinking").map((e) => e.text).join(""), "Thinking about it.", "the space piece is not dropped");
+  const logged = readEventLog(s.id).map((l) => l.e).filter((e) => e.type === "thinking");
+  assert.deepEqual(logged, [{ type: "thinking", text: "Thinking about it." }]);
+});

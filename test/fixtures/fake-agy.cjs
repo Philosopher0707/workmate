@@ -24,7 +24,7 @@ if (args[0] === "acp") {
   async function turn(sid, text) {
     rec.prompt = text; save();
     update(sid, { sessionUpdate: "user_message_chunk", content: { type: "text", text } });
-    update(sid, { sessionUpdate: "agent_thought_chunk", content: { type: "text", text: "Thinking about it." } });
+    for (const piece of ["Thinking", " ", "about it."]) update(sid, { sessionUpdate: "agent_thought_chunk", content: { type: "text", text: piece } }); // in pieces, as OpenCode streams it
     if (/WRITEPERM/.test(text)) {
       const file = path.resolve("acp-wrote.txt");
       const tc = { toolCallId: "call_w1", title: "File acp-wrote.txt", kind: "edit", locations: [{ path: file }], rawInput: { Path: file, Content: "acp\n" } };

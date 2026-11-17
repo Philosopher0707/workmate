@@ -558,6 +558,18 @@ async function stopSub(r) {
   try { await api(`/api/sessions/${state.session.id}/subagents/${encodeURIComponent(r.d.sub)}/stop`, { method: "POST" }); }
   catch (err) { r.el.querySelector(".snote").textContent = `Could not stop it: ${err.message}`; btn.disabled = false; }
 }
+/** Thinking arrives in pieces (ACP engines stream it a few words at a time): pieces in a row fill one block; anything
+ * shown in between (a step, an answer) closes it, so the next thinking starts a new block. */
+const THINKING_MAX = 20000;
+function thinkingInto(host, text) {
+  const last = host.lastElementChild;
+  const pre = last?.matches("details.thinking") ? last.querySelector("pre") : null;
+  if (pre) { if (pre.textContent.length < THINKING_MAX) pre.textContent = (pre.textContent + String(text || "")).slice(0, THINKING_MAX); return; }
+  const d = document.createElement("details"); d.className = "thinking";
+  d.innerHTML = `<summary>💭 Thinking</summary><pre></pre>`;
+  d.querySelector("pre").textContent = String(text || "").slice(0, THINKING_MAX);
+  host.appendChild(d);
+}
 /** A sub-agent's own event, live: it goes into its row's log, whether the row is open or not. */
 function subEvent(e) {
   const c = [...subcards.values()].find((x) => x.rows.has(e.sub));
@@ -569,7 +581,7 @@ function subEvent(e) {
   else if (x.type === "tool_call") { r.tools.set(x.id, toolRow(log, { id: x.id, name: x.name, args: x.args })); subRow(c, { sub: e.sub, tools: r.tools.size, now: plain(describeTool(x.name, x.args)) }); }
   else if (x.type === "tool_result") { const t = r.tools.get(x.id); if (t) toolDone(t, x); }
   else if (x.type === "usage") { const u = r.d.usage || {}; subRow(c, { sub: e.sub, usage: { input: (u.input || 0) + (x.input || 0), output: (u.output || 0) + (x.output || 0), ...(typeof x.cost === "number" || u.cost !== undefined ? { cost: (u.cost || 0) + (x.cost || 0) } : {}) } }); }
-  else if (x.type === "thinking") log.insertAdjacentHTML("beforeend", `<details class="thinking"><summary>💭 Thinking</summary><pre>${esc(x.text)}</pre></details>`);
+  else if (x.type === "thinking") thinkingInto(log, x.text);
   else if (x.type === "notice") log.insertAdjacentHTML("beforeend", `<div class="small">ⓘ ${esc(x.message)}</div>`);
   else if (x.type === "error") log.insertAdjacentHTML("beforeend", `<div class="error small">${esc(x.message)}</div>`);
 }
@@ -1221,7 +1233,7 @@ async function follow(res, { onUser } = {}) {
         else if (e.type === "tool_call") { live.steps++; cur = null; tools.set(e.id, toolRow($("#log"), { id: e.id, name: e.name, args: e.args })); toBottom(); }
         else if (e.type === "tool_info") { const el = tools.get(e.id); if (el) { if (e.background) el.querySelector(".tags .chip.bg")?.remove(); el.querySelector(".tags").insertAdjacentHTML("beforeend", infoChips(e)); } }
         else if (e.type === "tool_result") { const el = tools.get(e.id); if (el) toolDone(el, e); }
-        else if (e.type === "thinking") add(`<details class="thinking"><summary>💭 Thinking</summary><pre>${esc(e.text)}</pre></details>`, "");
+        else if (e.type === "thinking") { thinkingInto($("#log"), e.text); toBottom(); }
         else if (e.type === "approval") showApproval(e);
         else if (e.type === "question") showQuestion(e);
         else if (e.type === "subagent") subRow(subCard(e.call, { engine: e.engine, parallel: e.parallel }), { ...e, type: undefined }, { live: true });
