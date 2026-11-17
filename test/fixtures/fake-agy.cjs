@@ -14,8 +14,10 @@ if (args[0] === "--version") { console.log(process.env.FAKE_AGY_VERSION || "1.4.
 if (args[0] === "acp") {
   const { spawn } = require("node:child_process");
   const path = require("node:path");
+  const recFile = process.env.FAKE_AGY_CALL_FILE || "fake-agy-acp.json";
+  let prior = {}; try { prior = JSON.parse(fs.readFileSync(recFile, "utf8")); } catch { /* first run */ }
   const rec = { args, mode: "default" };
-  const save = () => { try { fs.writeFileSync(process.env.FAKE_AGY_CALL_FILE || "fake-agy-acp.json", JSON.stringify(rec)); } catch { /* read-only run */ } };
+  const save = () => { try { fs.writeFileSync(recFile, JSON.stringify(rec)); } catch { /* read-only run */ } };
   const send = (m) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...m }) + "\n");
   const update = (sessionId, u) => send({ method: "session/update", params: { sessionId, update: u } });
   let nextId = 1000; const waiting = new Map();
@@ -25,7 +27,9 @@ if (args[0] === "acp") {
     rec.prompt = text; save();
     update(sid, { sessionUpdate: "user_message_chunk", content: { type: "text", text } });
     for (const piece of ["Thinking", " ", "about it."]) update(sid, { sessionUpdate: "agent_thought_chunk", content: { type: "text", text: piece } }); // in pieces, as OpenCode streams it
-    if (/WRITEPERM/.test(text)) {
+    if (/WRITEPERM/.test(text) && rec.mode === "plan" && process.env.FAKE_ACP_ENFORCE_PLAN) {
+      say(sid, "Plan mode is active: I cannot edit files."); // the engine's own plan mode refuses writes, as OpenCode does
+    } else if (/WRITEPERM/.test(text)) {
       const file = path.resolve("acp-wrote.txt");
       const tc = { toolCallId: "call_w1", title: "File acp-wrote.txt", kind: "edit", locations: [{ path: file }], rawInput: { Path: file, Content: "acp\n" } };
       const answer = await ask("session/request_permission", { sessionId: sid, toolCall: tc, options: [{ optionId: "allow", name: "Allow", kind: "allow_once" }, { optionId: "reject", name: "Reject", kind: "reject_once" }] });
@@ -70,7 +74,8 @@ if (args[0] === "acp") {
       else if (m.method === "session/new") { rec.new = m.params; save(); send({ id: m.id, result: { sessionId: "acp-sess-1", modes: { currentModeId: "default", availableModes: [{ id: "default" }, { id: "plan" }] }, ...(process.env.FAKE_ACP_MODELS ? { configOptions: [{ id: "model", currentValue: "openrouter/qwen/qwen4-max", options: [{ value: "openrouter/qwen/qwen4-max", name: "openrouter/Qwen4 Max" }, { value: "opencode/big-pickle", name: "opencode/Big Pickle" }, { value: "opencode/deepseek-v4.1-flash-free", name: "opencode/DeepSeek V4.1 Flash Free" }, { value: "nvidia/deepseek-ai/deepseek-v4.1-flash", name: "nvidia/DeepSeek V4.1 Flash" }] }] } : {}) } }); }
       else if (m.method === "session/load") {
         if (m.params.sessionId === "gone") { send({ id: m.id, error: { code: -32002, message: "session not found" } }); continue; }
-        rec.loaded = m.params.sessionId; rec.new = m.params; save();
+        // A loaded session keeps the mode it was left in (OpenCode and agy both do, live 2026-11-17).
+        rec.loaded = m.params.sessionId; rec.new = m.params; if (prior.mode) rec.mode = prior.mode; save();
         update(m.params.sessionId, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "OLD REPLAYED TEXT" } });
         send({ id: m.id, result: {} });
       }

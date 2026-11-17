@@ -235,6 +235,8 @@ const READ_ONLY_PROFILE = `(version 1)(allow default)(deny file-write*)
   (subpath (string-append (param "HOME") "/Library/Application Support/Antigravity")))
 (deny file-write* (subpath (param "WS")))`;
 const SANDBOX_EXEC = "/usr/bin/sandbox-exec";
+// The mode an ACP engine does its work in, as it lists it (live 2026-11-17: OpenCode build/plan; agy default/plan/...).
+const ACP_WORK_MODE = { opencode: "build", antigravity: "default" };
 const ENFORCED_ENGINES = new Set(["antigravity", "copilot", "opencode"]);
 /** Whether an unapproved run of this engine can be sandboxed by the OS here. */
 const canEnforceReadOnly = (engine, config) => ENFORCED_ENGINES.has(engine) && process.platform === "darwin" && config.engineSandbox !== false && fs.existsSync(SANDBOX_EXEC);
@@ -603,7 +605,9 @@ export async function runEngineTurn({ engine, session, text: prompt, mode = "age
         ...(ACP_SYSTEM_PROMPT.has(engine)
           ? { systemPrompt: guidelines, prompt: handoff + prompt, fallbackPrompt: contextHandoff(session.messages, { fromIndex: 0, engineLabel: label }) + prompt }
           : { prompt: `${resumeId ? engineReminder({ engineLabel: label, tools: mountTools }) : `<workmate_instructions>\n${guidelines}\n</workmate_instructions>\n\n`}${handoff}${prompt}`, fallbackPrompt: `<workmate_instructions>\n${guidelines}\n</workmate_instructions>\n\n${contextHandoff(session.messages, { fromIndex: 0, engineLabel: label })}${prompt}` }),
-        modeId: approvedRun ? null : "plan", modeVia: engine === "opencode" ? "config" : "mode", model: config[`${engine}Model`] || null,
+        // An approved run sets the engine's working mode too: a loaded session keeps the mode it was left in, so after
+        // a Plan or Ask turn it would stay read-only (seen 2026-11-17: OpenCode refused every later Agent turn's edits).
+        modeId: approvedRun ? ACP_WORK_MODE[engine] : "plan", modeVia: engine === "opencode" ? "config" : "mode", model: config[`${engine}Model`] || null,
       },
       hooks: {
         st, emit: (ev) => engineEmit(ev), onNotice: (message) => emit({ type: "notice", message }),

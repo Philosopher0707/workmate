@@ -571,3 +571,17 @@ remove the file a test checks before it runs.
   turns); run times are only the fallback. Verified on a copy of the real task: 0 cards at the end (was 20), all 21
   under their own prompt. Check: ui-check-changes-place.mjs now also trims the journal (fails on 528f42a).
 - Lesson: verify a display fix on the owner's real (long) data, not only on a fresh three-turn task.
+
+## 2026-11-17 · OpenCode in Agent mode said it was in Plan mode and refused every edit
+- What happened: in a long task, after one Ask turn, every later Agent turn on OpenCode was refused by OpenCode itself
+  ("Cannot use edit to modify files outside the Plan directory"), although the runs were approved; the agent told the
+  owner "plan mode is still enforced on my side". Event log 877855f0…, runs a50530d4ac8f … 262375b08f55.
+- Cause: a resumed ACP session keeps the mode it was left in (OpenCode and agy both, checked live). WorkMate set a mode
+  only for read-only runs ("plan") and none for approved ones, so the loaded session stayed in plan. The fake engine
+  started every process in "default", so no test could see it.
+- Rule now: an approved ACP run sets the engine's working mode explicitly (`ACP_WORK_MODE`: OpenCode `build`, agy
+  `default`, ids from session/new live). The fake keeps a loaded session's mode; test "an approved Agent turn after a
+  Plan turn…" fails without the fix. Live: real OpenCode, Plan turn then Agent turn on the same session, its own
+  `write` created the file.
+- Lesson: when a session is resumed, every per-turn setting must be set every turn; "leave it at the default" is
+  only true for a fresh session. A fake must keep the state the real engine keeps.

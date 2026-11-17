@@ -37,7 +37,7 @@ test("a new conversation: WorkMate's identity as a system-prompt addition, its t
   assert.ok(r.new.mcpServers[0].env.some((e) => e.name === "ELECTRON_RUN_AS_NODE"));
   assert.ok(!r.new.mcpServers[0].args.join(" ").match(/[0-9a-f]{48}/), "no token in the server definition");
   assert.equal(r.prompt, "read the note", "the message is the user's own text (the identity travels separately)");
-  assert.equal(r.mode, "default", "an approved run keeps the engine's own mode");
+  assert.equal(r.mode, "default", "an approved run is set to the engine's working mode");
   assert.deepEqual(events.filter((e) => e.type === "tool_call").map((e) => e.name), ["view_file"]);
   assert.ok(events.some((e) => e.type === "tool_result" && e.ok && e.output === "hello"));
   assert.ok(events.some((e) => e.type === "todos" && e.todos[0].content === "read the note"));
@@ -114,7 +114,7 @@ test("OpenCode: WorkMate's instructions in the message (a reminder later), its t
   assert.equal(r.new._meta, undefined, "no system-prompt channel is assumed for OpenCode");
   assert.equal(r.new.mcpServers[0].name, "workmate");
   assert.equal(r.model, "opencode/big-pickle");
-  assert.equal(r.mode, "default", "an approved run keeps OpenCode's own mode");
+  assert.equal(r.mode, "build", "an approved run is set to OpenCode's working mode (build)");
   assert.equal(s.messages.at(-1).content, "The note says hello.");
   const b = await turn("and then?", "plan");
   r = rec();
@@ -122,6 +122,24 @@ test("OpenCode: WorkMate's instructions in the message (a reminder later), its t
   assert.match(r.prompt, /^<workmate_reminder>[\s\S]*running on OpenCode[\s\S]*and then\?$/);
   assert.equal(r.mode, "plan", "Plan mode is OpenCode's plan mode (set as its mode option)");
   assert.equal(b.out, "completed");
+});
+
+// Seen 2026-11-17: after one Ask turn, every later Agent turn of the task was refused by OpenCode ("Cannot use edit to
+// modify files outside the Plan directory"): the loaded session kept plan mode because an approved run set no mode.
+test("an approved Agent turn after a Plan turn switches the loaded session back to the engine's working mode", async () => {
+  process.env.FAKE_ACP_ENFORCE_PLAN = "1"; // the engine refuses writes in its own plan mode, as OpenCode does
+  try { for (const [engine, work] of [["opencode", "build"], ["antigravity", "default"]]) {
+    const cfg = { ...config, opencodeBin: path.join(FIX, "fake-agy.cjs") };
+    const s = Object.assign(createSession(dirs.workspace), { engine });
+    const turn = async (text, mode) => { const out = await runTurn({ session: s, text, mode, config: cfg, emit: () => {}, approve: async () => true, ask: async () => "" }); return out; };
+    assert.equal(await turn("look around", "plan"), "completed");
+    assert.equal(rec().mode, "plan");
+    assert.equal(await turn("WRITEPERM please", "agent"), "completed");
+    assert.equal(rec().loaded, "acp-sess-1");
+    assert.equal(rec().mode, work, `${engine}: the working mode is set again`);
+    assert.equal(fs.readFileSync(path.join(dirs.workspace, "acp-wrote.txt"), "utf8"), "acp\n", `${engine}: the write went through`);
+    fs.rmSync(path.join(dirs.workspace, "acp-wrote.txt"));
+  } } finally { delete process.env.FAKE_ACP_ENFORCE_PLAN; }
 });
 
 test("OpenCode model: a name from its list is used by id; an unknown one stops with close matches; a provider sign-in error names the model", async () => {
