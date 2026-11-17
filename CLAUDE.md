@@ -9,6 +9,8 @@
   declares `effect`); a run's lifecycle in `runTask` (src/run.js: drivers never emit done/changes); event shapes in
   `EVENT_SCHEMA` (src/events.js: add a new event there first); the workspace boundary in `resolveInWorkspace`
   (src/tools.js); paths of user data in src/config.js.
+- Engines (Claude Code, Codex, Copilot, Antigravity, OpenCode, CodeBuddy): load the `coding-agent-engines` skill before
+  changing src/engines.js, src/acp.js, src/bridge.js or src/accounts.js; add new engine lessons there too.
 - Quality: `npm run eval` (golden tasks, evals/tasks.js) after a change to the prompt, the loop or tools.
 - Operations: deploy to the owner's running app only with `scripts/deploy-local.sh` (never replace the bundle: macOS
   kills fresh ad-hoc bundles here); prove changes with `npm test`, then `node scripts/live-smoke.mjs` on the real
