@@ -31,7 +31,8 @@ if (args.includes("--serve")) {
   return;
 }
 const prompt = args[args.length - 1];
-fs.writeFileSync("fake-codebuddy-call.json", JSON.stringify({ args, electronNode: process.env.ELECTRON_RUN_AS_NODE ?? null }));
+// A sign-in check runs in no workspace (the daemon's folder): it leaves no record there.
+if (!process.env.FAKE_CODEBUDDY_SIGNED_OUT) fs.writeFileSync("fake-codebuddy-call.json", JSON.stringify({ args, electronNode: process.env.ELECTRON_RUN_AS_NODE ?? null }));
 const out = (o) => process.stdout.write(JSON.stringify(o) + "\n");
 const resume = args.includes("--resume") ? args[args.indexOf("--resume") + 1] : null;
 const sid = resume || "01a1c3ea-5ca9";

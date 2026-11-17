@@ -603,3 +603,16 @@ remove the file a test checks before it runs.
   from here and from elsewhere (DoH with a client subnet) before blaming the account.
 - Also: wb2.test.js "a summarized task still shows …" failed twice this morning on HEAD and passed in the full run
   at 05:12 UTC: flaky, cause unknown, watch it.
+
+## 2026-11-17 · Using the WorkBuddy app's sign-in from WorkMate (option A): not possible without its key
+- What happened: the owner chose to let WorkMate use the WorkBuddy app's own sign-in (the app runs its agent as the
+  same CLI with CODEBUDDY_CONFIG_DIR=~/.workbuddy-ai, CODEBUDDY_COPILOT_INTERNET_ENVIRONMENT=external).
+- Observed: started that way by WorkMate, the CLI logs "[AtRestEncryption] unavailable … resource=auth/
+  workbuddy-desktop-ai.info … category=missing-key" and the server answers 401; the app, same folder, refreshes
+  fine (10:48 IST). The app's sign-in is encrypted at rest with a key the app supplies to its own CLI.
+- Rule now: not built and reverted before commit. Getting that key would mean going around WorkBuddy's protection of
+  its own credentials, which WorkMate never does. WorkMate's WorkBuddy account signs in through the CLI's own login
+  page (85e2f2b), which also needs a network WorkBuddy serves. Two test runs against the app's folder did not
+  change the app's sign-in (its next refresh succeeded); no further runs there.
+- Also: the earlier blocked-country test made the fake write fake-codebuddy-call.json into the repo root (a check
+  runs in no workspace); the fake no longer records for sign-in checks.
