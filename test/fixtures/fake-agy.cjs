@@ -67,7 +67,7 @@ if (args[0] === "acp") {
       const m = JSON.parse(line);
       if (m.id !== undefined && !m.method) { waiting.get(m.id)?.(m); continue; }
       if (m.method === "initialize") send({ id: m.id, result: { protocolVersion: 1, agentCapabilities: { loadSession: true }, agentInfo: { name: "Antigravity ACP Server", version: "1.5.9" } } });
-      else if (m.method === "session/new") { rec.new = m.params; save(); send({ id: m.id, result: { sessionId: "acp-sess-1", modes: { currentModeId: "default", availableModes: [{ id: "default" }, { id: "plan" }] } } }); }
+      else if (m.method === "session/new") { rec.new = m.params; save(); send({ id: m.id, result: { sessionId: "acp-sess-1", modes: { currentModeId: "default", availableModes: [{ id: "default" }, { id: "plan" }] }, ...(process.env.FAKE_ACP_MODELS ? { configOptions: [{ id: "model", currentValue: "openrouter/qwen/qwen4-max", options: [{ value: "openrouter/qwen/qwen4-max", name: "openrouter/Qwen4 Max" }, { value: "opencode/big-pickle", name: "opencode/Big Pickle" }, { value: "opencode/deepseek-v4.1-flash-free", name: "opencode/DeepSeek V4.1 Flash Free" }, { value: "nvidia/deepseek-ai/deepseek-v4.1-flash", name: "nvidia/DeepSeek V4.1 Flash" }] }] } : {}) } }); }
       else if (m.method === "session/load") {
         if (m.params.sessionId === "gone") { send({ id: m.id, error: { code: -32002, message: "session not found" } }); continue; }
         rec.loaded = m.params.sessionId; rec.new = m.params; save();
@@ -76,6 +76,7 @@ if (args[0] === "acp") {
       }
       else if (m.method === "session/set_mode") { rec.mode = m.params.modeId; save(); send({ id: m.id, result: {} }); }
       else if (m.method === "session/set_config_option") { if (m.params.configId === "mode") rec.mode = m.params.value; else rec.model = m.params.value; save(); send({ id: m.id, result: {} }); }
+      else if (m.method === "session/prompt" && /AUTHFAIL/.test(JSON.stringify(m.params.prompt))) { rec.prompt = m.params.prompt.map((p) => p.text).join(""); save(); send({ id: m.id, error: { code: -32000, message: "Authentication required: provider authentication required" } }); }
       else if (m.method === "session/prompt") { const text = m.params.prompt.map((p) => p.text).join(""); turn(m.params.sessionId, text).then((r) => send({ id: m.id, result: r })); }
       else if (m.method === "session/cancel") { rec.cancelled = true; save(); }
       else if (m.id !== undefined) send({ id: m.id, error: { code: -32601, message: "unknown " + m.method } });

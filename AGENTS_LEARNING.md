@@ -543,3 +543,14 @@ remove the file a test checks before it runs.
 - Rule now: `SESSION_ENGINES` is tested equal to ENGINES (+ workmate), so a new engine cannot be forgotten there; both
   fields are validated before either changes; the page speaks only about a switch the server made.
   Check: scripts/ui-check-runon.mjs (fails on the old code the way the owner saw it).
+
+## 2026-11-17 · OpenCode "signed in" but every run said "not signed in"
+- What happened: Settings → OpenCode model held "DeepSeek V4.1 Flash Free" (the name OpenCode shows). set_config_option
+  refused it ("model not found"), WorkMate fell back to OpenCode's default `openrouter/qwen/qwen4-max`, and that failed
+  with "provider authentication required", which WorkMate reported as "OpenCode is not signed in".
+- Evidence (live, 2026-11-17): session/new lists 530 model options as {value: id, name: "provider/Name"}; by id
+  `opencode/deepseek-v4.1-flash-free` answers OK; the default model fails in WorkMate's engine environment (it has no
+  OPENROUTER_API_KEY; inferred: OpenCode's OpenRouter works here through that variable).
+- Rule now: a model setting is resolved against the session's own list (id, or name with or without provider); an
+  unknown model or a refused choice stops the run with close matches, never a silent run on another model; OpenCode's
+  per-provider auth error names the model. Tests: acp.test.js "OpenCode model: …".

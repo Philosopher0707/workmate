@@ -23,17 +23,19 @@ export function createAcpClient({ write, setup, hooks }) {
     const caps = init.result?.agentCapabilities || {};
     let sessionId = null;
     let prompt = setup.prompt;
+    let options = null; // the session's configuration options (OpenCode: model, mode), when it lists them
     if (setup.resumeId && (caps.loadSession || caps.load_session)) {
       loading = true;
       const r = await request("session/load", { sessionId: setup.resumeId, cwd: setup.cwd, mcpServers: setup.mcpServers, ...meta });
       loading = false;
-      if (!r.error) sessionId = setup.resumeId;
+      if (!r.error) { sessionId = setup.resumeId; options = r.result?.configOptions || null; }
       else { hooks.onNotice?.(`The earlier ${setup.label || "engine"} conversation could not be continued (${String(r.error.message || "").slice(0, 120)}); it starts fresh with this task's conversation handed over.`); prompt = setup.fallbackPrompt ?? prompt; }
     }
     if (!sessionId) {
       const r = await request("session/new", { cwd: setup.cwd, mcpServers: setup.mcpServers, ...meta });
       if (r.error || !r.result?.sessionId) return fail(`could not open a session: ${r.error?.message || "no session id"}`);
       sessionId = r.result.sessionId;
+      options = r.result.configOptions || null;
     }
     st.sessionId = sessionId;
     if (setup.modeId) {
@@ -41,12 +43,19 @@ export function createAcpClient({ write, setup, hooks }) {
       const r = setup.modeVia === "config" ? await request("session/set_config_option", { sessionId, configId: "mode", value: setup.modeId }) : await request("session/set_mode", { sessionId, modeId: setup.modeId });
       if (r.error) return fail(`could not switch to ${setup.modeId} mode: ${r.error.message}`); // read-only must hold: fail closed
     }
+    const modelOption = Array.isArray(options) ? options.find((o) => o?.id === "model") : null;
+    let model = modelOption?.currentValue || null;
     if (setup.model) {
-      const r = await request("session/set_config_option", { sessionId, configId: "model", value: setup.model });
-      if (r.error) hooks.onNotice?.(`Model ${setup.model} could not be chosen (${String(r.error.message || "").slice(0, 120)}); the engine's default model is used.`);
+      // The setting may hold a model's name as the engine shows it ("DeepSeek V4.1 Flash Free"): use its id.
+      const pick = modelOption ? resolveModel(setup.model, modelOption.options) : { value: setup.model };
+      if (!pick.value) return fail(`${setup.label || "the engine"} does not offer the model "${setup.model}"${pick.near.length ? `; close matches: ${pick.near.join(", ")}` : ""}. Change it under Settings (the model's id, as listed by the engine).`);
+      const r = await request("session/set_config_option", { sessionId, configId: "model", value: pick.value });
+      if (r.error) return fail(`model ${pick.value} could not be chosen: ${String(r.error.message || "").slice(0, 160)}`); // never a different model than the one set
+      model = pick.value;
     }
+    st.model = model;
     const r = await request("session/prompt", { sessionId, prompt: [{ type: "text", text: prompt }] });
-    if (r.error) return fail(r.error.message || "the turn failed");
+    if (r.error) return fail(`${r.error.message || "the turn failed"}${model ? ` (model ${model})` : ""}`);
     const u = r.result?.usage;
     if (u) hooks.emit({ type: "usage", engine: setup.engine, input: Number(u.inputTokens) || 0, output: (Number(u.outputTokens) || 0) + (Number(u.thoughtTokens) || 0) });
     if (r.result?.stopReason === "cancelled") st.error = st.error || "stopped";
@@ -71,6 +80,24 @@ export function createAcpClient({ write, setup, hooks }) {
     if (msg.id !== undefined && msg.method) write({ jsonrpc: "2.0", id: msg.id, error: { code: -32601, message: `WorkMate does not offer ${msg.method}` } });
   }
   return { start, feed, cancel: () => { if (st.sessionId) write({ jsonrpc: "2.0", method: "session/cancel", params: { sessionId: st.sessionId } }); } };
+}
+
+/**
+ * A configured model as one of the session's model options: its id, or its name with or without the provider in front
+ * (OpenCode names them "opencode/DeepSeek V4.1 Flash Free"), case and spacing ignored. { value } or { near: [ids] }.
+ */
+export function resolveModel(wanted, list = []) {
+  const opts = (Array.isArray(list) ? list : []).filter((o) => o && typeof o.value === "string");
+  const norm = (x) => String(x || "").toLowerCase().replace(/\s+/g, " ").trim();
+  const w = norm(wanted);
+  const exact = opts.find((o) => norm(o.value) === w) || opts.find((o) => norm(o.name) === w);
+  if (exact) return { value: exact.value };
+  const byShortName = opts.filter((o) => norm(String(o.name || "").split("/").pop()) === w);
+  if (byShortName.length) return { value: (byShortName.find((o) => o.value.startsWith("opencode/")) || byShortName[0]).value };
+  const words = w.split(/[\s/._-]+/).filter((x) => x.length > 1);
+  const score = (o) => words.filter((x) => norm(`${o.value} ${o.name}`).includes(x)).length;
+  const near = opts.map((o) => [score(o), o.value]).filter(([n]) => n >= 1).sort((a, b) => b[0] - a[0]).slice(0, 3).map(([, v]) => v);
+  return { value: null, near };
 }
 
 /** WorkMate's MCP server definition in ACP's shape (env as a list). */

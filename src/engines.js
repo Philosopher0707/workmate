@@ -145,6 +145,11 @@ export function explainEngineError(id, message) {
   // A Cloudflare challenge page (HTTP 403 "Attention Required") is the provider's network edge refusing this
   // connection (VPN, proxy, a flagged address), not a missing sign-in: logging in again does not help.
   if (/attention required|cloudflare|just a moment|cf-ray/i.test(m)) return `${label} was blocked by its provider's network protection (Cloudflare), not a sign-in problem. Usually temporary: try again in a few minutes, or turn off a VPN or proxy. ${m.slice(0, 160)}`;
+  // OpenCode signs in per provider: "provider authentication required" means the model's provider, not OpenCode itself.
+  if (id === "opencode" && /provider authentication required/i.test(m)) {
+    const model = m.match(/\(model ([^)]+)\)/)?.[1];
+    return `OpenCode has no working sign-in for the provider of ${model ? `the model it used (${model})` : "the model it used"}. Choose a model of a provider you signed in to under Settings → OpenCode model (for example opencode/big-pickle), or sign in to that provider with \`opencode auth login\`. ${m.slice(0, 160)}`;
+  }
   if (/not logged in|log ?in|authenticat|unauthori[sz]ed|401|invalid api key|credentials/i.test(m)) {
     const how = id === "workbuddy" ? `In Terminal run: node "${ENGINES.workbuddy.script}" and type /login (once).` : `Open a terminal and run \`${ENGINES[id]?.bin} login\` (or start it once) to sign in.`;
     return `${label} is not signed in. ${how} ${m.slice(0, 160)}`;

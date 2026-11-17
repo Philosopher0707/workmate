@@ -123,3 +123,33 @@ test("OpenCode: WorkMate's instructions in the message (a reminder later), its t
   assert.equal(r.mode, "plan", "Plan mode is OpenCode's plan mode (set as its mode option)");
   assert.equal(b.out, "completed");
 });
+
+test("OpenCode model: a name from its list is used by id; an unknown one stops with close matches; a provider sign-in error names the model", async () => {
+  const { resolveModel } = await import("../src/acp.js");
+  process.env.FAKE_ACP_MODELS = "1";
+  try {
+    const go2 = async (opencodeModel, text = "read the note") => {
+      const oc = { ...config, opencodeBin: path.join(FIX, "fake-agy.cjs"), opencodeModel };
+      const s = Object.assign(createSession(dirs.workspace), { engine: "opencode" });
+      const ev = [];
+      const out = await runTurn({ session: s, text, mode: "agent", config: oc, emit: (e) => ev.push(e), approve: async () => true, ask: async () => "" });
+      return { out, ev, err: ev.filter((e) => e.type === "error").map((e) => e.message).join(" ") };
+    };
+    // What the owner typed: the name OpenCode shows, without the provider.
+    const a = await go2("DeepSeek V4.1 Flash Free");
+    assert.equal(a.out, "completed");
+    assert.equal(rec().model, "opencode/deepseek-v4.1-flash-free");
+    assert.ok(!a.ev.some((e) => e.type === "notice" && /could not be chosen/.test(e.message)));
+    // Unknown: no run on some other (maybe paid, maybe signed-out) model.
+    const b = await go2("DeepSeek V9 Ultra");
+    assert.equal(b.out, "error");
+    assert.match(b.err, /does not offer the model "DeepSeek V9 Ultra"; close matches: .*deepseek/);
+    // The default model's provider is not signed in: said as that, not "OpenCode is not signed in".
+    const c = await go2("", "AUTHFAIL");
+    assert.equal(c.out, "error");
+    assert.match(c.err, /no working sign-in for the provider of the model it used \(openrouter\/qwen\/qwen4-max\)/);
+    assert.doesNotMatch(c.err, /OpenCode is not signed in/);
+  } finally { delete process.env.FAKE_ACP_MODELS; }
+  assert.deepEqual(resolveModel("opencode/big-pickle", [{ value: "opencode/big-pickle", name: "x" }]), { value: "opencode/big-pickle" });
+  assert.deepEqual(resolveModel("big pickle", [{ value: "opencode/big-pickle", name: "opencode/Big Pickle" }]), { value: "opencode/big-pickle" });
+});
