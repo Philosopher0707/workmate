@@ -69,7 +69,7 @@ if (args[0] === "acp") {
       await new Promise((r) => setTimeout(r, 5));
       if (l.method === "session/update") send({ method: l.method, params: { ...l.params, sessionId } });
       else if (l.method) send({ method: l.method, params: { ...l.params, rootSessionId: sessionId, parentSessionId: l.params.parentSessionId === l.params.rootSessionId ? sessionId : l.params.parentSessionId } });
-      else if (l.result?.stopReason) send({ id, result: l.result });
+      else if (l.result?.stopReason) { send({ id, result: l.result }); if (process.env.FAKE_AFTER_REPLY_MS) await new Promise((r) => setTimeout(r, Number(process.env.FAKE_AFTER_REPLY_MS))); }
     }
   };
   let buf = "";
@@ -79,7 +79,7 @@ if (args[0] === "acp") {
       const line = buf.slice(0, i); buf = buf.slice(i + 1); if (!line.trim()) continue;
       const m = JSON.parse(line);
       if (m.id !== undefined && !m.method) { waiting.get(m.id)?.(m); continue; }
-      if (m.method === "initialize") { rec.caps = m.params?.clientCapabilities || {}; save(); }
+      if (m.method === "initialize") { rec.caps = m.params?.clientCapabilities || {}; rec.pid = process.pid; save(); }
       if (m.method === "initialize") send({ id: m.id, result: { protocolVersion: 1, agentCapabilities: { loadSession: true }, agentInfo: { name: "Antigravity ACP Server", version: "1.5.9" } } });
       else if (m.method === "session/new") { rec.new = m.params; save(); send({ id: m.id, result: { sessionId: "acp-sess-1", modes: { currentModeId: "default", availableModes: [{ id: "default" }, { id: "plan" }] }, ...(process.env.FAKE_ACP_MODELS ? { configOptions: [{ id: "model", currentValue: "openrouter/qwen/qwen4-max", options: [{ value: "openrouter/qwen/qwen4-max", name: "openrouter/Qwen4 Max" }, { value: "opencode/big-pickle", name: "opencode/Big Pickle" }, { value: "opencode/deepseek-v4.1-flash-free", name: "opencode/DeepSeek V4.1 Flash Free" }, { value: "nvidia/deepseek-ai/deepseek-v4.1-flash", name: "nvidia/DeepSeek V4.1 Flash" }] }] } : {}) } }); }
       else if (m.method === "session/load") {

@@ -55,6 +55,9 @@ export function openBridge(ctx) {
   };
 }
 
+/** Point an open bridge at the next turn of the same engine process (its run, approver and mode); OpenCode keeps one
+ * process across turns while sub-agents work in the background. Between turns nobody can be asked. */
+export function rebindBridge(token, ctx) { const run = runs.get(token); if (run) runs.set(token, { ...run, ...ctx, calls: run.calls }); }
 const offeredFor = (mode, toolsForMode) => {
   const tools = BUILTIN_TOOLS.filter((t) => BRIDGE_TOOLS.includes(t.name));
   return toolsForMode ? toolsForMode(mode, tools) : tools;

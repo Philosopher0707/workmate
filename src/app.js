@@ -10,6 +10,7 @@ import { BrowserSession, browserTools, findBrowser } from "./browser.js";
 import { Computer, computerTools } from "./computer.js";
 import { killShellGroups } from "./tools.js";
 import { stopAllJobs } from "./jobs.js";
+import { stopAllBackground } from "./engines.js";
 import { registerSecret } from "./redact.js";
 import { registerAccountKeys } from "./accounts.js";
 import { journalRecorder } from "./journal.js";
@@ -129,6 +130,7 @@ export function createApp({ workspace, config = loadConfig(), chat, browser, com
       await app.browser.close();
       await killShellGroups();
       await stopAllJobs();
+      stopAllBackground("quit"); // sub-agents kept working after their turn end with WorkMate (their cards say so)
     },
   };
   return app;

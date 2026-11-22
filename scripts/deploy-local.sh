@@ -16,10 +16,10 @@ port = sys.argv[1]
 page = urllib.request.urlopen(f"http://127.0.0.1:{port}/").read().decode()
 tok = re.search(r'const TOKEN = "([0-9a-f]{32})"', page).group(1)
 st = json.load(urllib.request.urlopen(urllib.request.Request(f"http://127.0.0.1:{port}/api/state", headers={"x-workmate-token": tok})))
-print(len(st["running"]))
+print(len(st["running"]) + len(st.get("background", [])))
 PY
 )
-  if [ "$BUSY" != "0" ]; then echo "refused: $BUSY task(s) running; try again when they finish" >&2; exit 2; fi
+  if [ "$BUSY" != "0" ]; then echo "refused: $BUSY task(s) running (or with sub-agents working in the background); try again when they finish" >&2; exit 2; fi
 fi
 BK="$ROOT/desktop/dist/backup-$(date +%Y-%m-%d)"
 [ -d "$BK/workmate" ] || { mkdir -p "$BK"; ditto "$APP" "$BK/workmate"; }

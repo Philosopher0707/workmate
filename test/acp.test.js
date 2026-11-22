@@ -225,3 +225,37 @@ test("an engine silent past the idle limit is ended as stalled, said plainly", a
   await runTurn({ session: s, text: "STALL please", mode: "agent", config: oc, emit: (e) => events.push(e), approve: async () => true, ask: async () => "" });
   assert.match(events.filter((e) => e.type === "error").map((e) => e.message).join(" "), /sent nothing for .* stalled/);
 });
+
+// The main agent stays available while its sub-agents work (knowledge/subagent-window-design.md D2), from a recorded
+// run in which OpenCode started a sub-agent with background: true and answered at once.
+test("OpenCode background sub-agent: the turn ends with the input free, the card follows it after, the next turn reuses the process", async () => {
+  const { setBackgroundSink, backgroundTasks } = await import("../src/engines.js");
+  const bg = []; const kept = [];
+  setBackgroundSink({ event: (id, e) => bg.push({ id, e }), keep: (id, r) => kept.push({ id, r }) });
+  const oc = { ...config, opencodeBin: path.join(FIX, "fake-agy.cjs") };
+  const s = Object.assign(createSession(dirs.workspace), { engine: "opencode" });
+  const events = [];
+  const t0 = Date.now();
+  const outcome = await runTurn({ session: s, text: "REPLAY:opencode-2.0.20-acp-subagent-background.jsonl", mode: "agent", config: oc, emit: (e) => events.push(e), approve: async () => true, ask: async () => "" });
+  assert.equal(outcome, "completed");
+  assert.match(rec().prompt, /<subagents>[\s\S]*background: true/, "OpenCode is told to start long work in the background");
+  const firstPid = rec().pid;
+  const card = events.filter((e) => e.type === "subagent").at(-1);
+  assert.equal(card.status, "running", "the turn ended while the sub-agent still works");
+  assert.match(events.filter((e) => e.type === "notice").map((e) => e.message).join(" "), /in the background\. You can keep talking/);
+  assert.ok(backgroundTasks().includes(s.id));
+  const until = async (f, ms = 5000) => { const end = Date.now() + ms; while (Date.now() < end) { if (f()) return; await new Promise((r) => setTimeout(r, 20)); } throw new Error("timeout"); };
+  await until(() => bg.some(({ e }) => e.type === "subagent" && e.status === "completed"));
+  const own = bg.filter(({ id, e }) => id === s.id && e.type === "sub").map(({ e }) => e.e);
+  assert.equal(own.find((e) => e.type === "tool_call" && e.name === "shell")?.args.command, "sleep 20; wc -c alpha.txt", "its steps after the turn reach the card");
+  assert.match(bg.find(({ e }) => e.type === "subagent" && e.status === "completed").e.report, /30 bytes/);
+  assert.equal(kept.length, 1, "its record is saved with the task");
+  // The next message goes to the same process and session, and OpenCode knows the report.
+  const ev2 = [];
+  const out2 = await runTurn({ session: s, text: "What did the subagent report?", mode: "agent", config: oc, emit: (e) => ev2.push(e), approve: async () => true, ask: async () => "" });
+  assert.equal(out2, "completed");
+  assert.equal(rec().pid, firstPid, "no new process for the next turn");
+  assert.match(ev2.filter((e) => e.type === "text").map((e) => e.delta).join(""), /30 bytes/);
+  assert.ok(Date.now() - t0 < 20000);
+  await until(() => !backgroundTasks().includes(s.id), 8000); // nothing left in the background: the process is ended
+});

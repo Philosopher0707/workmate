@@ -23,7 +23,8 @@ import { refreshVersions } from "./versions.js";
 import { checkModel } from "./llm.js";
 import { modelHealth } from "./models.js";
 import { usageSummary } from "./usage.js";
-import { detectEngines } from "./engines.js";
+import { detectEngines, setBackgroundSink, backgroundTasks, stopBackground } from "./engines.js";
+import { keepSubagent } from "./subagents.js";
 import { bridgeRequest, setBridgeUrl, clearBridgeUrl } from "./bridge.js";
 import { listAccounts, createAccount, updateAccount, removeAccount, checkAccount, openSignIn } from "./accounts.js";
 import { automationMessage, briefDue, markBriefSent, morningBrief, failLines } from "./notify.js";
@@ -80,6 +81,24 @@ export async function startServer({ workspace, config, port = 4317, host = "127.
   const activeAutomations = new Set(); // automation ids with a run in progress
   // Pages that are open listen here for notifications (GET /api/live); Telegram gets them too when enabled.
   const liveListeners = new Set();
+  // Sub-agents still working after their task's turn ended (src/engines.js, kept OpenCode processes): their events go
+  // to open pages as { type: "bg", session, e } and are kept (bounded) so a page opened later can replay them; their
+  // records are saved with the task (into a running turn's copy when one is going, else the stored task).
+  const bgEvents = new Map(); // task id -> recent background events
+  const BG_LIMIT = 3000;
+  setBackgroundSink({
+    event: (id, e) => {
+      const list = bgEvents.get(id) || []; list.push(e); if (list.length > BG_LIMIT) list.splice(0, list.length - BG_LIMIT); bgEvents.set(id, list);
+      for (const l of liveListeners) l({ type: "bg", session: id, e });
+    },
+    keep: function keep(id, rec, tries = 0) {
+      const live = runs.get(id)?.session;
+      if (live) return keepSubagent(live, rec);
+      if (app.busy.has(id)) { if (tries < 120) setTimeout(() => keep(id, rec, tries + 1), 5000).unref(); return; } // a channel's run saves the task: wait for it
+      const stored = getSession(id);
+      if (stored) { keepSubagent(stored, rec); saveSession(stored); }
+    },
+  });
   const notify = async (msg) => {
     logEvent(msg.level === "warn" ? "warn" : "info", "notification", { title: msg.title, message: msg.body });
     for (const l of liveListeners) l({ type: "notify", ...msg });
@@ -297,6 +316,7 @@ export async function startServer({ workspace, config, port = 4317, host = "127.
     mcp: app.mcp.status(),
     settings: app.settings(),
     running: [...new Set([...runs.keys(), ...app.busy])],
+    background: backgroundTasks(), // tasks whose sub-agents still work after the turn (the input stays free)
   });
 
   const server = http.createServer(async (req, res) => {
@@ -425,7 +445,8 @@ export async function startServer({ workspace, config, port = 4317, host = "127.
           res.writeHead(200, { "content-type": "application/x-ndjson; charset=utf-8", "content-disposition": `attachment; filename="${name}.events.ndjson"`, "cache-control": "no-store" });
           return fs.createReadStream(file).pipe(res);
         }
-        if (req.method === "POST" && action === "stop") { runs.get(id)?.ac.abort(); return json(res, 200, { ok: true }); }
+        if (req.method === "POST" && action === "stop") { runs.get(id)?.ac.abort(); stopBackground(id, "stopped"); return json(res, 200, { ok: true }); }
+        if (req.method === "GET" && action === "background") return json(res, 200, { running: backgroundTasks().includes(id), events: bgEvents.get(id) || [] });
         // Stop one sub-agent of the running task (queued ones never start); the main agent is told it was stopped.
         if (req.method === "POST" && action === "subagents" && parts[5] === "stop" && parts.length === 6) {
           let sub = "";

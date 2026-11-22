@@ -1054,7 +1054,7 @@ function renderSessions() {
   rerendering = true;
   $("#sessions").innerHTML = visible.slice(0, 200).map((s) => `<div class="item sess ${state.session?.id === s.id ? "active" : ""}" data-id="${s.id}" title="${esc(s.title)}">${renaming === s.id
     ? `<input data-rename="${s.id}" value="${esc(s.title)}" maxlength="120">`
-    : `<span class="t">${s.pinned ? "📌 " : ""}${st.running.includes(s.id) ? "◐ " : ""}${esc(s.title)}${s.workspace && s.workspace !== st.workspace ? `<span class="ftag" title="Started in ${esc(s.workspace)}${s.automation ? " (a scheduled run keeps its folder)" : "; sending a message moves it to the current folder"}">${esc(s.workspace.split("/").filter(Boolean).pop() || "/")}</span>` : ""}</span><button class="dots" data-menu="${s.id}" aria-label="Task actions">⋯</button>`}</div>`).join("")
+    : `<span class="t">${s.pinned ? "📌 " : ""}${st.running.includes(s.id) ? "◐ " : st.background?.includes(s.id) ? '<span title="Sub-agents are still working in the background; you can keep talking to it">◑ </span>' : ""}${esc(s.title)}${s.workspace && s.workspace !== st.workspace ? `<span class="ftag" title="Started in ${esc(s.workspace)}${s.automation ? " (a scheduled run keeps its folder)" : "; sending a message moves it to the current folder"}">${esc(s.workspace.split("/").filter(Boolean).pop() || "/")}</span>` : ""}</span><button class="dots" data-menu="${s.id}" aria-label="Task actions">⋯</button>`}</div>`).join("")
     || `<div class="small" style="padding:0 8px">${q ? "no matching tasks" : "none yet"}</div>`;
   rerendering = false;
   const inp = $("#sessions [data-rename]");
@@ -1213,6 +1213,8 @@ async function openSession(id) {
   const st = await getJson("/api/state");
   if (st.running.includes(id)) return attachRun(id); // a run still going (for example after a reload)
   renderSession(state.session); refresh();
+  // Sub-agents of this task still working in the background: replay what they did so far; the live stream goes on.
+  if (st.background?.includes(id)) getJson(`/api/sessions/${id}/background`).then(({ events }) => { if (state.session?.id === id && !state.busy) for (const e of events) bgEvent(e); }).catch(() => {});
   getJson(`/api/sessions/${id}/changes`).then(({ changes }) => {
     if (state.session?.id !== id) return;
     for (const c of changes) if (c.files.some((f) => !f.undone) || c.commands.length) renderChanges(id, c, { placed: true });
@@ -1538,6 +1540,19 @@ function showNotification(n) {
   else if ("Notification" in window && Notification.permission === "granted") new Notification(n.title, { body: n.body });
   refresh().catch(() => {});
 }
+/** A sub-agent still working after its task's turn ended (knowledge/subagent-window-design.md D2): the open task's
+ * card, or this sub-agent's window, follows it; the input stays free meanwhile. */
+const ENDED = ["completed", "error", "stopped", "aborted", "unknown", "turn_limit", "stuck"];
+function bgEvent(e) {
+  if (e.type === "subagent") subRow(subCard(e.call, { engine: e.engine }), { ...e, type: undefined }, { live: !ENDED.includes(e.status) });
+  else if (e.type === "sub") subEvent(e);
+  else if (e.type === "notice") add(`ⓘ ${esc(e.message)}`, "sub");
+}
+function onBackground(m) {
+  if (SUB_VIEW) { if (m.session === SUB_QS.get("task")) state.subFeed?.(m.e); return; }
+  if (state.session?.id === m.session && !state.busy) bgEvent(m.e);
+  if (m.e.type === "subagent" && ENDED.includes(m.e.status)) refresh().catch(() => {});
+}
 async function liveStream(attempt = 0) {
   try {
     const res = await api("/api/live");
@@ -1552,7 +1567,8 @@ async function liveStream(attempt = 0) {
         const block = buf.slice(0, i); buf = buf.slice(i + 2);
         if (!block.startsWith("data: ")) continue;
         const e = JSON.parse(block.slice(6));
-        if (e.type === "notify") showNotification(e);
+        if (e.type === "notify" && !SUB_VIEW) showNotification(e);
+        else if (e.type === "bg") onBackground(e);
       }
     }
   } catch { /* daemon restarting: try again below */ }
@@ -1585,6 +1601,10 @@ async function subWindow(task, sub) {
       return true;
     } catch { return false; }
   };
+  // A sub-agent working in the background (after its task's turn): what it did so far, then the live stream.
+  let bgRunning = false;
+  try { const bg = await getJson(`/api/sessions/${encodeURIComponent(task)}/background`); for (const e of bg.events) feed(e); bgRunning = bg.running; } catch { /* none */ }
+  liveStream();
   for (let attempt = 0; attempt < 3; attempt++) {
     let ended = null;
     try {
@@ -1608,7 +1628,7 @@ async function subWindow(task, sub) {
     if (r) return; // seen live; nothing kept (yet)
     if (ended === "not_running") break;
   }
-  if (!r) $("#log").insertAdjacentHTML("beforeend", `<div class="small">This sub-agent is not running and nothing of it was kept with the task.</div>`);
+  if (!r && !bgRunning) $("#log").insertAdjacentHTML("beforeend", `<div class="small">This sub-agent is not running and nothing of it was kept with the task.</div>`);
 }
 const SUB_QS = new URLSearchParams(location.search);
 if (SUB_VIEW) subWindow(SUB_QS.get("task"), SUB_QS.get("sub"));

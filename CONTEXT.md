@@ -64,6 +64,16 @@ The rounds before this rewrite (2026-11-09 … 2026-11-16) are in `knowledge/rou
   the export rebuild the conversation from the compaction archives (`fullConversation`, src/compact.js); journal
   entries carry `gm`, their place in that list. Check: `node scripts/ui-check-compacted.mjs`.
 
+- **Sub-agents you can watch, and a main agent that stays free** (2026-11-23, design `knowledge/subagent-window-design.md`):
+  OpenCode's sub-agents are cards with their own steps (shell commands shown) and reports, never the main answer;
+  every sub-agent row has "Open in window" (`/?task=<id>&sub=<sub>`, an in-app window after the next app launch, a
+  browser window until then); OpenCode is told to start long work with `background: true`, the turn then ends with the
+  input free while the task's `opencode acp` process is kept (`liveHosts`, src/engines.js) and the next message goes to
+  it; background events reach pages as `{type:"bg"}` on `/api/live` (replay: `GET /api/sessions/:id/background`),
+  records are saved with the task, the sidebar marks such tasks ◑, Stop ends them, quitting ends them. Engine limits:
+  30 min of silence (`engineIdleMinutes`) or 240 min (`engineMaxMinutes`), said as WorkMate's. Checks: acp.test.js
+  (recorded opencode 2.0.20), `scripts/ui-check-subagents.mjs`, `scripts/ui-check-background.mjs`.
+
 ## Not verified / open
 
 - Codex live (the account rejects every model), WorkBuddy (not installed), real Telegram/Slack, computer use.

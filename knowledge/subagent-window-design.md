@@ -48,6 +48,9 @@ It opens `/?task=<id>&sub=<sub>`: the same page in sub-agent mode, one column, n
   requires), so the main agent answers while its sub-agents keep working; OpenCode delivers their reports to it.
 - When the last sub-agent ends and no turn is running, the process ends after a short grace. Stopping the task ends
   it and its sub-agents. Quitting WorkMate ends them (said in the card: "ended when WorkMate quit").
+- A read-only turn (Plan, Ask, declined) is held by the OS sandbox the process was started in, so a kept process
+  started without it is never reused for one: its sub-agents are ended (said on their cards) and the turn starts its
+  own sandboxed process. (Not covered by a test yet: the fake engine cannot run inside the read-only sandbox.)
 - WorkMate's own loop and the other engines: their sub-agents still finish inside the turn for now (owed: a background
   `task` for WorkMate's loop; Claude Code's background agents already keep the line open, bounded).
 

@@ -10,7 +10,7 @@ import path from "node:path";
 import { childPath } from "./config.js";
 import { engineGuidelinesParts, engineReminder, contextHandoff } from "./prompt.js";
 import { createAcpClient, acpMcpServers, translateAcp } from "./acp.js";
-import { openBridge, bridgeAvailable, isBridgeToolName, BRIDGE_SERVER, BRIDGE_TOOLS } from "./bridge.js";
+import { openBridge, rebindBridge, bridgeAvailable, isBridgeToolName, BRIDGE_SERVER, BRIDGE_TOOLS } from "./bridge.js";
 import { engineSubagents, keepSubagent } from "./subagents.js";
 import { argSummary } from "./journal.js";
 import { sandboxedCommand, sandboxAvailable } from "./sandbox.js";
@@ -22,6 +22,83 @@ const KILL_GRACE_MS = 3000;
 // eight busy OpenCode runs mid-work on 2026-11-22 (each had a step under a minute before the cut).
 const DEFAULT_MAX_MINUTES = 240;
 const DEFAULT_IDLE_MINUTES = 30;
+const HOST_GRACE_MS = 5000; // a kept process ends this long after its last background sub-agent
+
+// The main agent stays available while its sub-agents work (knowledge/subagent-window-design.md D2): when an OpenCode
+// turn ends with sub-agents still running in the background, its process is kept for that task, their events go to
+// the background sink (the page's live stream), and the task's next turn is sent to the same process and session.
+const liveHosts = new Map(); // task id -> host
+let backgroundSink = { event: () => {}, keep: () => {} };
+/** Where kept processes' events and sub-agent records go between turns: { event(taskId, ev), keep(taskId, record) }. */
+export function setBackgroundSink(sink) { backgroundSink = { ...backgroundSink, ...sink }; }
+/** Tasks with sub-agents still working after their turn ended. */
+export const backgroundTasks = () => [...liveHosts.keys()];
+export function stopBackground(taskId, why = "stopped") { const h = liveHosts.get(taskId); if (!h) return false; h.shutdown(why); return true; }
+export function stopAllBackground(why = "quit") { for (const h of [...liveHosts.values()]) h.shutdown(why); }
+
+/** One ACP process's lasting state: its sub-agent cards (OpenCode child sessions) and where their events go. */
+function acpHost({ engine, account, label }) {
+  const h = { engine, account, label, child: null, acp: null, bridge: null, heard: Date.now(), ended: false, kept: false, taskId: null,
+    subCalls: [], childCard: new Map(), out: () => {}, keep: () => {}, timers: [], stop: () => {} };
+  h.subSt = { tools: new Map(), onSubDone: (rec) => h.keep(rec) };
+  h.subs = () => engineSubagents(h.subSt, (ev) => h.out(ev), { engine: label, argSummary });
+  h.running = () => h.subSt.subtrack?.running() || 0;
+  // A child session becomes a card under the subagent call that started it (matched by its title, the call's
+  // description); its steps and text are that card's own, never the main agent's (recorded 2026-11-23,
+  // test/fixtures/recorded/opencode-2.0.20-acp-subagent*.jsonl).
+  h.onChild = (p) => {
+    const cid = String(p.childSessionId || "");
+    if (!cid) return;
+    h.heard = Date.now();
+    const subs = h.subs();
+    let sub = h.childCard.get(cid);
+    if (!sub) {
+      const title = String(p.title || "");
+      const call = h.subCalls.find((c) => !c.child && c.description === title) || h.subCalls.find((c) => !c.child);
+      if (call) call.child = cid;
+      sub = call ? call.id : cid;
+      h.childCard.set(cid, sub);
+      subs.start(sub, { description: title || call?.description || "sub-agent", prompt: call?.prompt, kind: call?.agent, background: call?.background });
+    }
+    if (p.type === "status") {
+      if (["completed", "failed", "interrupted"].includes(p.status)) {
+        subs.finish(sub, { status: p.status, ...(p.error ? { error: String(p.error.message || p.error) } : {}) });
+        if (h.kept && h.running() === 0) { clearTimeout(h.grace); h.grace = setTimeout(() => h.shutdown("done"), HOST_GRACE_MS); h.grace.unref?.(); }
+      }
+      return;
+    }
+    if (p.type === "update" && p.update && typeof p.update === "object") {
+      const u = { ...p.update };
+      if (p.title && typeof u.title === "string" && u.title.startsWith(`${p.title}: `)) u.title = u.title.slice(String(p.title).length + 2);
+      const c = subs.child(sub);
+      translateAcp(u, c.st, c.emit);
+    }
+  };
+  // Between turns: events to the sink, records saved with the task, WorkMate's tools without anyone to ask.
+  h.toBackground = (taskId, { maxMin, idleMin }) => {
+    h.kept = true; h.taskId = taskId;
+    h.out = (ev) => backgroundSink.event(taskId, ev);
+    h.keep = (rec) => backgroundSink.keep(taskId, rec);
+    if (h.bridge) rebindBridge(h.bridge.token, { approve: null, ask: null, emit: h.out, signal: undefined });
+    h.acp?.rebind({ st: { tools: new Map(), final: "", outcome: null, error: null }, emit: () => {}, onDone: () => {} });
+    liveHosts.set(taskId, h);
+    h.timers.push(setTimeout(() => h.shutdown("limit", `WorkMate ended ${label}'s background sub-agents at its ${maxMin}-minute limit.`), maxMin * 60000));
+    h.timers.push(setInterval(() => { if (Date.now() - h.heard > idleMin * 60000) h.shutdown("stalled", `${label}'s background sub-agents sent nothing for ${idleMin} minutes; WorkMate ended them as stalled.`); }, Math.min(30000, idleMin * 60000)));
+    for (const t of h.timers) t.unref?.();
+  };
+  // A new turn takes the kept process back.
+  h.resume = () => { h.kept = false; if (h.taskId && liveHosts.get(h.taskId) === h) liveHosts.delete(h.taskId); clearTimeout(h.grace); for (const t of h.timers) { clearTimeout(t); clearInterval(t); } h.timers = []; };
+  h.shutdown = (why, message) => {
+    if (h.ended) return;
+    h.ended = true; h.resume();
+    if (h.taskId && liveHosts.get(h.taskId) === h) liveHosts.delete(h.taskId);
+    if (message) h.out({ type: "notice", message });
+    h.subSt.subtrack?.endAll(why === "quit" ? "aborted" : why === "stopped" ? "stopped" : "unknown");
+    h.bridge?.close();
+    h.stop();
+  };
+  return h;
+}
 // After Claude Code's result, how long the line stays open for a background task's follow-up turn (bounded).
 const BACKGROUND_WAIT_MS = 10 * 60000;
 
@@ -553,7 +630,7 @@ export async function runEngineTurn({ engine, session, text: prompt, mode = "age
   // starts and closed when it exits, so a run that never starts leaves no open door.
   const overAcp = engine === "antigravity" && config.antigravityProtocol !== "print";
   const mountTools = Boolean(workmateTools && MOUNTS_TOOLS.has(engine) && (engine !== "antigravity" || overAcp) && session.workspace && bridgeAvailable());
-  const built = engineGuidelinesParts({ workspace: session.workspace, mode, config, engineLabel: label, tools: mountTools, projectFile: engine === "antigravity" });
+  const built = engineGuidelinesParts({ workspace: session.workspace, mode, config, engineLabel: label, tools: mountTools, projectFile: engine === "antigravity", backgroundSubagents: engine === "opencode" && config.engineBackground !== false && mode === "agent" });
   const guidelines = built.text;
   const allowed = new Set(session.allowedTools || []);
   const remember = (key) => { allowed.add(key); session.allowedTools = [...allowed]; };
@@ -576,8 +653,17 @@ export async function runEngineTurn({ engine, session, text: prompt, mode = "age
   // Time spent waiting on the person (an approval, ask_user) is not the engine being silent.
   const waiting = { n: 0 };
   const waitsOnPerson = (f) => f && (async (...a) => { waiting.n++; try { return await f(...a); } finally { waiting.n--; } });
+  // A task whose OpenCode process was kept for background sub-agents: this turn goes to that process and session.
+  let host = engine === "opencode" && config.engineBackground !== false ? liveHosts.get(session.id) || null : null;
+  if (host && (host.ended || host.account !== (account?.id || null))) { host.shutdown("replaced"); host = null; }
+  // A read-only turn is held by the OS sandbox the process was started in: a process started without it is not reused
+  // for one (its sub-agents are ended, said on their cards), and the turn starts its own sandboxed process.
+  if (host && host.enforce !== enforce) { host.shutdown("stopped", `${label}'s background sub-agents were ended: this turn must be read-only, and their process was not started that way.`); host = null; }
+  const reused = Boolean(host);
+  if (reused) host.resume();
   let bridge = null;
-  if (mountTools) {
+  if (reused) { bridge = host.bridge; if (bridge) rebindBridge(bridge.token, { session, mode, emit, approve: waitsOnPerson(approve), ask: waitsOnPerson(ask), signal }); }
+  else if (mountTools) {
     try { bridge = openBridge({ session, mode, workspace: session.workspace, config, emit, approve: waitsOnPerson(approve), ask: waitsOnPerson(ask), signal, label, execute: workmateTools.execute, toolsForMode: workmateTools.toolsForMode }); }
     catch (err) { emit({ type: "notice", message: `WorkMate's own tools could not be given to ${label} this time: ${err.message}` }); }
   }
@@ -592,42 +678,32 @@ export async function runEngineTurn({ engine, session, text: prompt, mode = "age
   }
   // A WorkMate tool can wait on the user (an approval, ask_user): Claude Code's MCP tool timeout is raised to match.
   const bridgeEnv = bridge && engine === "claude" ? { MCP_TOOL_TIMEOUT: String(3600_000) } : {};
-  const child = spawn(launch.cmd, [...launch.prefix, ...args], { cwd: session.workspace, env: { ...childEnv(), ...run.env, ...accountEnv, ...bridgeEnv }, stdio: [stdin == null ? "ignore" : "pipe", "pipe", "pipe"], detached: true });
-  if (stdin != null) { child.stdin.on("error", () => {}); if (keepStdinOpen) child.stdin.write(stdin); else child.stdin.end(stdin); }
+  const child = reused ? host.child : spawn(launch.cmd, [...launch.prefix, ...args], { cwd: session.workspace, env: { ...childEnv(), ...run.env, ...accountEnv, ...bridgeEnv }, stdio: [stdin == null ? "ignore" : "pipe", "pipe", "pipe"], detached: true });
+  if (!reused && stdin != null) { child.stdin.on("error", () => {}); if (keepStdinOpen) child.stdin.write(stdin); else child.stdin.end(stdin); }
   // An ACP engine (Antigravity): WorkMate's identity goes in as a system-prompt addition, its tools as the session's MCP
   // server, the engine's per-action questions become approval cards (or follow the run's one approval), and a resumed
   // conversation is loaded by id. When the turn's answer arrives, input is closed and the process ends.
   let acp = null;
-  // OpenCode's sub-agents (its `subagent` tool): each child session becomes a card under the call that started it
-  // (matched by its title, the call's description), its steps and text that card's own, never the main agent's
-  // (recorded 2026-11-23, test/fixtures/recorded/opencode-2.0.20-acp-subagent*.jsonl).
-  const subCalls = []; // the main agent's subagent calls in order: { id, description, prompt, agent, child }
-  const childCard = new Map(); // child session id -> card id
-  const acpChild = (p) => {
-    const cid = String(p.childSessionId || "");
-    if (!cid) return;
-    const subs = engineSubagents(st, engineEmit, { engine: label, argSummary });
-    let sub = childCard.get(cid);
-    if (!sub) {
-      const title = String(p.title || "");
-      const call = subCalls.find((c) => !c.child && c.description === title) || subCalls.find((c) => !c.child);
-      if (call) call.child = cid;
-      sub = call ? call.id : cid;
-      childCard.set(cid, sub);
-      subs.start(sub, { description: title || call?.description || "sub-agent", prompt: call?.prompt, kind: call?.agent });
-    }
-    if (p.type === "status") {
-      if (["completed", "failed", "interrupted"].includes(p.status)) subs.finish(sub, { status: p.status, ...(p.error ? { error: String(p.error.message || p.error) } : {}) });
-      return;
-    }
-    if (p.type === "update" && p.update && typeof p.update === "object") {
-      const u = { ...p.update };
-      if (p.title && typeof u.title === "string" && u.title.startsWith(`${p.title}: `)) u.title = u.title.slice(String(p.title).length + 2);
-      const c = subs.child(sub);
-      translateAcp(u, c.st, c.emit);
-    }
+  if (acpMode && !host) { host = acpHost({ engine, account: account?.id || null, label }); host.child = child; host.bridge = bridge; host.enforce = enforce; }
+  // This turn's view of the process: the cards' events and records go to this run.
+  if (host) { host.out = (ev) => engineEmit(ev); host.keep = (rec) => keepSubagent(session, rec); }
+  let turnKept = null; // resolves this turn's wait when the process is kept for background sub-agents
+  // The turn is over: the process ends, unless OpenCode sub-agents still work in the background (then it is kept).
+  const acpDone = () => {
+    if (host && engine === "opencode" && config.engineBackground !== false && !signal?.aborted && host.running() > 0 && turnKept) { turnKept(); return; }
+    try { child.stdin.end(); } catch { /* gone */ }
+    setTimeout(() => stop(), 3000).unref();
   };
-  if (acpMode) {
+  if (acpMode && reused) {
+    st.writeStarted = (id, p, tool) => writeStarted(st, id, p, tool);
+    st.writeEnded = (id) => writeEnded(st, id);
+    const approvedRun = mode === "agent" && (config.engineApproval === "full" || runApproved);
+    acp = host.acp;
+    acp.rebind({ st, emit: (ev) => engineEmit(ev), onNotice: (message) => emit({ type: "notice", message }), onDone: () => acpDone(),
+      onPermission: async (p) => { const tc = p.toolCall || {}; const opt = (kind) => (p.options || []).find((o) => o.kind === kind) || null; if (acpEffect(tc.kind) === "read") return opt("allow_once"); return approvedRun ? opt("allow_once") : opt("reject_once"); } });
+    acp.nextPrompt = `${engineReminder({ engineLabel: label, tools: mountTools })}${handoff}${prompt}`;
+    acp.nextSetup = { modeId: approvedRun ? ACP_WORK_MODE[engine] : "plan", modeVia: "config", model: config[`${engine}Model`] || null };
+  } else if (acpMode) {
     st.writeStarted = (id, p, tool) => writeStarted(st, id, p, tool);
     st.writeEnded = (id) => writeEnded(st, id);
     const approvedRun = mode === "agent" && (config.engineApproval === "full" || runApproved);
@@ -646,8 +722,8 @@ export async function runEngineTurn({ engine, session, text: prompt, mode = "age
       },
       hooks: {
         st, emit: (ev) => engineEmit(ev), onNotice: (message) => emit({ type: "notice", message }),
-        onDone: () => { try { child.stdin.end(); } catch { /* gone */ } setTimeout(() => stop(), 3000).unref(); },
-        onChild: (p) => acpChild(p),
+        onDone: () => acpDone(),
+        onChild: (p) => host.onChild(p),
         onPermission: async (p) => {
           const tc = p.toolCall || {};
           const opt = (kind) => (p.options || []).find((o) => o.kind === kind) || null;
@@ -699,26 +775,28 @@ export async function runEngineTurn({ engine, session, text: prompt, mode = "age
   let stopped = false;
   const stop = () => { if (stopped) return; stopped = true; killGroup("SIGTERM"); setTimeout(() => killGroup("SIGKILL"), KILL_GRACE_MS).unref(); };
   signal?.addEventListener("abort", stop, { once: true });
-  if (acp) { signal?.addEventListener("abort", () => acp.cancel(), { once: true }); acp.start().catch((err) => { st.error = err.message; stop(); }); }
+  if (host) { host.stop = stop; host.acp = acp; }
+  if (acp) { signal?.addEventListener("abort", () => acp.cancel(), { once: true }); (reused ? acp.next(acp.nextPrompt, acp.nextSetup) : acp.start()).catch((err) => { st.error = err.message; stop(); }); }
   // Limits are WorkMate's decisions and said as such; the engine's reply to being ended must not replace them (acp fail()).
   const maxMin = config.engineMaxMinutes || DEFAULT_MAX_MINUTES, idleMin = config.engineIdleMinutes || DEFAULT_IDLE_MINUTES;
-  let heard = Date.now();
+  const clock = host || { heard: Date.now() };
+  clock.heard = Date.now();
   const limit = setTimeout(() => { st.error = st.error || `WorkMate ended ${label}'s run at its ${maxMin}-minute limit (Settings → engineMaxMinutes). Its work so far is kept; say "continue" to go on.`; stop(); }, maxMin * 60000);
   const idle = setInterval(() => {
-    if (waiting.n > 0) { heard = Date.now(); return; }
-    if (Date.now() - heard > idleMin * 60000) { st.error = st.error || `${label} sent nothing for ${idleMin} minutes, so WorkMate ended the run as stalled. Its work so far is kept; say "continue" to go on.`; stop(); }
+    if (waiting.n > 0) { clock.heard = Date.now(); return; }
+    if (Date.now() - clock.heard > idleMin * 60000) { st.error = st.error || `${label} sent nothing for ${idleMin} minutes, so WorkMate ended the run as stalled. Its work so far is kept; say "continue" to go on.`; stop(); }
   }, Math.min(30000, idleMin * 60000)).unref();
   // A call to WorkMate's own tools is shown once, by WorkMate (with who allowed it); the engine's report of it is dropped.
   const bridged = new Set();
   const engineEmit = (ev) => {
     if (ev.type === "tool_call" && isBridgeToolName(ev.name)) { bridged.add(ev.id); return; }
-    if (acp && ev.type === "tool_call" && ev.name === "subagent") subCalls.push({ id: ev.id, description: String(ev.args?.description || ""), prompt: ev.args?.prompt, agent: ev.args?.agent });
+    if (host && ev.type === "tool_call" && ev.name === "subagent") host.subCalls.push({ id: ev.id, description: String(ev.args?.description || ""), prompt: ev.args?.prompt, agent: ev.args?.agent, background: ev.args?.background === true });
     if ((ev.type === "tool_result" || ev.type === "tool_info") && bridged.has(ev.id)) return;
     emit(ev);
   };
   let buf = "", stderr = "";
-  child.stdout.on("data", (d) => {
-    heard = Date.now();
+  if (!reused) child.stdout.on("data", (d) => {
+    clock.heard = Date.now();
     buf += d;
     let nl;
     while ((nl = buf.indexOf("\n")) >= 0) {
@@ -737,14 +815,29 @@ export async function runEngineTurn({ engine, session, text: prompt, mode = "age
       if (engine === "copilot" && e.type === "result") setTimeout(() => stop(), 4000).unref(); // the CLI can linger after its result (live run); end it, the turn is complete
     }
   });
-  child.stderr.on("data", (d) => { stderr = (stderr + d).slice(-4000); });
-  const exitCode = await new Promise((resolve) => { child.on("error", (err) => { st.error = err.message; resolve(-1); }); child.on("close", (code, sig) => resolve(code ?? (sig === "SIGKILL" ? 137 : sig))); });
-  bridge?.close();
+  if (!reused) child.stderr.on("data", (d) => { stderr = (stderr + d).slice(-4000); });
+  if (!reused && host) child.once("close", () => { if (!host.ended) host.shutdown("exited", host.running() ? `${label} ended while sub-agents were still working.` : undefined); });
+  const exitCode = await new Promise((resolve) => {
+    if (reused && (host.ended || child.exitCode !== null)) return resolve(child.exitCode ?? -1);
+    const onErr = (err) => { st.error = err.message; done(-1); };
+    const onClose = (code, sig) => done(code ?? (sig === "SIGKILL" ? 137 : sig));
+    const done = (v) => { child.off("error", onErr); child.off("close", onClose); turnKept = null; resolve(v); };
+    turnKept = () => done("kept");
+    child.on("error", onErr); child.on("close", onClose);
+  });
+  const kept = exitCode === "kept";
+  if (!kept) bridge?.close();
   clearTimeout(limit);
   clearInterval(idle);
   clearTimeout(bg.timer);
   signal?.removeEventListener("abort", stop);
   st.subtrack?.endAll(signal?.aborted ? "aborted" : "unknown");
+  if (host && !kept && !host.ended) { host.subSt.subtrack?.endAll(signal?.aborted ? "aborted" : "unknown"); host.ended = true; liveHosts.delete(session.id); }
+  if (kept) {
+    const n = host.running();
+    host.toBackground(session.id, { maxMin, idleMin });
+    emit({ type: "notice", message: `${label} goes on with ${n} sub-agent${n === 1 ? "" : "s"} in the background. You can keep talking to it; their cards update as they work, and their reports reach it.` });
+  }
   if (st.final) session.messages.push({ role: "assistant", content: st.final });
   // upto: how much of the conversation this engine has seen, so its next turn gets only what came after.
   if (st.sessionId) session.engineSession = { engine, account: account?.id || null, id: st.sessionId, upto: session.messages.length };

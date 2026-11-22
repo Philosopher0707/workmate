@@ -57,6 +57,7 @@ export function engineSubagents(st, emit, { engine = "The engine", argSummary = 
   };
   const t = {
     has: (sub) => subs.has(sub),
+    running() { let n = 0; for (const r of subs.values()) if (!r.final) n++; return n; },
     start(sub, info = {}) {
       const r = get(sub);
       if (info.description) r.description = String(info.description).slice(0, 300);
