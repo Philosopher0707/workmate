@@ -648,3 +648,27 @@ remove the file a test checks before it runs.
   not one spelling of the product.
 - Also found: a request for `//?x` threw in `new URL()` outside the handler's try and ended the daemon (any local
   program could stop WorkMate). Fixed and tested (security.test.js "a malformed request URL…").
+
+## 2026-11-23 · Background sub-agents for every agent (WorkMate's own, Claude Code), page and fake traps
+
+- **Page: events that arrive while a turn runs were dropped.** `onBackground` ignored background events while
+  `state.busy`, which was right for engines (their card events go to the turn's stream then) but WorkMate's own
+  background sub-agents start inside the turn and report only on the background stream: the slow card stayed on
+  "waiting". Rule now: a channel that is the only source of an event is never filtered by unrelated page state.
+  Caught by `scripts/ui-check-background-own.mjs`.
+- **Page: the end of a turn marked every card "not live"**, including ones still working in the background (no Stop).
+  Rows with `background` and a working status stay live.
+- **A window that opens mid-way needs the current state, not only new events.** The OpenCode sub-agent window got
+  only `sub` events after the turn, so it showed "sub-agent" instead of the name. `subtrack.announce()` re-sends each
+  working card when a process is kept.
+- **A fake that stops answering after its script hid nothing in test 1 and hung test 2.** The real CLI answers a
+  message whenever it comes; the replay fake now does too. Rule: a fake keeps the real program's liveness, not just
+  its recorded lines.
+- **Recorded before writing (Claude Code 2.1.311):** `--replay-user-messages` echoes each message (`isReplay: true`),
+  every turn starts with `system init`, and after a background agent ends the CLI starts its own follow-up (no echo).
+  That is how WorkMate tells the person's turn from the CLI's own.
+- **Owed: `test/wb2.test.js` "a summarized task still shows…" fails under full load (2 of the last 3 full runs) and
+  passes alone (3 of 3).** It builds run times from compaction times a few milliseconds apart; not changed here.
+- Evidence: 329 tests (328 + that flake), `test/background.test.js` and the two Claude Code tests mutation-checked
+  (each mutant failed or hung), three browser checks (10 + 9 + 24 ok), a live run on the configured free model
+  (background: true chosen by the model, 17 × 23 answered while both worked, follow-up turn with both reports).

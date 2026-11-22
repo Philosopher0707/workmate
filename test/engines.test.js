@@ -404,3 +404,68 @@ test("Copilot runs in the OS sandbox: an unapproved run cannot write the workspa
     assert.equal(fs.existsSync(elsewhere), false);
   } finally { delete process.env.FAKE_COPILOT_PROBE_FILE; delete process.env.FAKE_COPILOT_CALL_FILE; }
 });
+
+test("Claude Code background sub-agent: the turn ends, a message meanwhile goes to the same process, its own follow-up comes back as a turn", async () => {
+  const { setBackgroundSink, backgroundTasks } = await import("../src/background.js");
+  const bg = [], kept = [], reports = [];
+  setBackgroundSink({ event: (id, e) => bg.push({ id, e }), keep: (id, r) => kept.push({ id, r }), report: (id, r) => reports.push({ id, r }) });
+  const until = async (f, ms = 8000) => { const end = Date.now() + ms; while (Date.now() < end) { if (f()) return; await new Promise((r) => setTimeout(r, 20)); } throw new Error("timeout"); };
+  process.env.FAKE_BG_MS = "1500";
+  const s = Object.assign(createSession(dirs.workspace), { engine: "claude" });
+  const turn = async (text, extra = {}) => { const events = []; const outcome = await runTurn({ session: s, text, mode: "agent", config, emit: (e) => events.push(e), approve: async () => true, ask: async () => "", ...extra }); return { events, outcome }; };
+  try {
+    const t1 = await turn("REPLAY:claude-2.1.311-background-agent.jsonl");
+    assert.equal(t1.outcome, "completed");
+    assert.ok(call("fake-claude-call.json").args.includes("--replay-user-messages"));
+    assert.match(call("fake-claude-call.json").appendSystemPrompt, /<subagents>[\s\S]*run_in_background: true/, "Claude Code is told how to start long work in the background");
+    const pid = call("fake-claude-call.json").pid;
+    assert.equal(t1.events.filter((e) => e.type === "subagent").at(-1).status, "running", "the turn ended while the sub-agent works");
+    assert.match(t1.events.filter((e) => e.type === "notice").map((e) => e.message).join(" "), /in the background\. You can keep talking/);
+    assert.ok(backgroundTasks().includes(s.id));
+
+    // A message meanwhile: answered by the same process at once (the recorded answer), the sub-agent still working.
+    const t2 = await turn("While that runs: what is 17 x 23?");
+    assert.equal(t2.outcome, "completed");
+    assert.match(t2.events.filter((e) => e.type === "text").map((e) => e.delta).join(""), /391/);
+    assert.equal(call("fake-claude-call.json").pid, pid, "no new process");
+    assert.ok(backgroundTasks().includes(s.id), "still working in the background");
+
+    // The sub-agent ends on its card (live stream); the CLI's own follow-up is held and handed over as a report.
+    await until(() => reports.some(({ id, r }) => id === s.id && r.replay));
+    assert.ok(bg.some(({ id, e }) => id === s.id && e.type === "subagent" && ["completed", "error"].includes(e.status)), "the card followed it after the turn");
+    assert.ok(bg.some(({ id, e }) => id === s.id && e.type === "sub"), "its own steps reached its card");
+    assert.ok(!bg.some(({ e }) => e.type === "text"), "the main agent's text is never put on the cards' stream");
+    assert.equal(kept.length, 1, "its record is saved with the task");
+
+    // The follow-up turn shows what Claude Code said by itself, then the process ends (nothing left running).
+    const t3 = await turn("[From WorkMate, not from the user] …", { note: "background_reports" });
+    assert.equal(t3.outcome, "completed");
+    assert.match(t3.events.filter((e) => e.type === "text").map((e) => e.delta).join(""), /background agent did not finish/);
+    assert.match(getSession(s.id).messages.at(-1).content, /background agent did not finish/);
+    assert.deepEqual(backgroundTasks().filter((id) => id === s.id), []);
+  } finally { delete process.env.FAKE_BG_MS; }
+});
+
+test("Claude Code background: a message after its own follow-up shows that follow-up first, and the turn ends at the answer to the message", async () => {
+  const { setBackgroundSink, backgroundTasks } = await import("../src/background.js");
+  const reports = [];
+  setBackgroundSink({ event: () => {}, keep: () => {}, report: (id, r) => reports.push({ id, r }) });
+  const until = async (f, ms = 8000) => { const end = Date.now() + ms; while (Date.now() < end) { if (f()) return; await new Promise((r) => setTimeout(r, 20)); } throw new Error("timeout"); };
+  process.env.FAKE_BG_MS = "100";
+  const s = Object.assign(createSession(dirs.workspace), { engine: "claude" });
+  const turn = async (text) => { const events = []; const outcome = await runTurn({ session: s, text, mode: "agent", config, emit: (e) => events.push(e), approve: async () => true, ask: async () => "" }); return { events, outcome }; };
+  try {
+    assert.equal((await turn("REPLAY:claude-2.1.311-background-agent.jsonl")).outcome, "completed");
+    await until(() => reports.some(({ id }) => id === s.id));
+    const t2 = await turn("What is 17 x 23?");
+    assert.equal(t2.outcome, "completed");
+    const said = t2.events.filter((e) => e.type === "text").map((e) => e.delta).join("");
+    assert.match(said, /background agent did not finish[\s\S]*391/, "its own follow-up first, then the answer");
+    const msgs = getSession(s.id).messages.slice(-3).map((m) => [m.role, String(m.content).slice(0, 30)]);
+    assert.deepEqual(msgs.map((m) => m[0]), ["assistant", "user", "assistant"], "the follow-up is kept before the message it preceded");
+    assert.match(msgs[0][1], /background agent did not/, "its follow-up is in the history, not lost");
+    assert.match(msgs[2][1], /391/);
+    assert.equal(reports.find(({ id }) => id === s.id).r.ready(), false, "the held follow-up was shown, so no turn is started for it");
+    assert.deepEqual(backgroundTasks().filter((id) => id === s.id), []);
+  } finally { delete process.env.FAKE_BG_MS; }
+});

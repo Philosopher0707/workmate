@@ -58,6 +58,8 @@ export function engineSubagents(st, emit, { engine = "The engine", argSummary = 
   const t = {
     has: (sub) => subs.has(sub),
     running() { let n = 0; for (const r of subs.values()) if (!r.final) n++; return n; },
+    /** Say again what each working one is (its card), for a stream that starts now (the background one after a turn). */
+    announce() { for (const r of subs.values()) if (!r.final) emit({ ...card(r), status: "running", startedAt: new Date(r.started).toISOString(), ...(r.prompt ? { prompt: r.prompt } : {}), ...(r.kind ? { kind: r.kind } : {}) }); },
     start(sub, info = {}) {
       const r = get(sub);
       if (info.description) r.description = String(info.description).slice(0, 300);

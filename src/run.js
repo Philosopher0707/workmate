@@ -17,7 +17,8 @@ export const DEFAULT_SPEND = { taskUsd: 2, dayUsd: 5 }; // the owner's real runs
 const GROW = 1.5; // "continue" raises a task's limit by half
 
 /**
- * Run one top-level turn. o: { session, text, mode, config, emit, approve, ask, signal, chat, playbookStep, ... }.
+ * Run one top-level turn. o: { session, text, mode, config, emit, approve, ask, signal, chat, playbookStep, note, ... }
+ * (note: a message WorkMate wrote, by its kind, such as "background_reports": marked, never read as a command).
  * driverFor(session) → { label, prepare(o) → { config, ... }, run(ctx) → outcome }.
  */
 export async function runTask(o, driverFor) {
@@ -59,7 +60,7 @@ export async function runTask(o, driverFor) {
 
     // Slash commands (not inside a playbook step): action commands are finished here, prompt commands become the prompt.
     let text = rawText;
-    if (!playbookStep) {
+    if (!playbookStep && !o.note) {
       const cmd = parseCommand(rawText);
       if (cmd) {
         const r = await runCommand(cmd, { session, config, emit, chat: o.chat, signal: ac.signal, persist, approve: o.approve, ask: o.ask, runTurn: (x) => o.runTurn({ ...x, skipLedger: true }) }); // a playbook's steps are counted by this run
@@ -70,7 +71,7 @@ export async function runTask(o, driverFor) {
 
     if (session.messages.length === 0 && session.title === "New task") session.title = String(text).slice(0, 60);
     // A message WorkMate wrote (a playbook step, a command's expanded prompt) is marked, so the page never shows it as typed by the user.
-    const mark = playbookStep ? { by: "workmate", kind: "playbook_step" } : text !== rawText ? { by: "workmate", kind: "command", typed: String(rawText).slice(0, 200) } : null;
+    const mark = playbookStep ? { by: "workmate", kind: "playbook_step" } : o.note ? { by: "workmate", kind: o.note } : text !== rawText ? { by: "workmate", kind: "command", typed: String(rawText).slice(0, 200) } : null;
     session.messages.push({ role: "user", content: text, ...(mark ? { meta: mark } : {}) });
     noteUrls(session, text);
     persist();

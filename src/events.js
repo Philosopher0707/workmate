@@ -27,7 +27,7 @@ export const EVENT_SCHEMA = {
   subagent: { sub: S },                     // a sub-agent's card (queued, running, finished)
   sub: { sub: S, e: O },                    // an event inside a sub-agent (e is itself an event)
   // Sent by the daemon around a run (not by drivers):
-  user: { text: S },
+  user: { text: S },                        // optional note: the kind of message WorkMate wrote (never typed by the person)
   approval: { name: S },
   question: { question: S },
   notify: {},

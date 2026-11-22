@@ -81,3 +81,10 @@ The rounds before this rewrite (2026-11-09 … 2026-11-16) are in `knowledge/rou
   decides, and Plan/declined runs are read-only (plan mode plus the sandbox).
 - `session.allowedTools` keys: a WorkMate tool name, or `<engine>:<tool>` / `<engine>:run`; the page labels them.
 - Paused behind the kernel, now unblocked: `wb2-im`, `wb2-media`, `wb2-teams`; `wb2-lsp`; owner testing continues.
+
+## 2026-11-23 (later): background sub-agents for every agent that can (owner: "do this for other agents too")
+- Done: WorkMate's own `task` tool `background: true`; Claude Code kept process (`--replay-user-messages`, held own
+  follow-up); follow-up turns with the reports (daemon, max 3 in a row, none after Stop); `src/background.js` is the one
+  authority; `scripts/ui-check-background-own.mjs`. Design: `knowledge/subagent-window-design.md` D3.
+- Not possible headless: Codex, Copilot, Antigravity, CodeBuddy (one process per turn); cards and windows work.
+- Owed: wb2 flaky test under load; per-child stop for OpenCode; spend question from a background child stops it.

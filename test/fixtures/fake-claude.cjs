@@ -27,14 +27,45 @@ process.stdin.on("data", (d) => {
     const line = buf.slice(0, nl); buf = buf.slice(nl + 1);
     if (!line.trim()) continue;
     const m = JSON.parse(line);
-    if (m.type === "user" && prompt === null) { prompt = typeof m.message.content === "string" ? m.message.content : JSON.stringify(m.message.content); run(); }
+    if (m.type === "user" && replay) replay.message(m);
+    else if (m.type === "user" && prompt === null) { prompt = typeof m.message.content === "string" ? m.message.content : JSON.stringify(m.message.content); if (prompt.startsWith("REPLAY:")) startReplay(prompt.slice(7).trim().split(/\s/)[0], m); else run(); }
     else if (m.type === "control_response" && pending) { const p = pending; pending = null; p(m.response.response); }
   }
 });
+// REPLAY:<file>: a recording from test/fixtures/recorded/ played as the real CLI sent it (2.1.311 with
+// --replay-user-messages, 2026-11-23): the first turn up to its result; then the background sub-agent's lines, its
+// notification after FAKE_BG_MS and the CLI's own follow-up turn; a message sent meanwhile is answered at once with
+// the recorded answer (system init, its echo, the answer, a result). Ends when the input closes and all is played.
+let replay = null;
+function startReplay(file, first) {
+  const lines = fs.readFileSync(path.join(__dirname, "recorded", file), "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)).filter((e) => !e._sent);
+  const firstResult = lines.findIndex((e) => e.type === "result");
+  const echoes = lines.map((e, i) => (e.type === "user" && e.isReplay ? i : -1)).filter((i) => i >= 0);
+  const q0 = echoes[1] - (lines[echoes[1] - 1]?.subtype === "init" ? 1 : 0), q1 = lines.findIndex((e, i) => i > echoes[1] && e.type === "result");
+  const head = lines.slice(0, firstResult + 1), answer = lines.slice(q0, q1 + 1);
+  const rest = lines.slice(firstResult + 1).filter((_, i) => i + firstResult + 1 < q0 || i + firstResult + 1 > q1);
+  const inbox = [];
+  const echo = (m, e) => (e.type === "user" && e.isReplay ? { ...e, message: m.message } : e);
+  // Like the real CLI, a message after everything was played is still answered.
+  replay = { message: (m) => { if (replay.done) for (const a of answer) out(echo(m, a)); else inbox.push(m); }, done: false };
+  fs.writeFileSync("fake-claude-call.json", JSON.stringify({ args, prompt: `REPLAY:${file}`, pid: process.pid, cwd: process.cwd(), appendSystemPrompt: opt("--append-system-prompt") }));
+  (async () => {
+    for (const e of head) out(echo(first, e));
+    for (const e of rest) {
+      while (inbox.length) { const m = inbox.shift(); for (const a of answer) out(echo(m, a)); }
+      if (e.type === "system" && e.subtype === "task_notification") await new Promise((r) => setTimeout(r, Number(process.env.FAKE_BG_MS || 1500)));
+      while (inbox.length) { const m = inbox.shift(); for (const a of answer) out(echo(m, a)); }
+      out(e);
+      await new Promise((r) => setTimeout(r, 15));
+    }
+    replay.done = true;
+    if (inputEnded) process.exit(0);
+  })();
+}
 let inputEnded = false;
 // The real CLI keeps working after its input closes when background work is pending (recorded 2026-11-12); the
 // background scenarios do too, so a host that closes the input early is caught.
-process.stdin.on("end", () => { inputEnded = true; if (!/BACKGROUND|BGSTUCK/.test(prompt || "")) process.exit(0); });
+process.stdin.on("end", () => { inputEnded = true; if (replay) { if (replay.done) process.exit(0); return; } if (!/BACKGROUND|BGSTUCK/.test(prompt || "")) process.exit(0); });
 const ask = (tool, input) => new Promise((resolve) => {
   pending = resolve;
   out({ type: "control_request", request_id: `req-${tool}`, request: { subtype: "can_use_tool", tool_name: tool, display_name: tool, input } });

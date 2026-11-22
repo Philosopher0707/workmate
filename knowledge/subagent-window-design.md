@@ -51,10 +51,35 @@ It opens `/?task=<id>&sub=<sub>`: the same page in sub-agent mode, one column, n
 - A read-only turn (Plan, Ask, declined) is held by the OS sandbox the process was started in, so a kept process
   started without it is never reused for one: its sub-agents are ended (said on their cards) and the turn starts its
   own sandboxed process. (Not covered by a test yet: the fake engine cannot run inside the read-only sandbox.)
-- WorkMate's own loop and the other engines: their sub-agents still finish inside the turn for now (owed: a background
-  `task` for WorkMate's loop; Claude Code's background agents already keep the line open, bounded).
+- One authority for work that outlives its turn: `src/background.js` (which tasks have it, stop all or one, where its
+  events, records and reports go; the daemon sets the sink).
+
+**D3. Every agent that can (2026-11-23, owner: "do this for other agents too").**
+- WorkMate's own agent: the `task` tool takes `background: true`. The call returns at once and the turn ends; the
+  children go on (read-only, bounded by their turn limit and the task's spend limit, their cost written to the day's
+  ledger), each can be stopped from its card, and their events reach the cards and windows on the background stream.
+  Refused, and run inside the turn with the reason said, when nobody is present (automations), for a sub-agent in its
+  own worktree, or when off in Settings (`subagentBackground: false`).
+- Claude Code (2.1.311, recorded `test/fixtures/recorded/claude-2.1.311-background-agent.jsonl`): the Agent tool's
+  `run_in_background: true`. With `--replay-user-messages` the CLI echoes each message it takes (`isReplay: true`)
+  and starts every turn with `system init`; a message sent while a background agent works is answered at once; when
+  the agent ends, the CLI starts its own follow-up turn (init, no echo, its answer, result). WorkMate ends the turn
+  at a result with agents still pending and keeps the process (someone present, same permission mode); between turns
+  a sub-agent's lines go to its card and the main agent's own follow-up is held; a person's next message shows the
+  held follow-up first and ends at the result after its own echo; if nobody writes, the held follow-up is shown as a
+  follow-up turn. Background shell commands keep the old behaviour (the line stays open, bounded).
+- Follow-up turn: when a task's last background sub-agent ends and no turn runs, the daemon starts one turn, marked as
+  WorkMate's ("📬"), in the person's last mode: WorkMate's own agent gets the reports; OpenCode is told its sub-agents
+  finished (it holds the reports); Claude Code's held follow-up is replayed (nothing is sent to it). Not after the
+  person stopped the task (the reports then wait in the task for their next message), and at most 3 in a row without
+  the person (`backgroundFollowUp: false` turns them off; the reports then wait and the person is told).
+- Codex, Copilot CLI, Antigravity and CodeBuddy run one process per turn with no background sub-agents in their
+  headless modes, so their sub-agents finish inside the turn; their cards and windows work as for any engine.
 
 ## Not done here (written down, not hidden)
+
+- A spend-limit question from a background sub-agent after its turn has nobody to ask, so it stops (fail closed).
+- Claude Code's background sub-agents' permission questions between turns are refused (nobody to answer).
 
 - Stopping one OpenCode sub-agent from WorkMate: the protocol offers no per-child stop; stop the task.
 - Exact tokens per OpenCode sub-agent: not reported per child over ACP.

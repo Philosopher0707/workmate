@@ -10,7 +10,7 @@ import { BrowserSession, browserTools, findBrowser } from "./browser.js";
 import { Computer, computerTools } from "./computer.js";
 import { killShellGroups } from "./tools.js";
 import { stopAllJobs } from "./jobs.js";
-import { stopAllBackground } from "./engines.js";
+import { stopAllBackground } from "./background.js";
 import { registerSecret } from "./redact.js";
 import { registerAccountKeys } from "./accounts.js";
 import { journalRecorder } from "./journal.js";

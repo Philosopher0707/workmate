@@ -229,7 +229,7 @@ test("an engine silent past the idle limit is ended as stalled, said plainly", a
 // The main agent stays available while its sub-agents work (knowledge/subagent-window-design.md D2), from a recorded
 // run in which OpenCode started a sub-agent with background: true and answered at once.
 test("OpenCode background sub-agent: the turn ends with the input free, the card follows it after, the next turn reuses the process", async () => {
-  const { setBackgroundSink, backgroundTasks } = await import("../src/engines.js");
+  const { setBackgroundSink, backgroundTasks } = await import("../src/background.js");
   const bg = []; const kept = [];
   setBackgroundSink({ event: (id, e) => bg.push({ id, e }), keep: (id, r) => kept.push({ id, r }) });
   const oc = { ...config, opencodeBin: path.join(FIX, "fake-agy.cjs") };

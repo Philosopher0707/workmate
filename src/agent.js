@@ -21,6 +21,8 @@ import { worktreeOpen, worktreeClose } from "./worktree.js";
 import { accountFor, envFor, configFor } from "./accounts.js";
 import { argSummary } from "./journal.js";
 import { capTranscript, keepSubagent } from "./subagents.js";
+import { registerBackground, bgEvent, bgKeep, bgReport } from "./background.js";
+import { recordUsage } from "./usage.js";
 import { stuckWatch } from "./stuck.js";
 export { capTranscript, keepSubagent } from "./subagents.js";
 
@@ -75,16 +77,20 @@ export function mcpToTools(clients, rule = claudeToolRules()) {
  * The sub-agent tool. Children read and research only: they have no approver and cannot spawn. Nothing they do is
  * hidden: every task is announced (queued), each child's own events reach the page wrapped as `sub` events, each can be
  * stopped on its own (parent.controls, keyed by its sub id), and its transcript and report are kept with the task.
+ * With background: true the call returns at once and the turn can end (knowledge/subagent-window-design.md D2): the
+ * children go on under src/background.js (their events to open pages, records into the task), and their reports reach
+ * the main agent in a follow-up turn when the last one ends. Only for a person's task (someone to see the result), never
+ * for a sub-agent in its own worktree (its edits are asked of whoever is present, so it runs inside the turn).
  */
 function taskTool(parent) {
   return {
     name: "task",
     effect: "delegate", // asked only for isolation "worktree" (needsApproval); its sub-agents' own steps are asked as theirs
     access: "read",
-    description: "Delegate self-contained work to sub-agents. By default they run with read-only tools (files, web search, web fetch) and return their findings. Set isolation \"worktree\" on a task (agent mode, git repository) to let that sub-agent edit files and run commands in its own git worktree, away from the user's checkout; its changes come back as a branch you can merge with git. Pass several tasks to run them in parallel. Each prompt must contain everything the sub-agent needs; it does not see this conversation.",
+    description: "Delegate self-contained work to sub-agents. By default they run with read-only tools (files, web search, web fetch) and return their findings. Set isolation \"worktree\" on a task (agent mode, git repository) to let that sub-agent edit files and run commands in its own git worktree, away from the user's checkout; its changes come back as a branch you can merge with git. Pass several tasks to run them in parallel. Set background true for long research: the call returns at once, you tell the user what you started and end your turn (the user can keep talking to you), and their reports are sent to you when they finish; do not wait or poll. Each prompt must contain everything the sub-agent needs; it does not see this conversation.",
     parameters: {
       type: "object",
-      properties: { tasks: { type: "array", items: { type: "object", properties: { description: { type: "string" }, prompt: { type: "string" }, isolation: { type: "string", enum: ["worktree"], description: "worktree: the sub-agent may edit and run commands in its own git worktree" } }, required: ["description", "prompt"] }, minItems: 1, maxItems: 8 } },
+      properties: { tasks: { type: "array", items: { type: "object", properties: { description: { type: "string" }, prompt: { type: "string" }, isolation: { type: "string", enum: ["worktree"], description: "worktree: the sub-agent may edit and run commands in its own git worktree" } }, required: ["description", "prompt"] }, minItems: 1, maxItems: 8 }, background: { type: "boolean", description: "true: return at once; the reports are sent to you when the sub-agents finish" } },
       required: ["tasks"],
     },
     // One task sent the way other agents' task tools take it ({description, prompt}): seen 4 times in real tasks.
@@ -92,16 +98,25 @@ function taskTool(parent) {
     needsApproval: (a) => Array.isArray(a.tasks) && a.tasks.some((t) => t?.isolation === "worktree"),
     approvalName: (a) => (Array.isArray(a.tasks) && a.tasks.some((t) => t?.isolation === "worktree") ? "task_worktree" : "task"),
     normalize: (a) => (a.tasks === undefined && typeof a.prompt === "string" ? { tasks: [{ description: String(a.description || a.prompt.slice(0, 60)), prompt: a.prompt }] } : a),
-    run: async ({ tasks }, ctx) => {
+    run: async ({ tasks, background }, ctx) => {
       const results = new Array(tasks.length);
+      // In the background: allowed for a person's top-level task with read-only children; otherwise it runs here, said so.
+      const bgWhy = !background ? null : parent.config.subagentBackground === false ? "background sub-agents are off in Settings"
+        : !parent.ask || ctx.session.ephemeral ? "nobody is present to receive their reports" : tasks.some((t) => t?.isolation === "worktree") ? "a sub-agent in its own worktree runs inside the turn" : "";
+      const bg = background && bgWhy === "";
+      const taskId = ctx.session.id;
+      const out = bg ? (ev) => bgEvent(taskId, ev) : ctx.emit;
+      const keep = bg ? (rec) => bgKeep(taskId, rec) : (rec) => keepSubagent(ctx.session, rec);
+      const subStops = new Map(); // in the background: sub id -> stop, for the registry (the run's controls end with it)
       const parallel = Math.max(1, Math.min(8, Number(parent.config.subagentParallel) || 3));
       const subOf = (i) => `${ctx.callId || "task"}:${i}`;
-      const card = (i) => ({ type: "subagent", sub: subOf(i), call: ctx.callId, index: i, description: String(tasks[i].description).slice(0, 300) });
+      const card = (i) => ({ type: "subagent", sub: subOf(i), call: ctx.callId, index: i, description: String(tasks[i].description).slice(0, 300), ...(bg ? { background: true } : {}) });
       // A stop can come before a child starts (it is then never run) or while it runs (its own signal is aborted).
       const stopAsked = new Set();
       const running = new Map(); // index -> AbortController
       tasks.forEach((t, i) => {
-        parent.controls?.set(subOf(i), () => { stopAsked.add(i); running.get(i)?.abort(); return true; });
+        const stopOne = () => { stopAsked.add(i); running.get(i)?.abort(); return true; };
+        if (bg) subStops.set(subOf(i), stopOne); else parent.controls?.set(subOf(i), stopOne);
         ctx.emit({ ...card(i), status: "queued", prompt: String(t.prompt).slice(0, SUB_PROMPT_CHARS), parallel: Math.min(parallel, tasks.length) });
       });
       let next = 0;
@@ -132,7 +147,7 @@ function taskTool(parent) {
             ctx.signal?.addEventListener("abort", onParentAbort, { once: true });
             if (ctx.signal?.aborted) ac.abort();
             running.set(i, ac);
-            ctx.emit({ ...card(i), status: "running", startedAt: new Date(started).toISOString() });
+            out({ ...card(i), status: "running", startedAt: new Date(started).toISOString() });
             try {
               outcome = await runTurn({
                 session: child, text: tasks[i].prompt, mode: wt ? "agent" : "ask", depth: (parent.depth || 0) + 1,
@@ -148,9 +163,9 @@ function taskTool(parent) {
                   if (e.type === "turn") stats.turns++;
                   if (e.type === "tool_call") { stats.tools++; if (steps.length < 200) steps.push({ id: e.id, name: e.name, args: argSummary(e.name, e.args) }); }
                   if (e.type === "tool_result") { const st = steps.find((x) => x.id === e.id); if (st) Object.assign(st, { ok: e.ok, ms: e.ms }); }
-                  if (e.type === "usage") { stats.input += e.input || 0; stats.output += e.output || 0; if (typeof e.cost === "number") stats.cost = (stats.cost || 0) + e.cost; }
-                  if (e.type === "notice" && /retrying/.test(e.message)) ctx.emit({ ...e, message: `sub-agent ${i + 1}: ${e.message}` }); // the daemon logs model retries
-                  if (e.type !== "done") ctx.emit({ type: "sub", sub, e });
+                  if (e.type === "usage") { stats.input += e.input || 0; stats.output += e.output || 0; if (typeof e.cost === "number") stats.cost = (stats.cost || 0) + e.cost; if (bg) parent.budget?.add(e); } // the run's emit counts it inside the turn
+                  if (e.type === "notice" && /retrying/.test(e.message)) out({ ...e, message: `sub-agent ${i + 1}: ${e.message}` }); // the daemon logs model retries
+                  if (e.type !== "done") out({ type: "sub", sub, e });
                 },
               });
             } finally {
@@ -159,7 +174,7 @@ function taskTool(parent) {
             }
           }
           if (wt) { try { isolation = `\n\n${await worktreeClose(wt, { message: tasks[i].description, config: parent.config })}`; } catch (err) { isolation = `\n\n(Its worktree ${wt.dir} on branch ${wt.branch} could not be closed: ${err.message})`; } }
-          parent.controls?.delete(sub);
+          parent.controls?.delete(sub); subStops.delete(sub);
           const status = stopAsked.has(i) ? (wt || !tasks[i].isolation ? "stopped" : "error") : outcome;
           const final = child.messages.filter((m) => m.role === "assistant" && m.content).at(-1)?.content || answer.trim();
           const why = status === "stopped" ? `\n(stopped by the user ${stats.turns ? "before it finished" : "before it started"})` : errors.length ? `\n(${outcome}: ${errors.at(-1)})` : "";
@@ -170,13 +185,24 @@ function taskTool(parent) {
             turns: stats.turns, tools: stats.tools, usage: { input: stats.input, output: stats.output, ...(stats.cost !== null ? { cost: stats.cost } : {}) },
             ...(errors.length ? { error: errors.at(-1) } : {}), report: results[i].slice(0, SUB_REPORT_CHARS),
           };
-          keepSubagent(ctx.session, { ...record, type: undefined, prompt: String(tasks[i].prompt).slice(0, SUB_PROMPT_CHARS), steps, transcript: capTranscript(child.messages) });
-          ctx.emit(record);
+          keep({ ...record, type: undefined, prompt: String(tasks[i].prompt).slice(0, SUB_PROMPT_CHARS), steps, transcript: capTranscript(child.messages) });
+          out(record);
+          // After the turn, what it spent is not in the run's totals: it goes to the day's ledger itself.
+          if (bg) recordUsage({ session: taskId, engine: "workmate", mode: "background", input: stats.input, output: stats.output, ...(stats.cost !== null ? { cost: stats.cost } : {}) });
         }
       };
-      try { await Promise.all(Array.from({ length: Math.min(parallel, tasks.length) }, (_, w) => worker(w))); }
+      const all = () => Promise.all(Array.from({ length: Math.min(parallel, tasks.length) }, (_, w) => worker(w)));
+      if (bg) {
+        let stoppedAll = false; // the person stopped the task: the reports wait for their next message, no follow-up turn
+        const off = registerBackground(taskId, { label: "WorkMate", subs: subStops, stop: () => { stoppedAll = true; for (const s of [...subStops.values()]) s(); tasks.forEach((_, i) => stopAsked.add(i)); } });
+        all().catch((err) => { results.forEach((r, i) => { if (!r) results[i] = `## ${tasks[i].description} (error)\n${err.message}`; }); })
+          .finally(() => { off(); bgReport(taskId, { label: "WorkMate", text: results.join("\n\n"), ...(stoppedAll ? { stopped: true } : {}) }); });
+        return `Started ${tasks.length} sub-agent${tasks.length === 1 ? "" : "s"} in the background: ${tasks.map((t) => `"${String(t.description).slice(0, 80)}"`).join(", ")}. Tell the user what you started and end your turn now; their reports will be sent to you when they finish (do not wait or poll).`;
+      }
+      try { await all(); }
       finally { tasks.forEach((_, i) => parent.controls?.delete(subOf(i))); }
-      return results.join("\n\n");
+      const note = background && bgWhy ? `(Run inside this turn, not in the background: ${bgWhy}.)\n\n` : "";
+      return note + results.join("\n\n");
     },
   };
 }

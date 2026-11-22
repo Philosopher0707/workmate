@@ -627,7 +627,7 @@ function wmKind(m) {
 function wmNote(m, kind) {
   const text = Array.isArray(m.content) ? m.content.filter((p) => p.type === "text").map((p) => p.text).join("\n") : String(m.content || "");
   if (kind === "command") return add(`${esc(m.meta.typed)}<details class="small" style="margin-top:4px"><summary>expanded by WorkMate into this prompt</summary><pre style="white-space:pre-wrap">${esc(text)}</pre></details>`, "msg user");
-  const head = { claim_check: `🔎 WorkMate checked the answer: it named ${m.meta?.files ? `<code>${esc(m.meta.files)}</code>` : "files"}, which did not exist here, and asked the assistant to fix that.`, compaction: `📦 WorkMate summarized ${m.meta?.replaced ? `${esc(m.meta.replaced)} earlier messages` : "the earlier conversation"} to save room; the originals are archived${m.meta?.archive ? ` (${esc(m.meta.archive)})` : ""}.`, observation: `🖼 WorkMate passed ${Array.isArray(m.content) ? m.content.filter((p) => p.type === "image_url").length : 0} screenshot(s) from a tool to the assistant.`, playbook_step: "▶ Playbook step, sent by WorkMate:" }[kind] || "⚙ Sent by WorkMate:";
+  const head = { claim_check: `🔎 WorkMate checked the answer: it named ${m.meta?.files ? `<code>${esc(m.meta.files)}</code>` : "files"}, which did not exist here, and asked the assistant to fix that.`, compaction: `📦 WorkMate summarized ${m.meta?.replaced ? `${esc(m.meta.replaced)} earlier messages` : "the earlier conversation"} to save room; the originals are archived${m.meta?.archive ? ` (${esc(m.meta.archive)})` : ""}.`, background_reports: "📬 Sub-agents working in the background finished; WorkMate passed their reports to the assistant.", observation: `🖼 WorkMate passed ${Array.isArray(m.content) ? m.content.filter((p) => p.type === "image_url").length : 0} screenshot(s) from a tool to the assistant.`, playbook_step: "▶ Playbook step, sent by WorkMate:" }[kind] || "⚙ Sent by WorkMate:";
   return add(`${head}<details><summary>Show what the assistant was sent</summary><pre>${esc(text)}</pre></details>`, "wmnote");
 }
 
@@ -1231,7 +1231,8 @@ async function attachRun(id) {
   const r = await follow(res, { onUser: (e) => {
     renderSession({ ...state.session, messages: state.session.messages.slice(0, e.messageIndex) });
     if (!e.messageIndex) $("#log").innerHTML = "";
-    add(esc(e.text).replace(/\n/g, "<br>"), "msg user");
+    if (e.note) wmNote({ content: e.text, meta: { by: "workmate", kind: e.note } }, e.note);
+    else add(esc(e.text).replace(/\n/g, "<br>"), "msg user");
   } });
   await finishRun(r);
   if (r.reason === "not_running") renderSession(state.session);
@@ -1280,7 +1281,8 @@ async function follow(res, { onUser } = {}) {
     }
   } catch (err) { add(esc(err.message), "msg error"); }
   runbarStop();
-  for (const c of subcards.values()) for (const r of c.rows.values()) if (r.live) subRow(c, { sub: r.d.sub }, { live: false });
+  // A sub-agent still working in the background after the turn stays live (its Stop, its updates).
+  for (const c of subcards.values()) for (const r of c.rows.values()) if (r.live && !(r.d.background && ["queued", "running"].includes(r.d.status))) subRow(c, { sub: r.d.sub }, { live: false });
   if (reason && reason !== "not_running") runSummary({ reason, ms: Date.now() - live.t0, turns: live.turns, tools: live.steps, input: live.input, output: live.output, cost: live.cost, m: live.m });
   return { mode, completed, reason };
 }
@@ -1550,7 +1552,8 @@ function bgEvent(e) {
 }
 function onBackground(m) {
   if (SUB_VIEW) { if (m.session === SUB_QS.get("task")) state.subFeed?.(m.e); return; }
-  if (state.session?.id === m.session && !state.busy) bgEvent(m.e);
+  // Also during a turn: WorkMate's own background sub-agents start inside it, and their events come only this way.
+  if (state.session?.id === m.session) bgEvent(m.e);
   if (m.e.type === "subagent" && ENDED.includes(m.e.status)) refresh().catch(() => {});
 }
 async function liveStream(attempt = 0) {
@@ -1569,6 +1572,8 @@ async function liveStream(attempt = 0) {
         const e = JSON.parse(block.slice(6));
         if (e.type === "notify" && !SUB_VIEW) showNotification(e);
         else if (e.type === "bg") onBackground(e);
+        // WorkMate started a turn by itself (background sub-agents' reports): an open task follows it.
+        else if (e.type === "run_started" && !SUB_VIEW) { if (state.session?.id === e.session && !state.busy) openSession(e.session).catch(() => {}); else refresh().catch(() => {}); }
       }
     }
   } catch { /* daemon restarting: try again below */ }

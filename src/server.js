@@ -23,7 +23,8 @@ import { refreshVersions } from "./versions.js";
 import { checkModel } from "./llm.js";
 import { modelHealth } from "./models.js";
 import { usageSummary } from "./usage.js";
-import { detectEngines, setBackgroundSink, backgroundTasks, stopBackground } from "./engines.js";
+import { detectEngines } from "./engines.js";
+import { setBackgroundSink, backgroundTasks, hasBackground, stopBackground, stopBackgroundSub } from "./background.js";
 import { keepSubagent } from "./subagents.js";
 import { bridgeRequest, setBridgeUrl, clearBridgeUrl } from "./bridge.js";
 import { listAccounts, createAccount, updateAccount, removeAccount, checkAccount, openSignIn } from "./accounts.js";
@@ -98,7 +99,42 @@ export async function startServer({ workspace, config, port = 4317, host = "127.
       const stored = getSession(id);
       if (stored) { keepSubagent(stored, rec); saveSession(stored); }
     },
+    report: (id, r) => { const list = bgReports.get(id) || []; list.push(r); bgReports.set(id, list); deliverReports(id); },
   });
+  // When a task's last background sub-agent ends, its main agent gets a follow-up turn with their reports (WorkMate's
+  // own sub-agents: the reports themselves; an engine already holds them), in the mode the person last used. Not while
+  // a turn runs (then at its end); at most FOLLOW_UPS in a row without the person, after that the reports wait in the
+  // task for the person's next message and they are told.
+  const bgReports = new Map(); // task id -> [{ label, text }] not yet given to the main agent
+  const followUps = new Map(); // task id -> follow-up turns since the person's last message
+  const lastMode = new Map(); // task id -> the mode of the person's last message
+  const FOLLOW_UPS = 3;
+  function deliverReports(id, tries = 0) {
+    // A report whose content was already shown (a person's turn showed Claude Code's held follow-up) is dropped.
+    const list = (bgReports.get(id) || []).filter((r) => !r.ready || r.ready());
+    if (!list.length) { bgReports.delete(id); return; }
+    if (hasBackground(id) || runs.has(id)) return;
+    if (app.busy.has(id)) { if (tries < 120) setTimeout(() => deliverReports(id, tries + 1), 5000).unref(); return; } // a channel's run
+    const session = getSession(id);
+    if (!session) { bgReports.delete(id); return; }
+    bgReports.delete(id);
+    const texts = list.map((r) => r.text).filter(Boolean);
+    // Claude Code went on by itself (its follow-up is replayed, nothing is sent to it): the note says that.
+    const text = list.every((r) => r.replay) ? `[From WorkMate] ${list[0].label}'s sub-agents working in the background finished, and it went on by itself with their reports.`
+      : `[From WorkMate, not from the user] Your sub-agents working in the background have finished.${texts.length ? ` Their reports:\n\n${texts.join("\n\n")}\n\n` : " You have their reports. "}Continue the user's request with them, and tell the user what they found.`;
+    const n = followUps.get(id) || 0;
+    const stopped = list.some((r) => r.stopped);
+    if (stopped || n >= FOLLOW_UPS || app.config.backgroundFollowUp === false) {
+      session.messages.push({ role: "user", meta: { by: "workmate", kind: "background_reports" }, content: text });
+      saveSession(session);
+      if (!stopped) notify({ title: "Sub-agents finished", body: `“${session.title}”: their reports are kept in the task and reach the assistant with your next message.` });
+      return;
+    }
+    followUps.set(id, n + 1);
+    logEvent("info", "background_follow_up", { session: id, reports: list.length });
+    startRun(session, text, lastMode.get(id) || session.lastMode || "ask", { note: "background_reports" });
+    for (const l of liveListeners) l({ type: "run_started", session: id });
+  }
   const notify = async (msg) => {
     logEvent(msg.level === "warn" ? "warn" : "info", "notification", { title: msg.title, message: msg.body });
     for (const l of liveListeners) l({ type: "notify", ...msg });
@@ -115,7 +151,7 @@ export async function startServer({ workspace, config, port = 4317, host = "127.
 
   // Runs belong to the daemon, not to an HTTP response: closing or reloading the page leaves the run going,
   // and any page can attach to it again (GET /api/sessions/:id/events) and replay what it missed.
-  function startRun(session, text, mode, { attended = true, approver } = {}) {
+  function startRun(session, text, mode, { attended = true, approver, note } = {}) {
     // controls: stop functions for this run's sub-agents, keyed by their sub id (POST .../subagents/:sub/stop).
     const run = { ac: new AbortController(), events: [], listeners: new Set(), done: false, session, controls: new Map() };
     const subTail = new Map(); // sub id -> that sub-agent's newest kept event, so its streamed text is merged too
@@ -168,12 +204,12 @@ export async function startServer({ workspace, config, port = 4317, host = "127.
       logEvent("info", "session_rebound", { session: session.id, from, to: app.workspace });
       push({ type: "notice", message: `This task was started in ${from}. It now works in the folder you chose, ${app.workspace}.` });
     }
-    push({ type: "user", text, mode, messageIndex: session.messages.length, at: new Date().toISOString() });
+    push({ type: "user", text, mode, messageIndex: session.messages.length, at: new Date().toISOString(), ...(note ? { note } : {}) });
     runs.set(session.id, run);
     // Unattended runs (automations) get no approver and nobody to ask, so anything that changes things is refused.
-    run.promise = app.runTurn({ session, text, mode, emit: push, signal: run.ac.signal, controls: run.controls, ...(attended ? { approve, ask } : approver ? { approve: approver } : {}) })
+    run.promise = app.runTurn({ session, text, mode, emit: push, signal: run.ac.signal, controls: run.controls, ...(note ? { note } : {}), ...(attended ? { approve, ask } : approver ? { approve: approver } : {}) })
       .catch((err) => { push({ type: "error", message: err.message }); push({ type: "done", reason: "error" }); return "error"; })
-      .finally(() => { run.done = true; runs.delete(session.id); for (const l of run.listeners) l(null); });
+      .finally(() => { run.done = true; runs.delete(session.id); for (const l of run.listeners) l(null); setImmediate(() => deliverReports(session.id)); });
     return run;
   }
 
@@ -452,6 +488,7 @@ export async function startServer({ workspace, config, port = 4317, host = "127.
           let sub = "";
           try { sub = decodeURIComponent(parts[4] || ""); } catch { /* bad escape */ }
           const stop = sub.length <= 200 ? runs.get(id)?.controls.get(sub) : null;
+          if (!stop && sub.length <= 200 && stopBackgroundSub(id, sub)) return json(res, 200, { ok: true, stopped: true }); // one working after its turn
           return stop ? json(res, 200, { ok: true, stopped: stop() }) : json(res, 404, { error: "no such sub-agent is running in this task" });
         }
         if (req.method === "GET" && action === "events") {
@@ -465,6 +502,7 @@ export async function startServer({ workspace, config, port = 4317, host = "127.
           const { text, mode = "agent" } = await readBody(req);
           if (typeof text !== "string" || !text.trim()) return json(res, 400, { error: "text is required" });
           if (!MODES.includes(mode)) return json(res, 400, { error: "unknown mode" });
+          followUps.delete(session.id); lastMode.set(session.id, mode); session.lastMode = mode;
           return attach(res, startRun(session, text, mode));
         }
       }

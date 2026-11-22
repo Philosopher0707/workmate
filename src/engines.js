@@ -12,6 +12,7 @@ import { engineGuidelinesParts, engineReminder, contextHandoff } from "./prompt.
 import { createAcpClient, acpMcpServers, translateAcp } from "./acp.js";
 import { openBridge, rebindBridge, bridgeAvailable, isBridgeToolName, BRIDGE_SERVER, BRIDGE_TOOLS } from "./bridge.js";
 import { engineSubagents, keepSubagent } from "./subagents.js";
+import { registerBackground, bgEvent, bgKeep, bgReport } from "./background.js";
 import { argSummary } from "./journal.js";
 import { sandboxedCommand, sandboxAvailable } from "./sandbox.js";
 import { resolveInWorkspace } from "./tools.js";
@@ -22,24 +23,33 @@ const KILL_GRACE_MS = 3000;
 // eight busy OpenCode runs mid-work on 2026-11-22 (each had a step under a minute before the cut).
 const DEFAULT_MAX_MINUTES = 240;
 const DEFAULT_IDLE_MINUTES = 30;
-const HOST_GRACE_MS = 5000; // a kept process ends this long after its last background sub-agent
+const HOST_GRACE_MS = 5000;
+// How each engine that can be kept between turns starts a sub-agent in the background (told in its guidelines).
+const BACKGROUND_HOW = { opencode: "the subagent tool's background: true", claude: "the Agent tool's run_in_background: true" }; // a kept process ends this long after its last background sub-agent
 
 // The main agent stays available while its sub-agents work (knowledge/subagent-window-design.md D2): when an OpenCode
-// turn ends with sub-agents still running in the background, its process is kept for that task, their events go to
-// the background sink (the page's live stream), and the task's next turn is sent to the same process and session.
-const liveHosts = new Map(); // task id -> host
-let backgroundSink = { event: () => {}, keep: () => {} };
-/** Where kept processes' events and sub-agent records go between turns: { event(taskId, ev), keep(taskId, record) }. */
-export function setBackgroundSink(sink) { backgroundSink = { ...backgroundSink, ...sink }; }
-/** Tasks with sub-agents still working after their turn ended. */
-export const backgroundTasks = () => [...liveHosts.keys()];
-export function stopBackground(taskId, why = "stopped") { const h = liveHosts.get(taskId); if (!h) return false; h.shutdown(why); return true; }
-export function stopAllBackground(why = "quit") { for (const h of [...liveHosts.values()]) h.shutdown(why); }
+// turn ends with sub-agents still running in the background, its process is kept for that task (registered in
+// src/background.js, which stops and lists it), their events go to open pages, and the task's next turn is sent to the
+// same process and session. When the last one ends, the main agent gets a follow-up turn (bgReport).
+const liveHosts = new Map(); // task id -> kept host, for the next turn to reuse
 
-/** One ACP process's lasting state: its sub-agent cards (OpenCode child sessions) and where their events go. */
-function acpHost({ engine, account, label }) {
+// Claude Code's background work as it reports it (2.1.311, recorded 2026-11-12 and 2026-11-23): task_started with
+// is_backgrounded (task_type local_agent for a sub-agent, local_bash for a command), task_notification when it ends,
+// background_tasks_changed with what is still running.
+function trackBackground(bg, e) {
+  if (e.type !== "system") return;
+  if (e.subtype === "task_started" && e.task_id && e.is_backgrounded) { bg.pending.add(e.task_id); bg.known.add(e.task_id); if (e.task_type === "local_agent" || e.subagent_type) bg.agents.add(e.task_id); }
+  if (e.subtype === "task_notification" && bg.known.has(e.task_id)) { bg.pending.delete(e.task_id); bg.notified++; }
+  if (e.subtype === "background_tasks_changed" && Array.isArray(e.tasks)) { const now = new Set(e.tasks.map((t) => t.task_id)); for (const t of bg.pending) if (!now.has(t)) bg.pending.delete(t); }
+}
+const agentsPending = (bg) => [...bg.pending].some((t) => bg.agents.has(t));
+
+/** One engine process's lasting state across turns (OpenCode over ACP, Claude Code over stream-json): its sub-agent
+ * cards and where their events go. */
+function engineHost({ engine, account, label }) {
   const h = { engine, account, label, child: null, acp: null, bridge: null, heard: Date.now(), ended: false, kept: false, taskId: null,
-    subCalls: [], childCard: new Map(), out: () => {}, keep: () => {}, timers: [], stop: () => {} };
+    subCalls: [], childCard: new Map(), out: () => {}, keep: () => {}, timers: [], stop: () => {},
+    stream: false, line: null, queue: [], queueReady: false, agentSubs: new Map(), bg: { pending: new Set(), known: new Set(), agents: new Set(), notified: 0, timer: null, said: false } };
   h.subSt = { tools: new Map(), onSubDone: (rec) => h.keep(rec) };
   h.subs = () => engineSubagents(h.subSt, (ev) => h.out(ev), { engine: label, argSummary });
   h.running = () => h.subSt.subtrack?.running() || 0;
@@ -63,7 +73,7 @@ function acpHost({ engine, account, label }) {
     if (p.type === "status") {
       if (["completed", "failed", "interrupted"].includes(p.status)) {
         subs.finish(sub, { status: p.status, ...(p.error ? { error: String(p.error.message || p.error) } : {}) });
-        if (h.kept && h.running() === 0) { clearTimeout(h.grace); h.grace = setTimeout(() => h.shutdown("done"), HOST_GRACE_MS); h.grace.unref?.(); }
+        if (h.kept && h.running() === 0) { clearTimeout(h.grace); h.grace = setTimeout(() => { const id = h.taskId; h.shutdown("done"); bgReport(id, { label, text: "" }); }, HOST_GRACE_MS); h.grace.unref?.(); }
       }
       return;
     }
@@ -74,11 +84,32 @@ function acpHost({ engine, account, label }) {
       translateAcp(u, c.st, c.emit);
     }
   };
+  // Claude Code between turns: a sub-agent's lines go to its card; the main agent's own lines (its follow-up turn when
+  // the work reports back: system init, assistant, result, recorded 2026-11-23) are held for the next turn, and once
+  // that follow-up has ended with nothing left running, the main agent gets a turn to show it (bgReport, replay).
+  // Questions it asks meanwhile are refused: nobody is there to answer them.
+  h.bgLine = (e) => {
+    if (e.type === "control_request") {
+      const r = e.request || {};
+      const response = r.subtype === "can_use_tool" ? { behavior: "deny", message: "Nobody is present in WorkMate to approve this while the work goes on in the background." } : {};
+      try { h.child.stdin.write(JSON.stringify({ type: "control_response", response: { subtype: "success", request_id: e.request_id, response } }) + "\n"); } catch { /* gone */ }
+      return;
+    }
+    trackBackground(h.bg, e);
+    const sub = e.parent_tool_use_id || (e.type === "system" && /^task_/.test(e.subtype || "") ? e.tool_use_id : null);
+    if (sub) { try { translate(engine, e, h.bgSt, (ev) => h.out(ev)); } catch { /* a line we do not understand */ } return; }
+    if (e.type === "system" && e.subtype !== "init") return;
+    h.queue.push(e);
+    if (e.type === "result" && !agentsPending(h.bg)) { h.queueReady = true; bgReport(h.taskId, { label, text: "", replay: true, ready: () => h.queueReady && h.queue.length > 0 }); }
+  };
   // Between turns: events to the sink, records saved with the task, WorkMate's tools without anyone to ask.
   h.toBackground = (taskId, { maxMin, idleMin }) => {
     h.kept = true; h.taskId = taskId;
-    h.out = (ev) => backgroundSink.event(taskId, ev);
-    h.keep = (rec) => backgroundSink.keep(taskId, rec);
+    h.out = (ev) => bgEvent(taskId, ev);
+    h.keep = (rec) => bgKeep(taskId, rec);
+    h.unregister = registerBackground(taskId, { label, stop: (why) => h.shutdown(why) });
+    if (h.stream) { h.bgSt = { tools: new Map(), subtrack: h.subSt.subtrack, agentSubs: h.agentSubs }; h.line = h.bgLine; }
+    h.subSt.subtrack?.announce(); // a page or window that opens now learns each card from the background stream
     if (h.bridge) rebindBridge(h.bridge.token, { approve: null, ask: null, emit: h.out, signal: undefined });
     h.acp?.rebind({ st: { tools: new Map(), final: "", outcome: null, error: null }, emit: () => {}, onDone: () => {} });
     liveHosts.set(taskId, h);
@@ -87,7 +118,7 @@ function acpHost({ engine, account, label }) {
     for (const t of h.timers) t.unref?.();
   };
   // A new turn takes the kept process back.
-  h.resume = () => { h.kept = false; if (h.taskId && liveHosts.get(h.taskId) === h) liveHosts.delete(h.taskId); clearTimeout(h.grace); for (const t of h.timers) { clearTimeout(t); clearInterval(t); } h.timers = []; };
+  h.resume = () => { h.kept = false; h.unregister?.(); h.unregister = null; if (h.taskId && liveHosts.get(h.taskId) === h) liveHosts.delete(h.taskId); clearTimeout(h.grace); for (const t of h.timers) { clearTimeout(t); clearInterval(t); } h.timers = []; };
   h.shutdown = (why, message) => {
     if (h.ended) return;
     h.ended = true; h.resume();
@@ -269,7 +300,7 @@ export function engineArgs(id, { mode, config, resumeId, prompt, workspace, guid
     // permission (control_request can_use_tool, the SDK host protocol), and WorkMate shows its approval card.
     const perm = mode !== "agent" ? "plan" : full ? "bypassPermissions" : "default";
     return {
-      args: ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--permission-mode", perm, "--permission-prompt-tool", "stdio", ...(guidelines ? ["--append-system-prompt", guidelines] : []), ...(mcp ? ["--mcp-config", mcp.file, "--allowedTools", `mcp__${BRIDGE_SERVER}`] : []), ...(config.claudeModel ? ["--model", config.claudeModel] : []), ...(resumeId ? ["--resume", resumeId] : [])],
+      args: ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--replay-user-messages", "--permission-mode", perm, "--permission-prompt-tool", "stdio", ...(guidelines ? ["--append-system-prompt", guidelines] : []), ...(mcp ? ["--mcp-config", mcp.file, "--allowedTools", `mcp__${BRIDGE_SERVER}`] : []), ...(config.claudeModel ? ["--model", config.claudeModel] : []), ...(resumeId ? ["--resume", resumeId] : [])],
       stdin: JSON.stringify({ type: "user", message: { role: "user", content: prompt } }) + "\n", keepStdinOpen: true,
     };
   }
@@ -599,7 +630,7 @@ export function translate(id, e, st, emit) {
  * The engine driver: runs one turn of a task on an engine. The run kernel (src/run.js) has already added the user's
  * message and records what changes; this returns the outcome and never emits "done" or "changes".
  */
-export async function runEngineTurn({ engine, session, text: prompt, mode = "agent", config = {}, emit = () => {}, signal, persist = () => {}, account = null, accountEnv = {}, approve = null, ask = null, workmateTools = null, recorder = null }) {
+export async function runEngineTurn({ engine, session, text: prompt, mode = "agent", config = {}, emit = () => {}, signal, persist = () => {}, account = null, accountEnv = {}, approve = null, ask = null, workmateTools = null, recorder = null, note = null }) {
   const run = resolveCommand(engine, config);
   if (!run) {
     const msg = `${ENGINES[engine]?.label || engine} is not installed (or not found). Install it, or set its path in Settings → Engines.`;
@@ -630,7 +661,7 @@ export async function runEngineTurn({ engine, session, text: prompt, mode = "age
   // starts and closed when it exits, so a run that never starts leaves no open door.
   const overAcp = engine === "antigravity" && config.antigravityProtocol !== "print";
   const mountTools = Boolean(workmateTools && MOUNTS_TOOLS.has(engine) && (engine !== "antigravity" || overAcp) && session.workspace && bridgeAvailable());
-  const built = engineGuidelinesParts({ workspace: session.workspace, mode, config, engineLabel: label, tools: mountTools, projectFile: engine === "antigravity", backgroundSubagents: engine === "opencode" && config.engineBackground !== false && mode === "agent" });
+  const built = engineGuidelinesParts({ workspace: session.workspace, mode, config, engineLabel: label, tools: mountTools, projectFile: engine === "antigravity", backgroundSubagents: config.engineBackground !== false && mode === "agent" && (approve || engine === "opencode") ? BACKGROUND_HOW[engine] || false : false });
   const guidelines = built.text;
   const allowed = new Set(session.allowedTools || []);
   const remember = (key) => { allowed.add(key); session.allowedTools = [...allowed]; };
@@ -653,11 +684,14 @@ export async function runEngineTurn({ engine, session, text: prompt, mode = "age
   // Time spent waiting on the person (an approval, ask_user) is not the engine being silent.
   const waiting = { n: 0 };
   const waitsOnPerson = (f) => f && (async (...a) => { waiting.n++; try { return await f(...a); } finally { waiting.n--; } });
-  // A task whose OpenCode process was kept for background sub-agents: this turn goes to that process and session.
-  let host = engine === "opencode" && config.engineBackground !== false ? liveHosts.get(session.id) || null : null;
+  // A task whose OpenCode or Claude Code process was kept for background sub-agents: this turn goes to that process.
+  const keepable = (engine === "opencode" || engine === "claude") && config.engineBackground !== false;
+  const claudePerm = mode !== "agent" ? "plan" : "default"; // a kept Claude Code process keeps the permission mode it started with
+  let host = keepable ? liveHosts.get(session.id) || null : null;
   if (host && (host.ended || host.account !== (account?.id || null))) { host.shutdown("replaced"); host = null; }
   // A read-only turn is held by the OS sandbox the process was started in: a process started without it is not reused
   // for one (its sub-agents are ended, said on their cards), and the turn starts its own sandboxed process.
+  if (host && host.stream && host.perm !== claudePerm) { host.shutdown("stopped", `${label}'s background sub-agents were ended: this turn is in ${mode === "agent" ? "Agent" : mode === "plan" ? "Plan" : "Ask"} mode, and their process was started in another.`); host = null; }
   if (host && host.enforce !== enforce) { host.shutdown("stopped", `${label}'s background sub-agents were ended: this turn must be read-only, and their process was not started that way.`); host = null; }
   const reused = Boolean(host);
   if (reused) host.resume();
@@ -684,7 +718,11 @@ export async function runEngineTurn({ engine, session, text: prompt, mode = "age
   // server, the engine's per-action questions become approval cards (or follow the run's one approval), and a resumed
   // conversation is loaded by id. When the turn's answer arrives, input is closed and the process ends.
   let acp = null;
-  if (acpMode && !host) { host = acpHost({ engine, account: account?.id || null, label }); host.child = child; host.bridge = bridge; host.enforce = enforce; }
+  if (acpMode && !host) { host = engineHost({ engine, account: account?.id || null, label }); host.child = child; host.bridge = bridge; host.enforce = enforce; }
+  // Claude Code with someone present: one process can take later turns, so it can be kept for background sub-agents.
+  if (engine === "claude" && keepable && !host && keepStdinOpen && approve) { host = engineHost({ engine, account: account?.id || null, label }); Object.assign(host, { child, bridge, enforce, stream: true, perm: claudePerm }); }
+  // Claude Code's sub-agent cards live with the process, so a card started in one turn is followed in the next.
+  if (host?.stream) { host.subs(); st.subtrack = host.subSt.subtrack; st.agentSubs = host.agentSubs; }
   // This turn's view of the process: the cards' events and records go to this run.
   if (host) { host.out = (ev) => engineEmit(ev); host.keep = (rec) => keepSubagent(session, rec); }
   let turnKept = null; // resolves this turn's wait when the process is kept for background sub-agents
@@ -760,9 +798,12 @@ export async function runEngineTurn({ engine, session, text: prompt, mode = "age
   // then starts a follow-up turn when the work reports back, ending with another result. Its input must stay open
   // until then: closed at the first result, the follow-up's permission questions failed ("Stream closed", recorded
   // 2026-11-12). Bounded: past the wait the input is closed anyway and the run ends.
-  const bg = { pending: new Set(), known: new Set(), notified: 0, timer: null, said: false };
+  const bg = host?.bg || { pending: new Set(), known: new Set(), agents: new Set(), notified: 0, timer: null, said: false };
+  bg.notified = 0; bg.said = false;
   const endInput = () => { clearTimeout(bg.timer); try { child.stdin.end(); } catch { /* gone */ } };
   const onResult = () => {
+    // Sub-agents still working in the background, someone present: the turn ends and the process is kept (D2).
+    if (host?.stream && turnKept && !signal?.aborted && agentsPending(bg)) { clearTimeout(bg.timer); turnKept(); return; }
     const more = bg.pending.size > 0 || bg.notified > 0;
     bg.notified = 0;
     if (!more) return endInput();
@@ -794,6 +835,32 @@ export async function runEngineTurn({ engine, session, text: prompt, mode = "age
     if ((ev.type === "tool_result" || ev.type === "tool_info") && bridged.has(ev.id)) return;
     emit(ev);
   };
+  // One line of a stream engine's output, in this turn. On a reused Claude Code process, lines before this turn's
+  // message comes back (isReplay: --replay-user-messages) are its own follow-up turn, shown here but not ending the
+  // turn; the result after the echo does.
+  let echoed = !reused;
+  const onLine = (e) => {
+    if (e.type === "control_request") { answerControl(e); return; }
+    // Only work run in the background starts a follow-up turn; a foreground sub-agent reports inside its own turn.
+    trackBackground(bg, e);
+    if (!echoed && e.type === "user" && e.isReplay) {
+      echoed = true;
+      if (st.final) { session.messages.splice(-1, 0, { role: "assistant", content: st.final }); st.final = ""; } // its follow-up came before this message
+    }
+    try { translate(engine, e, st, engineEmit); } catch { /* a line we do not understand */ }
+    if (keepStdinOpen && e.type === "result" && echoed) onResult();
+    if (engine === "copilot" && e.type === "result") setTimeout(() => stop(), 4000).unref(); // the CLI can linger after its result (live run); end it, the turn is complete
+  };
+  if (host?.stream) host.line = onLine;
+  // A reused Claude Code process: what it said by itself meanwhile is shown first. A follow-up turn WorkMate started
+  // for it (note) is just that; a person's turn then sends their message.
+  if (reused && host.stream) {
+    const held = host.queue.splice(0), followUp = note === "background_reports" && host.queueReady;
+    host.queueReady = false;
+    if (followUp) echoed = true;
+    for (const e of held) onLine(e);
+    if (!followUp) { try { child.stdin.write(stdin); } catch { /* gone: the close below ends the turn */ } }
+  }
   let buf = "", stderr = "";
   if (!reused) child.stdout.on("data", (d) => {
     clock.heard = Date.now();
@@ -805,14 +872,8 @@ export async function runEngineTurn({ engine, session, text: prompt, mode = "age
       let e;
       try { e = JSON.parse(line); } catch { continue; }
       if (acp) { acp.feed(e); continue; }
-      if (e.type === "control_request") { answerControl(e); continue; }
-      // Only work run in the background starts a follow-up turn; a foreground sub-agent reports inside its own turn.
-      if (e.type === "system" && e.subtype === "task_started" && e.task_id && e.is_backgrounded) { bg.pending.add(e.task_id); bg.known.add(e.task_id); }
-      if (e.type === "system" && e.subtype === "task_notification" && bg.known.has(e.task_id)) { bg.pending.delete(e.task_id); bg.notified++; }
-      if (e.type === "system" && e.subtype === "background_tasks_changed" && Array.isArray(e.tasks)) { const now = new Set(e.tasks.map((t) => t.task_id)); for (const t of bg.pending) if (!now.has(t)) bg.pending.delete(t); }
-      try { translate(engine, e, st, engineEmit); } catch { /* a line we do not understand */ }
-      if (keepStdinOpen && e.type === "result") onResult();
-      if (engine === "copilot" && e.type === "result") setTimeout(() => stop(), 4000).unref(); // the CLI can linger after its result (live run); end it, the turn is complete
+      if (host?.stream) { host.line(e); continue; } // this turn's onLine, or the background reader between turns
+      onLine(e);
     }
   });
   if (!reused) child.stderr.on("data", (d) => { stderr = (stderr + d).slice(-4000); });
@@ -831,7 +892,7 @@ export async function runEngineTurn({ engine, session, text: prompt, mode = "age
   clearInterval(idle);
   clearTimeout(bg.timer);
   signal?.removeEventListener("abort", stop);
-  st.subtrack?.endAll(signal?.aborted ? "aborted" : "unknown");
+  if (!kept) st.subtrack?.endAll(signal?.aborted ? "aborted" : "unknown"); // kept: Claude Code's cards are the process's, still working
   if (host && !kept && !host.ended) { host.subSt.subtrack?.endAll(signal?.aborted ? "aborted" : "unknown"); host.ended = true; liveHosts.delete(session.id); }
   if (kept) {
     const n = host.running();
