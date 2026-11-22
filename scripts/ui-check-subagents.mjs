@@ -25,6 +25,7 @@ const b = new BrowserSession({ headless: true, profileDir: path.join(root, "prof
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const until = async (js, ms = 15000) => { const end = Date.now() + ms; while (Date.now() < end) { if (await b.evaluate(js)) return true; await sleep(100); } throw new Error("timeout " + js); };
 let ok = true;
+let w = null; // the sub-agent window (a second browser)
 const check = (name, got, want) => { const pass = JSON.stringify(got) === JSON.stringify(want); ok &&= pass; console.log(pass ? "ok  " : "FAIL", name, pass ? "" : JSON.stringify(got)); };
 const row = (d) => `[...document.querySelectorAll('.srow')].find((r) => r.querySelector('.sdesc').textContent === '${d}')`;
 try {
@@ -37,6 +38,20 @@ try {
   await until(`${row("alpha research")}.querySelector('.slog .tool')`);
   await b.evaluate(`${row("alpha research")}.querySelector('[data-watch]').click()`);
   check("watching alpha shows its own step", await b.evaluate(`${row("alpha research")}.querySelector('.slog .tool .what').textContent`), "Read alpha.txt");
+  // Open in window (knowledge/subagent-window-design.md D1): the button asks for the sub-agent's own page; that page,
+  // opened in a second browser while the run goes on, shows the same sub-agent live and then its report.
+  await b.evaluate(`window.__opened = []; window.open = (u, n) => { window.__opened.push([u, n]); return null; }; ${row("beta research")}.querySelector('[data-win]').click()`);
+  const [winUrl, winName] = (await b.evaluate(`JSON.stringify(window.__opened[0])`)).length ? JSON.parse(await b.evaluate(`JSON.stringify(window.__opened[0])`)) : [];
+  const betaSub = await b.evaluate(`${row("beta research")}.dataset.sub`);
+  const taskId = await b.evaluate(`state.session.id`);
+  check("Open in window asks for the sub-agent's page, one window per sub-agent", [winUrl, /^wmsub_/.test(winName)], [`/?task=${encodeURIComponent(taskId)}&sub=${encodeURIComponent(betaSub)}`, true]);
+  const alphaSub = await b.evaluate(`${row("alpha research")}.dataset.sub`);
+  w = new BrowserSession({ headless: true, profileDir: path.join(root, "profile-w") });
+  await w.navigate(`${srv.url.replace(/\/$/, "")}/?task=${encodeURIComponent(taskId)}&sub=${encodeURIComponent(alphaSub)}`);
+  const wuntil = async (js, ms = 15000) => { const end = Date.now() + ms; while (Date.now() < end) { if (await w.evaluate(js)) return true; await sleep(100); } throw new Error("timeout (window) " + js); };
+  await wuntil(`document.querySelectorAll('.srow').length === 1 && !!document.querySelector('.srow .slog .tool')`);
+  check("the window shows only that sub-agent, opened, with its step", await w.evaluate(`[document.querySelector('.sdesc').textContent, document.querySelector('.slog .tool .what').textContent, !document.querySelector('#sessions'), !document.querySelector('[data-win]')]`), ["alpha research", "Read alpha.txt", true, true]);
+  check("the window is named after the sub-agent", await w.evaluate(`document.title`), "🤖 alpha research · WorkMate");
   check("the child's step is not in the main log", await b.evaluate(`[...document.querySelectorAll('#log > .tool .what')].map((x) => x.textContent)`), ["Delegated 2 tasks to sub-agents"]);
   check("Stop is offered for a running sub-agent", await b.evaluate(`!${row("beta research")}.querySelector('[data-stop]').hidden`), true);
   await b.evaluate(`${row("beta research")}.querySelector('[data-stop]').click()`);
@@ -46,6 +61,14 @@ try {
   check("alpha done with its numbers", await b.evaluate(`${row("alpha research")}.querySelector('.sstat').textContent + ' | ' + /2 turns · 1 step/.test(${row("alpha research")}.querySelector('.snums').textContent)`), "done | true");
   check("its report is what the main agent received, as text", await b.evaluate(`${row("alpha research")}.querySelector('.sreport .msg').textContent.includes('report alpha: <b>bold</b> facts')`), true);
   check("run summary line", await b.evaluate(`/^✓ Finished in/.test(document.querySelector('.runsum').textContent)`), true);
+  await wuntil(`!document.querySelector('.sreport').hidden`);
+  check("the window gets the report when the sub-agent ends", await w.evaluate(`[document.querySelector('.sstat').textContent, document.querySelector('.sreport .msg').textContent.includes('report alpha: <b>bold</b> facts')]`), ["done", true]);
+  await w.navigate(`${srv.url.replace(/\/$/, "")}/?task=${encodeURIComponent(taskId)}&sub=${encodeURIComponent(alphaSub)}`);
+  await wuntil(`!!document.querySelector('.srow .slog .tool') && !document.querySelector('.sreport').hidden`);
+  check("reopened after the run, the window shows the kept record", await w.evaluate(`[document.querySelector('.sstat').textContent, document.querySelector('.slog .tool .what').textContent, document.querySelector('.sprompt pre').textContent]`), ["done", "Read alpha.txt", "find alpha"]);
+  await w.navigate(`${srv.url.replace(/\/$/, "")}/?task=${encodeURIComponent(taskId)}&sub=nope`);
+  await wuntil(`/nothing of it was kept/.test(document.body.textContent)`);
+  check("an unknown sub-agent says so", true, true);
   check("status bar gone after the run", await b.evaluate(`document.querySelector('#runbar').classList.contains('on')`), false);
 
   // After a reload: the same card from history, transcripts on demand.
@@ -72,5 +95,5 @@ try {
   await b.evaluate(`[...document.querySelectorAll('#ctxBody .ctx-sec')].find((d) => d.textContent.includes('Your memory files')).open = true`);
   check("the memory section shows the exact text sent", await b.evaluate(`[...document.querySelectorAll('#ctxBody .ctx-sec')].find((d) => d.textContent.includes('Your memory files')).querySelector('pre').textContent.includes('Reports go in out/.')`), true);
   if (process.env.SHOT) fs.writeFileSync(process.env.SHOT, Buffer.from(await b.screenshot?.() || "", "base64"));
-} finally { await b.close(); await srv.close(); await stub.close(); fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); }
+} finally { await w?.close(); await b.close(); await srv.close(); await stub.close(); fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); }
 process.exit(ok ? 0 : 1);

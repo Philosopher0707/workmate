@@ -300,7 +300,9 @@ export async function startServer({ workspace, config, port = 4317, host = "127.
   });
 
   const server = http.createServer(async (req, res) => {
-    const url = new URL(req.url, `http://${req.headers.host}`);
+    // A request line URL cannot throw out of the handler: "//?x" or a bad Host header once ended the daemon (2026-11-23).
+    let url;
+    try { url = new URL(req.url, "http://127.0.0.1"); } catch { return json(res, 400, { error: "bad request URL" }); }
     try {
       // Host check blocks DNS rebinding; the token blocks cross-site requests.
       if (!/^(127\.0\.0\.1|localhost)(:\d+)?$/.test(req.headers.host || "")) return json(res, 403, { error: "bad host" });

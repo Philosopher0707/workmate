@@ -9,7 +9,7 @@ import os from "node:os";
 import path from "node:path";
 import { childPath } from "./config.js";
 import { engineGuidelinesParts, engineReminder, contextHandoff } from "./prompt.js";
-import { createAcpClient, acpMcpServers } from "./acp.js";
+import { createAcpClient, acpMcpServers, translateAcp } from "./acp.js";
 import { openBridge, bridgeAvailable, isBridgeToolName, BRIDGE_SERVER, BRIDGE_TOOLS } from "./bridge.js";
 import { engineSubagents, keepSubagent } from "./subagents.js";
 import { argSummary } from "./journal.js";
@@ -18,7 +18,10 @@ import { resolveInWorkspace } from "./tools.js";
 
 const HOME = os.homedir();
 const KILL_GRACE_MS = 3000;
-const DEFAULT_MAX_MINUTES = 60;
+// An engine run ends when it has been silent too long (stalled), or at the overall limit. A fixed 60-minute limit cut
+// eight busy OpenCode runs mid-work on 2026-11-22 (each had a step under a minute before the cut).
+const DEFAULT_MAX_MINUTES = 240;
+const DEFAULT_IDLE_MINUTES = 30;
 // After Claude Code's result, how long the line stays open for a background task's follow-up turn (bounded).
 const BACKGROUND_WAIT_MS = 10 * 60000;
 
@@ -570,9 +573,12 @@ export async function runEngineTurn({ engine, session, text: prompt, mode = "age
   // What the engine is handed, as the page shows it: WorkMate's guidelines, the conversation it had not seen, the message.
   session.lastPrompt = { at: new Date().toISOString(), engine: label, mode, system: guidelines, memory: built.memory, handoff, prompt: String(prompt).slice(0, 4000), readOnly: !runApproved && mode === "agent" ? (enforce ? "enforced" : "asked") : mode !== "agent" ? "mode" : false };
   emit({ type: "context", engine: label, system: [{ tag: "workmate_guidelines", chars: guidelines.length }, ...(handoff ? [{ tag: "workmate_context", chars: handoff.length }] : [])], memory: built.memory, skills: [], tools: mountTools ? BRIDGE_TOOLS.map((n) => `workmate.${n}`) : [], deferred: [], messages: 1, omitted: 0, imagesDropped: 0, chars: guidelines.length + handoff.length + prompt.length });
+  // Time spent waiting on the person (an approval, ask_user) is not the engine being silent.
+  const waiting = { n: 0 };
+  const waitsOnPerson = (f) => f && (async (...a) => { waiting.n++; try { return await f(...a); } finally { waiting.n--; } });
   let bridge = null;
   if (mountTools) {
-    try { bridge = openBridge({ session, mode, workspace: session.workspace, config, emit, approve, ask, signal, label, execute: workmateTools.execute, toolsForMode: workmateTools.toolsForMode }); }
+    try { bridge = openBridge({ session, mode, workspace: session.workspace, config, emit, approve: waitsOnPerson(approve), ask: waitsOnPerson(ask), signal, label, execute: workmateTools.execute, toolsForMode: workmateTools.toolsForMode }); }
     catch (err) { emit({ type: "notice", message: `WorkMate's own tools could not be given to ${label} this time: ${err.message}` }); }
   }
   const { args, stdin, keepStdinOpen, acp: acpMode } = engineArgs(engine, { mode, config, resumeId, prompt: handoff + prompt, workspace: session.workspace, guidelines, runApproved, mcp: bridge, reminder: engineReminder({ engineLabel: label, tools: mountTools }) });
@@ -592,6 +598,35 @@ export async function runEngineTurn({ engine, session, text: prompt, mode = "age
   // server, the engine's per-action questions become approval cards (or follow the run's one approval), and a resumed
   // conversation is loaded by id. When the turn's answer arrives, input is closed and the process ends.
   let acp = null;
+  // OpenCode's sub-agents (its `subagent` tool): each child session becomes a card under the call that started it
+  // (matched by its title, the call's description), its steps and text that card's own, never the main agent's
+  // (recorded 2026-11-23, test/fixtures/recorded/opencode-2.0.20-acp-subagent*.jsonl).
+  const subCalls = []; // the main agent's subagent calls in order: { id, description, prompt, agent, child }
+  const childCard = new Map(); // child session id -> card id
+  const acpChild = (p) => {
+    const cid = String(p.childSessionId || "");
+    if (!cid) return;
+    const subs = engineSubagents(st, engineEmit, { engine: label, argSummary });
+    let sub = childCard.get(cid);
+    if (!sub) {
+      const title = String(p.title || "");
+      const call = subCalls.find((c) => !c.child && c.description === title) || subCalls.find((c) => !c.child);
+      if (call) call.child = cid;
+      sub = call ? call.id : cid;
+      childCard.set(cid, sub);
+      subs.start(sub, { description: title || call?.description || "sub-agent", prompt: call?.prompt, kind: call?.agent });
+    }
+    if (p.type === "status") {
+      if (["completed", "failed", "interrupted"].includes(p.status)) subs.finish(sub, { status: p.status, ...(p.error ? { error: String(p.error.message || p.error) } : {}) });
+      return;
+    }
+    if (p.type === "update" && p.update && typeof p.update === "object") {
+      const u = { ...p.update };
+      if (p.title && typeof u.title === "string" && u.title.startsWith(`${p.title}: `)) u.title = u.title.slice(String(p.title).length + 2);
+      const c = subs.child(sub);
+      translateAcp(u, c.st, c.emit);
+    }
+  };
   if (acpMode) {
     st.writeStarted = (id, p, tool) => writeStarted(st, id, p, tool);
     st.writeEnded = (id) => writeEnded(st, id);
@@ -612,6 +647,7 @@ export async function runEngineTurn({ engine, session, text: prompt, mode = "age
       hooks: {
         st, emit: (ev) => engineEmit(ev), onNotice: (message) => emit({ type: "notice", message }),
         onDone: () => { try { child.stdin.end(); } catch { /* gone */ } setTimeout(() => stop(), 3000).unref(); },
+        onChild: (p) => acpChild(p),
         onPermission: async (p) => {
           const tc = p.toolCall || {};
           const opt = (kind) => (p.options || []).find((o) => o.kind === kind) || null;
@@ -640,7 +676,7 @@ export async function runEngineTurn({ engine, session, text: prompt, mode = "age
     // A question a sub-agent asks says so: the card names it (the request carries the sub-agent's id).
     const sub = r.agent_id && st.agentSubs?.get(r.agent_id);
     const who = (sub && st.subtrack?.label(sub)) || (r.agent_id ? `${label}'s sub-agent` : null);
-    const answer = await approve({ id: e.request_id, name: `${label} · ${r.display_name || r.tool_name}`, key, effect: engineEffect(engine, r.tool_name), args: r.input || {}, ...(who ? { who } : {}) });
+    const answer = await waitsOnPerson(approve)({ id: e.request_id, name: `${label} · ${r.display_name || r.tool_name}`, key, effect: engineEffect(engine, r.tool_name), args: r.input || {}, ...(who ? { who } : {}) });
     if (answer === "always") remember(key);
     reply(answer === true || answer === "always" ? { behavior: "allow", updatedInput: r.input } : { behavior: "deny", message: "The user declined this action in WorkMate. Adapt rather than retrying it unchanged." });
   };
@@ -664,16 +700,25 @@ export async function runEngineTurn({ engine, session, text: prompt, mode = "age
   const stop = () => { if (stopped) return; stopped = true; killGroup("SIGTERM"); setTimeout(() => killGroup("SIGKILL"), KILL_GRACE_MS).unref(); };
   signal?.addEventListener("abort", stop, { once: true });
   if (acp) { signal?.addEventListener("abort", () => acp.cancel(), { once: true }); acp.start().catch((err) => { st.error = err.message; stop(); }); }
-  const limit = setTimeout(() => { st.error = `stopped after ${config.engineMaxMinutes || DEFAULT_MAX_MINUTES} minutes`; stop(); }, (config.engineMaxMinutes || DEFAULT_MAX_MINUTES) * 60000);
+  // Limits are WorkMate's decisions and said as such; the engine's reply to being ended must not replace them (acp fail()).
+  const maxMin = config.engineMaxMinutes || DEFAULT_MAX_MINUTES, idleMin = config.engineIdleMinutes || DEFAULT_IDLE_MINUTES;
+  let heard = Date.now();
+  const limit = setTimeout(() => { st.error = st.error || `WorkMate ended ${label}'s run at its ${maxMin}-minute limit (Settings → engineMaxMinutes). Its work so far is kept; say "continue" to go on.`; stop(); }, maxMin * 60000);
+  const idle = setInterval(() => {
+    if (waiting.n > 0) { heard = Date.now(); return; }
+    if (Date.now() - heard > idleMin * 60000) { st.error = st.error || `${label} sent nothing for ${idleMin} minutes, so WorkMate ended the run as stalled. Its work so far is kept; say "continue" to go on.`; stop(); }
+  }, Math.min(30000, idleMin * 60000)).unref();
   // A call to WorkMate's own tools is shown once, by WorkMate (with who allowed it); the engine's report of it is dropped.
   const bridged = new Set();
   const engineEmit = (ev) => {
     if (ev.type === "tool_call" && isBridgeToolName(ev.name)) { bridged.add(ev.id); return; }
+    if (acp && ev.type === "tool_call" && ev.name === "subagent") subCalls.push({ id: ev.id, description: String(ev.args?.description || ""), prompt: ev.args?.prompt, agent: ev.args?.agent });
     if ((ev.type === "tool_result" || ev.type === "tool_info") && bridged.has(ev.id)) return;
     emit(ev);
   };
   let buf = "", stderr = "";
   child.stdout.on("data", (d) => {
+    heard = Date.now();
     buf += d;
     let nl;
     while ((nl = buf.indexOf("\n")) >= 0) {
@@ -696,6 +741,7 @@ export async function runEngineTurn({ engine, session, text: prompt, mode = "age
   const exitCode = await new Promise((resolve) => { child.on("error", (err) => { st.error = err.message; resolve(-1); }); child.on("close", (code, sig) => resolve(code ?? (sig === "SIGKILL" ? 137 : sig))); });
   bridge?.close();
   clearTimeout(limit);
+  clearInterval(idle);
   clearTimeout(bg.timer);
   signal?.removeEventListener("abort", stop);
   st.subtrack?.endAll(signal?.aborted ? "aborted" : "unknown");

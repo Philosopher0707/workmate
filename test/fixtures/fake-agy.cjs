@@ -63,6 +63,15 @@ if (args[0] === "acp") {
     }
     return { stopReason: "end_turn", usage: { inputTokens: 120, outputTokens: 30, thoughtTokens: 5, totalTokens: 155 } };
   }
+  let replayRest = null;
+  const play = async (part, id, sessionId) => {
+    for (const l of part) {
+      await new Promise((r) => setTimeout(r, 5));
+      if (l.method === "session/update") send({ method: l.method, params: { ...l.params, sessionId } });
+      else if (l.method) send({ method: l.method, params: { ...l.params, rootSessionId: sessionId, parentSessionId: l.params.parentSessionId === l.params.rootSessionId ? sessionId : l.params.parentSessionId } });
+      else if (l.result?.stopReason) send({ id, result: l.result });
+    }
+  };
   let buf = "";
   process.stdin.on("data", async (d) => {
     buf += d; let i;
@@ -70,6 +79,7 @@ if (args[0] === "acp") {
       const line = buf.slice(0, i); buf = buf.slice(i + 1); if (!line.trim()) continue;
       const m = JSON.parse(line);
       if (m.id !== undefined && !m.method) { waiting.get(m.id)?.(m); continue; }
+      if (m.method === "initialize") { rec.caps = m.params?.clientCapabilities || {}; save(); }
       if (m.method === "initialize") send({ id: m.id, result: { protocolVersion: 1, agentCapabilities: { loadSession: true }, agentInfo: { name: "Antigravity ACP Server", version: "1.5.9" } } });
       else if (m.method === "session/new") { rec.new = m.params; save(); send({ id: m.id, result: { sessionId: "acp-sess-1", modes: { currentModeId: "default", availableModes: [{ id: "default" }, { id: "plan" }] }, ...(process.env.FAKE_ACP_MODELS ? { configOptions: [{ id: "model", currentValue: "openrouter/qwen/qwen4-max", options: [{ value: "openrouter/qwen/qwen4-max", name: "openrouter/Qwen4 Max" }, { value: "opencode/big-pickle", name: "opencode/Big Pickle" }, { value: "opencode/deepseek-v4.1-flash-free", name: "opencode/DeepSeek V4.1 Flash Free" }, { value: "nvidia/deepseek-ai/deepseek-v4.1-flash", name: "nvidia/DeepSeek V4.1 Flash" }] }] } : {}) } }); }
       else if (m.method === "session/load") {
@@ -82,6 +92,23 @@ if (args[0] === "acp") {
       else if (m.method === "session/set_mode") { rec.mode = m.params.modeId; save(); send({ id: m.id, result: {} }); }
       else if (m.method === "session/set_config_option") { if (m.params.configId === "mode") rec.mode = m.params.value; else rec.model = m.params.value; save(); send({ id: m.id, result: {} }); }
       else if (m.method === "session/prompt" && /AUTHFAIL/.test(JSON.stringify(m.params.prompt))) { rec.prompt = m.params.prompt.map((p) => p.text).join(""); save(); send({ id: m.id, error: { code: -32000, message: "Authentication required: provider authentication required" } }); }
+      // REPLAY:<file> plays a recorded OpenCode turn (test/fixtures/recorded): its updates and sub-agent notifications,
+      // then its answer to the prompt; with "second prompt" in the file, the next prompt gets the part after it.
+      else if (m.method === "session/prompt" && /REPLAY:[\w.-]+/.test(JSON.stringify(m.params.prompt))) {
+        const file = JSON.stringify(m.params.prompt).match(/REPLAY:([\w.-]+)/)[1];
+        rec.prompt = m.params.prompt.map((p) => p.text).join(""); save();
+        const lines = require("fs").readFileSync(require("path").join(__dirname, "recorded", file), "utf8").trim().split("\n").map((l) => JSON.parse(l));
+        const cut = lines.findIndex((l) => l.rec === "second prompt");
+        const part = cut < 0 ? lines : lines.slice(0, cut);
+        replayRest = cut < 0 ? null : lines.slice(cut + 1);
+        play(part, m.id, m.params.sessionId);
+      }
+      else if (m.method === "session/prompt" && replayRest) { const part = replayRest; replayRest = null; play(part, m.id, m.params.sessionId); }
+      // STALL: the turn never ends; ended by a signal, it answers the open prompt as OpenCode does (2026-11-22).
+      else if (m.method === "session/prompt" && /STALL/.test(JSON.stringify(m.params.prompt))) {
+        process.on("SIGTERM", () => { send({ id: m.id, error: { code: -32603, message: "Internal error: Internal service failure", data: { service: "session" } } }); setTimeout(() => process.exit(0), 50); });
+        setInterval(() => {}, 1000);
+      }
       else if (m.method === "session/prompt") { const text = m.params.prompt.map((p) => p.text).join(""); turn(m.params.sessionId, text).then((r) => send({ id: m.id, result: r })); }
       else if (m.method === "session/cancel") { rec.cancelled = true; save(); }
       else if (m.id !== undefined) send({ id: m.id, error: { code: -32601, message: "unknown " + m.method } });

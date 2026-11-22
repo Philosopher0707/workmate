@@ -167,6 +167,10 @@ pre.mem { white-space: pre-wrap; background: var(--code); padding: 10px; border-
 .tool .lbl { font-size: 11px; color: var(--muted); margin-top: 4px; }
 .thinking { font-size: 12.5px; color: var(--muted); margin: 4px 0; } .thinking pre { white-space: pre-wrap; font-size: 12px; max-height: 200px; overflow: auto; }
 .subcard { background: var(--panel); }
+body.subview { display: block; height: 100vh; overflow: hidden; }
+.svmain { height: 100vh; overflow-y: auto; max-width: 920px; margin: 0 auto; padding: 16px; box-sizing: border-box; }
+.svmain .subcard { margin-top: 8px; } .svmain .srow .shead { font-size: 15px; } .svtask { margin-bottom: 4px; }
+.srow [data-win] { margin-left: 10px; }
 .subcard .schead { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; margin-bottom: 4px; }
 .srow { border-top: 1px solid var(--line); padding: 6px 0; } .srow:first-child { border-top: 0; }
 .shead { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; font-size: 13px; }
@@ -334,6 +338,7 @@ const TOKEN = "__WORKMATE_TOKEN__";
 const FILE_KEY = "__WORKMATE_FILE_KEY__"; // read-only key for file links; the API token never goes in a URL
 const desktop = window.workmateDesktop || null;
 const $ = (s) => document.querySelector(s);
+const SUB_VIEW = (() => { const q = new URLSearchParams(location.search); return Boolean(q.get("task") && q.get("sub")); })();
 const api = async (p, opts = {}) => {
   const r = await fetch(p, { ...opts, headers: { "content-type": "application/json", "x-workmate-token": TOKEN, ...(opts.headers || {}) } });
   if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || r.statusText);
@@ -516,11 +521,13 @@ function subRow(c, d, { live } = {}) {
   if (!r) {
     const el = document.createElement("div");
     el.className = "srow"; el.dataset.sub = d.sub;
-    el.innerHTML = `<div class="shead"><span class="sdot"></span><span class="sdesc"></span><span class="sstat"></span><span class="snow"></span><span class="snums"></span><span><button class="link" data-watch>Watch</button><button class="link" data-stop hidden title="Stop this sub-agent only; the others and the main agent go on">Stop</button></span></div><div class="sbody" hidden><details class="sprompt"><summary class="small">What it was asked</summary><pre></pre></details><div class="slog"></div><details class="sreport" hidden><summary class="small">Report: exactly what the main agent received</summary><div class="msg"></div></details><div class="small snote"></div></div>`;
+    el.innerHTML = `<div class="shead"><span class="sdot"></span><span class="sdesc"></span><span class="sstat"></span><span class="snow"></span><span class="snums"></span><span><button class="link" data-watch>Watch</button><button class="link" data-win title="Open this sub-agent in its own window; this one stays as it is">Open in window</button><button class="link" data-stop hidden title="Stop this sub-agent only; the others and the main agent go on">Stop</button></span></div><div class="sbody" hidden><details class="sprompt"><summary class="small">What it was asked</summary><pre></pre></details><div class="slog"></div><details class="sreport" hidden><summary class="small">Report: exactly what the main agent received</summary><div class="msg"></div></details><div class="small snote"></div></div>`;
     c.el.querySelector(".srows").appendChild(el);
     r = { el, d: {}, tools: new Map(), cur: null, buf: "", live: false, loaded: false };
     c.rows.set(d.sub, r);
     el.querySelector("[data-watch]").onclick = () => watchSub(c, r);
+    el.querySelector("[data-win]").onclick = () => openSubWindow(r);
+    if (SUB_VIEW) el.querySelector("[data-win]").remove();
     el.querySelector("[data-stop]").onclick = () => stopSub(r);
   }
   Object.assign(r.d, Object.fromEntries(Object.entries(d).filter(([, v]) => v !== undefined && v !== null)));
@@ -540,6 +547,13 @@ function subRow(c, d, { live } = {}) {
   if (!["queued", "running"].includes(x.status)) el.querySelector(".snote").textContent = "";
   drawSubProgress(c);
   return r;
+}
+/** A sub-agent in its own window (knowledge/subagent-window-design.md D1); one window per sub-agent, reused. */
+function openSubWindow(r) {
+  if (!state.session) return;
+  const name = `wmsub_${String(r.d.sub).replace(/[^A-Za-z0-9_-]/g, "_").slice(-60)}`;
+  const w = window.open(`/?task=${encodeURIComponent(state.session.id)}&sub=${encodeURIComponent(r.d.sub)}`, name, "width=860,height=900");
+  w?.focus?.();
 }
 async function watchSub(c, r) {
   const body = r.el.querySelector(".sbody");
@@ -1544,6 +1558,61 @@ async function liveStream(attempt = 0) {
   } catch { /* daemon restarting: try again below */ }
   setTimeout(() => liveStream(attempt + 1), Math.min(30000, 1000 * 2 ** Math.min(attempt, 5)));
 }
+/** The sub-agent window: that one card, opened, alone on the page; live from the task's run stream, then from its kept
+ * record. Reopened, it attaches again; a sub-agent still working after the turn keeps it updating (background stream). */
+async function subWindow(task, sub) {
+  document.body.className = "subview";
+  document.body.innerHTML = `<main id="log" class="svmain"><div class="small svtask"></div></main><button id="jump" hidden></button>`;
+  document.title = "Sub-agent · WorkMate";
+  let c = null, r = null;
+  const ensure = (d = {}) => {
+    if (!c) { c = subCard(d.call || sub, { engine: d.engine, host: $("#log") }); }
+    r = subRow(c, { sub, ...d, type: undefined });
+    const body = r.el.querySelector(".sbody"); if (body.hidden) { body.hidden = false; r.el.querySelector("[data-watch]").remove(); }
+    document.title = `🤖 ${r.d.description || "Sub-agent"} · WorkMate`;
+    return r;
+  };
+  const feed = (e) => {
+    if (e.type === "subagent" && e.sub === sub) { ensure(e); subRow(c, { sub, ...e, type: undefined }, { live: true }); }
+    else if (e.type === "sub" && e.sub === sub) { ensure(); subEvent(e); }
+  };
+  state.subFeed = feed;
+  try { const t = await getJson(`/api/sessions/${encodeURIComponent(task)}`); $(".svtask").textContent = `From the task “${t.title || "untitled"}”`; state.session = t; } catch { /* the header only */ }
+  const fromRecord = async () => {
+    try {
+      const rec = await getJson(`/api/sessions/${encodeURIComponent(task)}/subagents/${encodeURIComponent(sub)}`);
+      ensure(rec); subRow(c, { sub, ...rec }, { live: false }); r.loaded = true; renderTranscript(r.el.querySelector(".slog"), rec);
+      return true;
+    } catch { return false; }
+  };
+  for (let attempt = 0; attempt < 3; attempt++) {
+    let ended = null;
+    try {
+      const res = await api(`/api/sessions/${encodeURIComponent(task)}/events`);
+      const reader = res.body.getReader(); const dec = new TextDecoder(); let buf = "";
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buf += dec.decode(value, { stream: true });
+        let i;
+        while ((i = buf.indexOf("\n\n")) >= 0) {
+          const block = buf.slice(0, i); buf = buf.slice(i + 2);
+          if (!block.startsWith("data: ")) continue;
+          const e = JSON.parse(block.slice(6));
+          if (e.type === "done") ended = e.reason; else feed(e);
+        }
+      }
+    } catch { /* daemon restarting */ }
+    if (r && r.live && ["queued", "running"].includes(r.d.status) && ended !== "not_running") continue; // still working: attach again
+    if (await fromRecord()) return;
+    if (r) return; // seen live; nothing kept (yet)
+    if (ended === "not_running") break;
+  }
+  if (!r) $("#log").insertAdjacentHTML("beforeend", `<div class="small">This sub-agent is not running and nothing of it was kept with the task.</div>`);
+}
+const SUB_QS = new URLSearchParams(location.search);
+if (SUB_VIEW) subWindow(SUB_QS.get("task"), SUB_QS.get("sub"));
+else {
 liveStream();
 $("#briefNow").onclick = () => api("/api/brief", { method: "POST" }).catch((err) => alert(err.message));
 if (!desktop && "Notification" in window && Notification.permission === "default") document.addEventListener("click", () => Notification.requestPermission().catch(() => {}), { once: true });
@@ -1551,6 +1620,7 @@ window.openSettings = openSettings;
 emptyState();
 refresh().then(() => { const id = state.st.running.find((r) => state.st.sessions.some((x) => x.id === r)); if (id && !state.busy) openSession(id); }).catch((err) => add(esc(err.message), "msg error"));
 setInterval(() => { if (!state.busy && !renaming) refresh().catch(() => {}); }, 15000); // never re-render under a rename in progress
+}
 </script>
 <div id="toast" role="status"><span id="toastText"></span><button id="toastUndo">Undo</button></div>
 </body>

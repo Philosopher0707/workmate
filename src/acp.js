@@ -3,6 +3,9 @@
 // mode cannot give: WorkMate's identity as a system-prompt addition, WorkMate's own tools as a per-session MCP server,
 // the engine's questions per action, and its conversation resumed by id. Updates become WorkMate events (translateAcp).
 const PROTOCOL = 1;
+export const CHILD_UPDATES = "opencode/child-session-updates"; // client capability (OpenCode 2.0.20)
+export const CHILD_UPDATE_METHOD = "opencode/session/child_update"; // its notification: { childSessionId, title, type: status|update, status, update }
+const CHILD_META = "opencode/child-session";
 
 /**
  * One ACP turn over an already started process. write(obj) sends a message; feed(msg) is called with each parsed line.
@@ -15,15 +18,16 @@ export function createAcpClient({ write, setup, hooks }) {
   let loading = false; // session/load replays the old conversation as updates: not shown again
   const request = (method, params) => new Promise((resolve) => { const id = ++nextId; pending.set(id, resolve); write({ jsonrpc: "2.0", id, method, params }); });
   const meta = setup.systemPrompt ? { _meta: { antigravity: { systemPrompt: { append: setup.systemPrompt } } } } : {};
-  const { st } = hooks;
+  let st = hooks.st;
+  let sessionId = null, options = null; // kept for later turns on the same process (next())
 
   async function start() {
-    const init = await request("initialize", { protocolVersion: PROTOCOL, clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false } });
+    // OpenCode (2.0.20) sends its sub-agents' events as their own notifications when the client says it reads them
+    // (CHILD_UPDATES); without it they arrive on the main session, marked only in _meta (handled in feed, too).
+    const init = await request("initialize", { protocolVersion: PROTOCOL, clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false, _meta: { [CHILD_UPDATES]: true } } });
     if (init.error) return fail(`could not start its ACP session: ${init.error.message || "initialize failed"}`);
     const caps = init.result?.agentCapabilities || {};
-    let sessionId = null;
     let prompt = setup.prompt;
-    let options = null; // the session's configuration options (OpenCode: model, mode), when it lists them
     if (setup.resumeId && (caps.loadSession || caps.load_session)) {
       loading = true;
       const r = await request("session/load", { sessionId: setup.resumeId, cwd: setup.cwd, mcpServers: setup.mcpServers, ...meta });
@@ -38,24 +42,30 @@ export function createAcpClient({ write, setup, hooks }) {
       options = r.result.configOptions || null;
     }
     st.sessionId = sessionId;
-    if (setup.modeId) {
+    await turn(prompt, setup);
+  }
+  /** One prompt on the open session: mode and model set again (a session keeps what it was left with), then the turn. */
+  async function turn(prompt, { modeId, modeVia, model: wantModel } = setup) {
+    if (modeId) {
       // ACP's session modes, or (OpenCode) a "mode" configuration option with the same values.
-      const r = setup.modeVia === "config" ? await request("session/set_config_option", { sessionId, configId: "mode", value: setup.modeId }) : await request("session/set_mode", { sessionId, modeId: setup.modeId });
-      if (r.error) return fail(`could not switch to ${setup.modeId} mode: ${r.error.message}`); // read-only must hold: fail closed
+      const r = modeVia === "config" ? await request("session/set_config_option", { sessionId, configId: "mode", value: modeId }) : await request("session/set_mode", { sessionId, modeId });
+      if (r.error) return fail(`could not switch to ${modeId} mode: ${r.error.message}`); // read-only must hold: fail closed
     }
     const modelOption = Array.isArray(options) ? options.find((o) => o?.id === "model") : null;
     let model = modelOption?.currentValue || null;
-    if (setup.model) {
+    if (wantModel) {
       // The setting may hold a model's name as the engine shows it ("DeepSeek V4.1 Flash Free"): use its id.
-      const pick = modelOption ? resolveModel(setup.model, modelOption.options) : { value: setup.model };
-      if (!pick.value) return fail(`${setup.label || "the engine"} does not offer the model "${setup.model}"${pick.near.length ? `; close matches: ${pick.near.join(", ")}` : ""}. Change it under Settings (the model's id, as listed by the engine).`);
+      const pick = modelOption ? resolveModel(wantModel, modelOption.options) : { value: wantModel };
+      if (!pick.value) return fail(`${setup.label || "the engine"} does not offer the model "${wantModel}"${pick.near.length ? `; close matches: ${pick.near.join(", ")}` : ""}. Change it under Settings (the model's id, as listed by the engine).`);
       const r = await request("session/set_config_option", { sessionId, configId: "model", value: pick.value });
       if (r.error) return fail(`model ${pick.value} could not be chosen: ${String(r.error.message || "").slice(0, 160)}`); // never a different model than the one set
       model = pick.value;
     }
     st.model = model;
     const r = await request("session/prompt", { sessionId, prompt: [{ type: "text", text: prompt }] });
-    if (r.error) return fail(`${r.error.message || "the turn failed"}${model ? ` (model ${model})` : ""}`);
+    // The engine's own error class (OpenCode: data.errorName such as provider.quota) says whose problem it is; the model
+    // is named only when the error is the model's provider's.
+    if (r.error) { const kind = r.error.data?.errorName ? String(r.error.data.errorName) : ""; return fail(`${r.error.message || "the turn failed"}${model && (!kind || /^provider\./.test(kind)) ? ` (model ${model})` : ""}`, kind); }
     const u = r.result?.usage;
     if (u) hooks.emit({ type: "usage", engine: setup.engine, input: Number(u.inputTokens) || 0, output: (Number(u.outputTokens) || 0) + (Number(u.thoughtTokens) || 0) });
     if (r.result?.stopReason === "cancelled") st.error = st.error || "stopped";
@@ -63,13 +73,24 @@ export function createAcpClient({ write, setup, hooks }) {
     else st.outcome = "completed";
     hooks.onDone?.();
   }
-  function fail(message) { st.error = message; st.outcome = "error"; hooks.onDone?.(); }
+  // WorkMate's own reason (a time limit, a stop) was set first and stays: the engine's answer to being ended
+  // ("Internal service failure" from OpenCode) is a consequence, not the cause (seen 2026-11-22: eight runs).
+  function fail(message, kind = "") { if (!st.error) st.error = message; if (kind && !st.errorKind) st.errorKind = kind; st.outcome = "error"; hooks.onDone?.(); }
 
   /** A parsed line from the engine. */
   async function feed(msg) {
     if (!msg || typeof msg !== "object") return;
     if (msg.id !== undefined && !msg.method) { const done = pending.get(msg.id); pending.delete(msg.id); done?.(msg); return; }
-    if (msg.method === "session/update") { if (!loading) translateAcp(msg.params?.update || {}, st, hooks.emit); return; }
+    if (msg.method === CHILD_UPDATE_METHOD) { if (!loading) hooks.onChild?.(msg.params || {}); return; }
+    if (msg.method === "session/update") {
+      if (loading) return;
+      const u = msg.params?.update || {};
+      const child = u._meta?.[CHILD_META];
+      // A sub-agent's event on the main session (OpenCode without CHILD_UPDATES): never the main agent's text or step.
+      if (child?.id) { hooks.onChild?.({ type: "update", childSessionId: String(child.id), parentSessionId: child.parentID, depth: child.depth, title: child.title, update: u }); return; }
+      translateAcp(u, st, hooks.emit);
+      return;
+    }
     if (msg.method === "session/request_permission" && msg.id !== undefined) {
       let pick = null;
       try { pick = await hooks.onPermission(msg.params || {}); } catch { pick = null; }
@@ -79,7 +100,12 @@ export function createAcpClient({ write, setup, hooks }) {
     // Anything else the engine asks (files, terminals): this client offers none of it.
     if (msg.id !== undefined && msg.method) write({ jsonrpc: "2.0", id: msg.id, error: { code: -32601, message: `WorkMate does not offer ${msg.method}` } });
   }
-  return { start, feed, cancel: () => { if (st.sessionId) write({ jsonrpc: "2.0", method: "session/cancel", params: { sessionId: st.sessionId } }); } };
+  return {
+    start, feed,
+    /** Hand the open session to the next turn: its own state, events and end (OpenCode kept for background sub-agents). */
+    rebind(next) { Object.assign(hooks, next); st = hooks.st; st.sessionId = sessionId; },
+    next: (prompt, turnSetup) => turn(prompt, { ...setup, ...turnSetup }).catch((err) => fail(err.message)),
+    cancel: () => { if (st.sessionId) write({ jsonrpc: "2.0", method: "session/cancel", params: { sessionId: st.sessionId } }); } };
 }
 
 /**
@@ -115,6 +141,8 @@ const textOf = (content) => {
   return "";
 };
 
+const WHERE_KEYS = new Set(["cwd", "workdir", "directory"]);
+
 /** One ACP session update as WorkMate events; st collects the final answer and open writes. */
 export function translateAcp(u, st, emit) {
   switch (u.sessionUpdate) {
@@ -141,7 +169,10 @@ export function translateAcp(u, st, emit) {
     const t = st.tools.get(id);
     const input = x.rawInput && typeof x.rawInput === "object" ? x.rawInput : x.args && typeof x.args === "object" ? x.args : null;
     const ended = x.status === "completed" || x.status === "failed";
-    if (!t.shown && ((input && Object.keys(input).length) || ended || x.status === "in_progress")) {
+    // OpenCode reports a call as pending with only where it runs ({cwd}), then the real input (the command) with
+    // in_progress: a row drawn at "pending" showed 1,778 shell steps without their command (2026-11-22).
+    const says = input && Object.keys(input).some((k) => !WHERE_KEYS.has(k));
+    if (!t.shown && (says || ended || x.status === "in_progress")) {
       t.shown = true;
       emit({ type: "tool_call", id, name: t.name, args: input || {} });
       const kind = x.kind || t.kind;

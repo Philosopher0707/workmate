@@ -628,3 +628,23 @@ remove the file a test checks before it runs.
   chose and loaded coding-agent-engines on its own and quoted its first rule.
 - Also: audit-xss and audit-approval failed twice with ENOTEMPTY while deleting their temp folder (the browser was
   still writing its profile); every check had passed. Cleanup now retries (maxRetries 10).
+
+## 2026-11-23 · OpenCode's sub-agents were invisible, its shell steps blank, and WorkMate's own limit was called a model failure
+- What happened: the owner's "opensand Project" task (OpenCode, 90 sub-agents) showed 2,635 sub-agent steps as the
+  main agent's, their text inside its answer, all 1,778 shell steps as `{"cwd": …}` with no command, and eight runs
+  ending at exactly 60 minutes with "Internal service failure (model opencode/hy4-flash-free)". The owner typed
+  "continue" eight times.
+- Cause: (1) OpenCode reports a call as `pending {cwd}` and sends the command later with `in_progress`; acp.js drew
+  the row once, at pending. (2) OpenCode marks a sub-agent's events with `_meta["opencode/child-session"]` (or sends
+  them as `opencode/session/child_update` when the client asks); WorkMate read neither. (3) WorkMate's own engine
+  limit (60 min, wall clock) stopped busy runs; OpenCode answered the open prompt with "Internal service failure", and
+  acp.js's fail() overwrote WorkMate's reason with it, adding the model's name. Our first diagnosis ("not in
+  WorkMate's code") was wrong: a grep for 3600000 missed `DEFAULT_MAX_MINUTES * 60000`.
+- Rule now: record the engine before parsing it (test/fixtures/recorded/opencode-2.0.20-acp-subagent*.jsonl); a step
+  is drawn once its input says what it does; a child's events go to its card; limits are idle (30 min of silence, time
+  waiting on the person excluded) plus overall (240 min), worded as WorkMate's decision, and an engine's reply to being
+  ended never replaces the reason. Tests: acp.test.js "OpenCode sub-agent…", "…WorkMate's limit…", "…idle limit…"
+  (all three fail on the old acp.js). When searching for a time limit, search for the constant's name and `60000`,
+  not one spelling of the product.
+- Also found: a request for `//?x` threw in `new URL()` outside the handler's try and ended the daemon (any local
+  program could stop WorkMate). Fixed and tested (security.test.js "a malformed request URL…").

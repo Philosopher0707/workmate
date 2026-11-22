@@ -35,7 +35,7 @@ export function keepSubagent(session, record, limit = SUB_RECORDS_CHARS) {
 }
 
 
-const ENGINE_STATUS = { completed: "completed", success: "completed", failed: "error", error: "error", killed: "stopped", stopped: "stopped", cancelled: "stopped" };
+const ENGINE_STATUS = { completed: "completed", success: "completed", failed: "error", error: "error", killed: "stopped", stopped: "stopped", cancelled: "stopped", interrupted: "stopped" };
 
 /**
  * An engine's sub-agents (Claude Code's Agent tool, Copilot's task tool). Their own events are re-emitted wrapped as

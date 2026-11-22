@@ -179,3 +179,49 @@ test("thinking streamed in pieces is kept whole: spaces included, one event in t
   const logged = readEventLog(s.id).map((l) => l.e).filter((e) => e.type === "thinking");
   assert.deepEqual(logged, [{ type: "thinking", text: "Thinking about it." }]);
 });
+
+// OpenCode's sub-agents and its shell steps, from a recorded run (opencode 2.0.20, 2026-11-23). On 2026-11-22 the owner's
+// task showed 2,635 sub-agent steps as the main agent's, their text inside its answer, and 1,778 shell steps without
+// their command.
+test("OpenCode sub-agent: a card with its own steps and report, the shell command shown, its text kept out of the answer", async () => {
+  const oc = { ...config, opencodeBin: path.join(FIX, "fake-agy.cjs") };
+  const s = Object.assign(createSession(dirs.workspace), { engine: "opencode" });
+  const events = [];
+  const outcome = await runTurn({ session: s, text: "REPLAY:opencode-2.0.20-acp-subagent.jsonl", mode: "agent", config: oc, emit: (e) => events.push(e), approve: async () => true, ask: async () => "" });
+  assert.equal(outcome, "completed");
+  assert.equal(rec().caps._meta["opencode/child-session-updates"], true, "WorkMate says it reads sub-agent notifications");
+  const cards = events.filter((e) => e.type === "subagent");
+  assert.ok(cards.length >= 2, "the card is shown while it runs and when it ends");
+  assert.equal(cards[0].description, "alpha check");
+  assert.equal(cards[0].call, "call-8cae40a8-cddd-43e9-b041-b057b93b9b2e", "the card sits under the main agent's subagent call");
+  assert.equal(cards.at(-1).status, "completed");
+  assert.match(cards.at(-1).report, /30/);
+  const own = events.filter((e) => e.type === "sub").map((e) => e.e);
+  const shell = own.find((e) => e.type === "tool_call" && e.name === "shell");
+  assert.equal(shell.args.command, "wc -c alpha.txt", "the step carries the command, not only {cwd}");
+  assert.ok(own.some((e) => e.type === "tool_call" && e.name === "read"), "the read step is the sub-agent's (title prefix removed)");
+  assert.ok(!events.some((e) => e.type === "tool_call" && /alpha check:/.test(e.name)), "no sub-agent step among the main agent's");
+  const answer = events.filter((e) => e.type === "text").map((e) => e.delta).join("");
+  assert.doesNotMatch(answer, /wc -c output: `30`/, "the sub-agent's text is not the main agent's");
+  assert.match(answer, /reports 30 bytes/);
+  assert.equal(s.subagents?.length, 1, "the sub-agent's record is kept with the task");
+});
+
+test("an engine stopped at WorkMate's limit says so: OpenCode's reply to being ended does not replace the reason", async () => {
+  const oc = { ...config, opencodeBin: path.join(FIX, "fake-agy.cjs"), engineMaxMinutes: 0.01 };
+  const s = Object.assign(createSession(dirs.workspace), { engine: "opencode" });
+  const events = [];
+  const outcome = await runTurn({ session: s, text: "STALL please", mode: "agent", config: oc, emit: (e) => events.push(e), approve: async () => true, ask: async () => "" });
+  assert.equal(outcome, "error");
+  const err = events.filter((e) => e.type === "error").map((e) => e.message).join(" ");
+  assert.match(err, /limit/);
+  assert.doesNotMatch(err, /Internal service failure/);
+});
+
+test("an engine silent past the idle limit is ended as stalled, said plainly", async () => {
+  const oc = { ...config, opencodeBin: path.join(FIX, "fake-agy.cjs"), engineIdleMinutes: 0.01 };
+  const s = Object.assign(createSession(dirs.workspace), { engine: "opencode" });
+  const events = [];
+  await runTurn({ session: s, text: "STALL please", mode: "agent", config: oc, emit: (e) => events.push(e), approve: async () => true, ask: async () => "" });
+  assert.match(events.filter((e) => e.type === "error").map((e) => e.message).join(" "), /sent nothing for .* stalled/);
+});

@@ -96,7 +96,10 @@ function createWindow() {
   // Only the daemon's own pages load in this window; everything else opens elsewhere.
   win.webContents.on("will-navigate", (e, url) => { if (!daemon || new URL(url).origin !== daemon.origin) { e.preventDefault(); openExternal(url); } });
   win.webContents.setWindowOpenHandler(({ url }) => {
-    if (daemon && new URL(url).origin === daemon.origin && new URL(url).pathname === "/api/file") {
+    // The daemon's own file viewer, and a sub-agent's window (/?task=…&sub=…, knowledge/subagent-window-design.md).
+    const u = new URL(url);
+    const ours = daemon && u.origin === daemon.origin && (u.pathname === "/api/file" || (u.pathname === "/" && u.searchParams.has("task") && u.searchParams.has("sub")));
+    if (ours) {
       return { action: "allow", overrideBrowserWindowOptions: { width: 1000, height: 760, webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false } } };
     }
     openExternal(url);

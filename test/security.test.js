@@ -408,3 +408,23 @@ test("the git tool's status, diff and secret scan never run a filter a repositor
     assert.match(await tool("git").run({ action: "status" }, { workspace: ws, config }), /M a\.txt/, "status still works");
   }
 });
+
+// A request whose URL cannot be parsed ("//?x", found 2026-11-23 by a UI check) threw out of the request handler and
+// ended the daemon: any local program could stop WorkMate with one request.
+test("a malformed request URL gets 400 and the daemon keeps serving", async () => {
+  const { startServer } = await import("../src/server.js");
+  const { testConfig } = await import("./helpers.js");
+  const d = tempDirs();
+  const srv = await startServer({ workspace: d.workspace, config: testConfig("http://127.0.0.1:9/v1"), port: 0, scheduler: false, mcp: false, channels: false });
+  try {
+    const net = await import("node:net");
+    const port = new URL(srv.url).port;
+    const raw = (line, host = `127.0.0.1:${port}`) => new Promise((resolve) => {
+      const sock = net.connect(Number(port), "127.0.0.1", () => sock.write(`GET ${line} HTTP/1.1\r\nHost: ${host}\r\nConnection: close\r\n\r\n`));
+      let out = ""; sock.on("data", (c) => { out += c; }); sock.on("end", () => resolve(out)); sock.on("error", () => resolve(out));
+    });
+    assert.match(await raw("//?task=x&sub=y"), /^HTTP\/1\.1 (400|403|404)/);
+    assert.match(await raw("/", "[bad"), /^HTTP\/1\.1 (400|403)/);
+    assert.match(await raw("/"), /^HTTP\/1\.1 200/, "still serving");
+  } finally { await srv.close(); d.cleanup(); }
+});

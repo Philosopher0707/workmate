@@ -30,6 +30,9 @@ trap '/bin/rm -rf "$SRC"' EXIT
 git -C "$ROOT" archive "$REF" bin src public skills package.json README.md | tar -x -C "$SRC"
 for d in bin src public skills; do /bin/rm -rf "${APP:?}/$d"; ditto "$SRC/$d" "$APP/$d"; done
 /bin/cp -f "$SRC/package.json" "$SRC/README.md" "$APP/"
+# The desktop shell's main script (plain JavaScript, not an executable; read when the app starts, so a change to it
+# takes effect at the next launch of WorkMate).
+git -C "$ROOT" show "$REF:desktop/main.cjs" > "$APP/../main.cjs.new" && /bin/mv -f "$APP/../main.cjs.new" "$APP/../main.cjs"
 diff -rq "$SRC/src" "$APP/src" >/dev/null && echo "deployed $REF $(git -C "$ROOT" rev-parse --short "$REF")"
 if [ -n "$D" ]; then
   kill -TERM "$D"
