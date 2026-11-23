@@ -220,9 +220,12 @@ export async function startServer({ workspace, config, port = 4317, host = "127.
     // An approval or question that was answered (or timed out) is no longer offered.
     for (const e of run.events) if (!e.pendingId || pending.has(e.pendingId)) send(e);
     if (run.done) return res.end();
-    const l = (evt) => (evt ? send(evt) : res.end());
+    // A comment line every 25 s keeps the stream alive through long silences (a model retrying for minutes): an idle
+    // connection was dropped and the page said "network error" while the run went on (2026-11-23).
+    const ping = setInterval(() => res.write(": ping\n\n"), 25000);
+    const l = (evt) => (evt ? send(evt) : (clearInterval(ping), res.end()));
     run.listeners.add(l);
-    res.on("close", () => run.listeners.delete(l));
+    res.on("close", () => { clearInterval(ping); run.listeners.delete(l); });
   }
 
   function runAutomation(a) {

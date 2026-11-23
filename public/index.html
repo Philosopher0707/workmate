@@ -1225,18 +1225,28 @@ async function openSession(id) {
 }
 
 /** Re-join a run the daemon is still doing: replay what happened so far, then follow it live. */
-async function attachRun(id) {
+async function attachRun(id, tries = 0, lost = false) {
   setBusy(true);
-  const res = await api(`/api/sessions/${id}/events`);
+  let res;
+  try { res = await api(`/api/sessions/${id}/events`); }
+  catch (err) { if (tries < RECONNECTS) { await sleep(Math.min(5000, 1000 * (tries + 1))); return attachRun(id, tries + 1, lost); } add(esc(err.message), "msg error"); return finishRun({ mode: state.mode, completed: false, reason: "error" }); }
   const r = await follow(res, { onUser: (e) => {
     renderSession({ ...state.session, messages: state.session.messages.slice(0, e.messageIndex) });
     if (!e.messageIndex) $("#log").innerHTML = "";
     if (e.note) wmNote({ content: e.text, meta: { by: "workmate", kind: e.note } }, e.note);
     else add(esc(e.text).replace(/\n/g, "<br>"), "msg user");
+    if (lost) lostNote();
   } });
+  if (!r.reason && state.session?.id === id && tries < RECONNECTS) return attachRun(id, tries + 1, true); // the stream broke again
   await finishRun(r);
   if (r.reason === "not_running") renderSession(state.session);
 }
+
+// The page's stream to a run can break while the run goes on (a dropped connection). It is not the run's end: the page
+// reconnects and shows the run again from its start, a bounded number of times.
+const RECONNECTS = 20;
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const lostNote = () => add("ⓘ The connection to this task was lost; reconnecting…", "sub");
 
 /** Read a run's event stream into the page. Returns { mode, completed, reason }. */
 async function follow(res, { onUser } = {}) {
@@ -1279,7 +1289,7 @@ async function follow(res, { onUser } = {}) {
         else if (e.type === "done") { reason = e.reason; completed = e.reason === "completed"; }
       }
     }
-  } catch (err) { add(esc(err.message), "msg error"); }
+  } catch { /* a broken stream: no "done" came, the caller reconnects */ }
   runbarStop();
   // A sub-agent still working in the background after the turn stays live (its Stop, its updates).
   for (const c of subcards.values()) for (const r of c.rows.values()) if (r.live && !(r.d.background && ["queued", "running"].includes(r.d.status))) subRow(c, { sub: r.d.sub }, { live: false });
@@ -1319,7 +1329,12 @@ async function send(textArg, modeArg) {
     const res = await api(`/api/sessions/${state.session.id}/messages`, { method: "POST", body: JSON.stringify({ text, mode }) });
     refresh();
     r = await follow(res); // our own message is already on the page; the opening "user" event is skipped
-  } catch (err) { add(esc(err.message), "msg error"); }
+  } catch (err) {
+    // Already running (the page lost track of it): show that run instead of an error.
+    if (/already running/.test(err.message)) { if ($("#input").value === "" && textArg === undefined) $("#input").value = text; return attachRun(state.session.id); }
+    add(esc(err.message), "msg error");
+  }
+  if (!r.reason) return attachRun(state.session.id, 0, true);
   await finishRun(r);
 }
 

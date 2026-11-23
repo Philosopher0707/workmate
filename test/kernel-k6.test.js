@@ -35,7 +35,7 @@ test("a newer engine is noted once per task; output nothing can read is an error
   const turn = async () => { const ev = []; const out = await runTurn({ session: s, text: "hello UNREADABLE", mode: "ask", config, emit: (e) => ev.push(e), ask: async () => "" }); return { out, ev }; };
   const a = await turn();
   assert.equal(a.out, "error");
-  assert.ok(a.ev.some((e) => e.type === "notice" && /Codex 9\.0\.0 is newer than WorkMate was checked with \(0\.166\.0 to 0\.166\.0\)/.test(e.message)));
+  assert.ok(a.ev.some((e) => e.type === "notice" && e.message.includes(`Codex 9.0.0 is newer than WorkMate was checked with (${TESTED_VERSIONS.codex[0]} to ${TESTED_VERSIONS.codex[1]})`)));
   assert.ok(a.ev.some((e) => e.type === "error" && /could not read Codex's output \(codex-cli 9\.0\.0\)/.test(e.message)));
   const b = await turn();
   assert.ok(!b.ev.some((e) => e.type === "notice" && /is newer than/.test(e.message)), "said once per task");

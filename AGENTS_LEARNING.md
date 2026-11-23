@@ -680,3 +680,13 @@ remove the file a test checks before it runs.
 - Rule: those facts live in `~/SKILLS/.../engine_facts.mjs`; WorkMate keeps a byte copy in `src/vendor/` (the bundle
   cannot import ~/SKILLS), `test/vendor.test.js` fails on drift, `node scripts/sync-vendor.mjs` refreshes it. Change
   the source, never the copy. Tested version ranges stay per consumer (they describe each one's parser).
+
+## 2026-11-23 · The page's run stream died in a long silence; "network error", then "already running"
+- What happened: in the owner's task the model was rate-limited and silent for ~8 minutes. The run stream had no
+  keep-alive (only /api/live had one), the connection dropped, the page printed "network error" and freed the input
+  while the run went on; "continue" got 409 "this session is already running". The run ended normally 1 minute later.
+- Rule: every long-lived stream sends a comment ping (25 s). A stream that ends without `done` is not the run's end:
+  the page reconnects (bounded, 20) and shows the run again; a 409 "already running" attaches to that run and keeps the
+  unsent text. Check: `scripts/ui-check-reconnect.mjs` (breaks the page's stream in a real browser).
+- Also: widening TESTED_VERSIONS (ae8aef7) broke a test that pinned the old range text; I deployed after running only
+  the engine tests. Run `npm test` before every deploy, even for a one-line table change; the test now reads the range.
