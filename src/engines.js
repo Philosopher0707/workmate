@@ -251,6 +251,9 @@ export function explainEngineError(id, message) {
   const m = String(message || "");
   const label = ENGINES[id]?.label || id;
   if (/exited with code (137|-9|null)|SIGKILL|killed/i.test(m) || m === "") return `${label} could not start: macOS refused to run its program (security policy). Restarting the Mac usually clears this.`;
+  // A provider that reserves the whole max_tokens (OpenRouter through OpenCode, live 2026-11-23: "requires more credits ...
+  // can only afford 692") is out of credit on that account, not a sign-in or engine problem.
+  if (/requires more credits|can only afford|insufficient credits/i.test(m)) return `${label}: the model's provider account is out of credit (or the request asks for more tokens than it can pay for). Choose a free model in Settings or add credit. ${m.slice(0, 160)}`;
   if (/usage limit|upgrade to plus|rate limit|quota/i.test(m)) return `${label} reports a usage limit on your account: ${m.slice(0, 200)}`;
   if (/not supported when using .* (ChatGPT|account)|model.*not (supported|available)/i.test(m)) return `${label} cannot use that model on your account: ${m.slice(0, 200)} Set another model for ${label} in Settings.`;
   // A Cloudflare challenge page (HTTP 403 "Attention Required") is the provider's network edge refusing this

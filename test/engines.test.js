@@ -105,6 +105,8 @@ test("engine failures are explained: not signed in, usage limit, not installed; 
   assert.match(cf, /blocked by its provider's network protection/);
   assert.doesNotMatch(cf, /not signed in|claude login/);
   assert.match(explainEngineError("claude", "Failed to authenticate. API Error: 401 invalid x-api-key"), /not signed in/);
+  const credit = explainEngineError("opencode", "Internal error: This request requires more credits, or fewer max_tokens. You requested up to 210812 tokens, but can only afford 692.");
+  assert.match(credit, /out of credit/); assert.doesNotMatch(credit, /not signed in/);
 });
 
 test("the daemon lists installed engines and a task's engine is set through the API", async () => {
