@@ -189,7 +189,9 @@ export function findBinary(id, config = {}) {
 // The versions each engine's output translation was checked against (live runs, or recordings in test/fixtures/recorded).
 // Engines change their headless output between releases without notice (Antigravity's once changed and the old parser read
 // none of it), so a run on a version outside this range says so, and output WorkMate cannot read at all is an error.
-export const TESTED_VERSIONS = { claude: ["2.1.292", "2.1.311"], codex: ["0.166.0", "0.166.0"], copilot: ["1.0.107", "1.0.112"], antigravity: ["1.4.12", "1.5.9"], opencode: ["2.0.20", "2.0.20"] };
+// 2026-11-23: codex 0.171.0, copilot 1.0.114 and agy 1.5.14 answered a live Plan turn through runEngineTurn (text, session);
+// their tool events on these versions were checked through the same shapes by ~/SKILLS agent_wrap.mjs live runs (codex write/denied write).
+export const TESTED_VERSIONS = { claude: ["2.1.292", "2.1.311"], codex: ["0.166.0", "0.171.0"], copilot: ["1.0.107", "1.0.114"], antigravity: ["1.4.12", "1.5.14"], opencode: ["2.0.20", "2.0.20"] };
 const ACP_MIN_AGY = [1, 5, 9];
 const ACP_SYSTEM_PROMPT = new Set(["antigravity"]); // ACP engines that take a system-prompt addition (_meta)
 

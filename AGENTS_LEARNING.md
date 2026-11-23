@@ -672,3 +672,11 @@ remove the file a test checks before it runs.
 - Evidence: 329 tests (328 + that flake), `test/background.test.js` and the two Claude Code tests mutation-checked
   (each mutant failed or hung), three browser checks (10 + 9 + 24 ok), a live run on the configured free model
   (background: true chosen by the model, 17 × 23 answered while both worked, follow-up turn with both reports).
+
+## 2026-11-23 · Engine facts have one source shared with the reusable wrapper (engine_facts, vendored copy)
+- What happened: WorkMate's engines.js and the new `~/SKILLS/coding-agent-engines/scripts/agent_wrap.mjs` each carried
+  engine names, binary lookup, env stripping and error explanations; a fix in one (OpenRouter "can only afford" = out
+  of credit) was missing in the other.
+- Rule: those facts live in `~/SKILLS/.../engine_facts.mjs`; WorkMate keeps a byte copy in `src/vendor/` (the bundle
+  cannot import ~/SKILLS), `test/vendor.test.js` fails on drift, `node scripts/sync-vendor.mjs` refreshes it. Change
+  the source, never the copy. Tested version ranges stay per consumer (they describe each one's parser).
