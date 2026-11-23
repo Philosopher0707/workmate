@@ -16,6 +16,10 @@ import { registerBackground, bgEvent, bgKeep, bgReport } from "./background.js";
 import { argSummary } from "./journal.js";
 import { sandboxedCommand, sandboxAvailable } from "./sandbox.js";
 import { resolveInWorkspace } from "./tools.js";
+// The facts every consumer shares (labels, program names, binary lookup, version check, child env, failure wording):
+// one source in ~/SKILLS, a byte-identical copy here (scripts/sync-vendor.mjs; test/vendor.test.js).
+import { ENGINE_FACTS, findBinary as findBinaryFacts, findOnPath as findOnPathFacts, versionStatus as versionStatusFacts,
+  childEnv as childEnvFacts, explainError, parseVersion, compareVersions } from "./vendor/engine_facts.mjs";
 
 const HOME = os.homedir();
 const KILL_GRACE_MS = 3000;
@@ -133,25 +137,26 @@ function engineHost({ engine, account, label }) {
 // After Claude Code's result, how long the line stays open for a background task's follow-up turn (bounded).
 const BACKGROUND_WAIT_MS = 10 * 60000;
 
+// Labels and program names come from the shared facts; `shape` (WorkMate's output translation) stays here.
 export const ENGINES = {
-  claude: { label: "Claude Code", bin: "claude" },
-  codex: { label: "Codex", bin: "codex" },
+  claude: { ...ENGINE_FACTS.claude },
+  codex: { ...ENGINE_FACTS.codex },
   // Google Antigravity's CLI (`agy -p … --output-format stream-json`). Event fields confirmed by a live run on
   // agy 1.4.12 (2026-11-10). Its own --sandbox does NOT block writes, so an unapproved run also uses --mode plan and,
   // on macOS, runs under sandbox-exec (see READ_ONLY_PROFILE), which does enforce it.
-  antigravity: { label: "Antigravity", bin: "agy" },
+  antigravity: { ...ENGINE_FACTS.antigravity },
   // GitHub Copilot CLI (`copilot -p … --output-format json`, JSONL events recorded from a live run on 1.0.107, 2026-11-11). Its permission
   // flags (--allow-tool/--deny-tool) are enforced by the CLI (live: "Permission to run this tool was denied due to the following rules"),
   // and WorkMate also runs it in the OS sandbox (writes only in the workspace and ~/.copilot, none at all when read-only).
-  copilot: { label: "GitHub Copilot", bin: "copilot" },
+  copilot: { ...ENGINE_FACTS.copilot },
   // OpenCode (`opencode acp`, ACP; 2.0.20 checked live 2026-11-16): every provider the owner signed in to in OpenCode,
   // including OpenCode Zen's free models (they work only inside OpenCode). Its tools run in the acp process itself, so
   // the OS sandbox holds a read-only run (live: "operation not permitted").
-  opencode: { label: "OpenCode", bin: "opencode" },
+  opencode: { ...ENGINE_FACTS.opencode },
   // WorkBuddy's own agent: the CodeBuddy Code CLI bundled inside the WorkBuddy app, run with Node. Its headless
   // output is Claude Code's stream-json, so it shares that translation. It needs its own sign-in (once, in a
   // terminal: start it and type /login); WorkMate does not take the WorkBuddy app's session.
-  workbuddy: { label: "WorkBuddy (CodeBuddy)", script: "/Applications/WorkBuddy AI.app/Contents/Resources/app.asar.unpacked/cli/dist/codebuddy-lite-wb.mjs", shape: "claude" },
+  workbuddy: { ...ENGINE_FACTS.workbuddy, shape: "claude" },
 };
 
 /** How to start an engine: { cmd, prefix } (prefix = arguments before its own), or null when not found. */
@@ -161,7 +166,7 @@ export function resolveCommand(id, config = {}) {
   if (e.script) {
     const script = config[`${id}Cli`] || e.script;
     if (!fs.existsSync(script)) return null;
-    const node = findOnPath("node");
+    const node = findOnPathFacts("node", childPath().split(":"));
     if (node) return { cmd: node, prefix: [script], env: {} };
     // Inside the desktop app, Electron's own Node runs it.
     if (process.versions.electron) return { cmd: process.execPath, prefix: [script], env: { ELECTRON_RUN_AS_NODE: "1" } };
@@ -171,21 +176,14 @@ export function resolveCommand(id, config = {}) {
   return bin ? { cmd: bin, prefix: [], env: {} } : null;
 }
 
-function findOnPath(name) {
-  for (const dir of childPath().split(":")) {
-    const p = path.join(dir, name);
-    try { fs.accessSync(p, fs.constants.X_OK); return p; } catch { /* next */ }
-  }
-  return null;
-}
-
 export { childPath }; // where programs are looked for (config.js, shared with MCP servers)
 
 /** Where an engine's program is: the path set in Settings, or the first match on PATH and the usual places. */
 export function findBinary(id, config = {}) {
   const set = config[`${id}Bin`];
-  if (set) return fs.existsSync(set) ? set : null;
-  return ENGINES[id]?.bin ? findOnPath(ENGINES[id].bin) : null;
+  // A script engine (WorkBuddy) is found only by its path set in Settings, as before; resolveCommand names its script.
+  if (ENGINES[id]?.script) return set && fs.existsSync(set) ? set : null;
+  return findBinaryFacts(id, { bin: set, pathDirs: childPath().split(":") });
 }
 
 // The versions each engine's output translation was checked against (live runs, or recordings in test/fixtures/recorded).
@@ -194,17 +192,10 @@ export function findBinary(id, config = {}) {
 export const TESTED_VERSIONS = { claude: ["2.1.292", "2.1.311"], codex: ["0.166.0", "0.166.0"], copilot: ["1.0.107", "1.0.112"], antigravity: ["1.4.12", "1.5.9"], opencode: ["2.0.20", "2.0.20"] };
 const ACP_MIN_AGY = [1, 5, 9];
 const ACP_SYSTEM_PROMPT = new Set(["antigravity"]); // ACP engines that take a system-prompt addition (_meta)
-const parseVersion = (text) => { const m = /(\d+)\.(\d+)\.(\d+)/.exec(String(text || "")); return m ? m.slice(1, 4).map(Number) : null; };
-const cmpVersion = (a, b) => { for (let i = 0; i < 3; i++) if (a[i] !== b[i]) return a[i] - b[i]; return 0; };
 
 /** Where this version stands against what WorkMate was checked with: tested, newer, older, unknown (unreadable), unchecked. */
 export function versionStatus(id, text) {
-  const range = TESTED_VERSIONS[id];
-  if (!range) return { status: "unchecked" };
-  const v = parseVersion(text);
-  if (!v) return { status: "unknown", tested: range };
-  const [lo, hi] = range.map(parseVersion);
-  return { status: cmpVersion(v, lo) < 0 ? "older" : cmpVersion(v, hi) > 0 ? "newer" : "tested", version: v.join("."), tested: range };
+  return versionStatusFacts(text, TESTED_VERSIONS[id]);
 }
 
 const versionCache = new Map(); // cmd|mtime -> version text
@@ -241,34 +232,13 @@ export async function detectEngines(config = {}, { fresh = false } = {}) {
 
 /** The engine's environment: the user's, minus WorkMate's own secrets and Electron's switch. */
 export function childEnv() {
-  const env = { ...process.env, PATH: childPath() };
-  for (const k of ["ELECTRON_RUN_AS_NODE", "OPENROUTER_API_KEY", "WORKMATE_API_KEY", "TAVILY_API_KEY", "BRAVE_API_KEY"]) delete env[k];
-  return env;
+  return childEnvFacts(["OPENROUTER_API_KEY", "WORKMATE_API_KEY", "TAVILY_API_KEY", "BRAVE_API_KEY"], { ...process.env, PATH: childPath() });
 }
 
 /** Plain-language reason for the usual engine failures (login, plan, model), or the message itself. */
 export function explainEngineError(id, message) {
-  const m = String(message || "");
-  const label = ENGINES[id]?.label || id;
-  if (/exited with code (137|-9|null)|SIGKILL|killed/i.test(m) || m === "") return `${label} could not start: macOS refused to run its program (security policy). Restarting the Mac usually clears this.`;
-  // A provider that reserves the whole max_tokens (OpenRouter through OpenCode, live 2026-11-23: "requires more credits ...
-  // can only afford 692") is out of credit on that account, not a sign-in or engine problem.
-  if (/requires more credits|can only afford|insufficient credits/i.test(m)) return `${label}: the model's provider account is out of credit (or the request asks for more tokens than it can pay for). Choose a free model in Settings or add credit. ${m.slice(0, 160)}`;
-  if (/usage limit|upgrade to plus|rate limit|quota/i.test(m)) return `${label} reports a usage limit on your account: ${m.slice(0, 200)}`;
-  if (/not supported when using .* (ChatGPT|account)|model.*not (supported|available)/i.test(m)) return `${label} cannot use that model on your account: ${m.slice(0, 200)} Set another model for ${label} in Settings.`;
-  // A Cloudflare challenge page (HTTP 403 "Attention Required") is the provider's network edge refusing this
-  // connection (VPN, proxy, a flagged address), not a missing sign-in: logging in again does not help.
-  if (/attention required|cloudflare|just a moment|cf-ray/i.test(m)) return `${label} was blocked by its provider's network protection (Cloudflare), not a sign-in problem. Usually temporary: try again in a few minutes, or turn off a VPN or proxy. ${m.slice(0, 160)}`;
-  // OpenCode signs in per provider: "provider authentication required" means the model's provider, not OpenCode itself.
-  if (id === "opencode" && /provider authentication required/i.test(m)) {
-    const model = m.match(/\(model ([^)]+)\)/)?.[1];
-    return `OpenCode has no working sign-in for the provider of ${model ? `the model it used (${model})` : "the model it used"}. Choose a model of a provider you signed in to under Settings → OpenCode model (for example opencode/big-pickle), or sign in to that provider with \`opencode auth login\`. ${m.slice(0, 160)}`;
-  }
-  if (/not logged in|log ?in|authenticat|unauthori[sz]ed|401|invalid api key|credentials/i.test(m)) {
-    const how = id === "workbuddy" ? `In Terminal run: node "${ENGINES.workbuddy.script}" and type /login (once).` : `Open a terminal and run \`${ENGINES[id]?.bin} login\` (or start it once) to sign in.`;
-    return `${label} is not signed in. ${how} ${m.slice(0, 160)}`;
-  }
-  return `${label}: ${m.slice(0, 400)}`;
+  // An empty message is read as the system refusing to start the program (WorkMate's rule; the shared default says "ended without saying why").
+  return explainError(id, message, { settings: "Settings", emptyIsRefusal: true });
 }
 
 const text = (c) => (typeof c === "string" ? c : Array.isArray(c) ? c.map((x) => x?.text ?? (typeof x === "string" ? x : "")).join("") : JSON.stringify(c ?? ""));
@@ -654,7 +624,7 @@ export async function runEngineTurn({ engine, session, text: prompt, mode = "age
   // ACP was checked live on agy 1.5.9; an older agy (or one whose version cannot be read) keeps the proven print mode.
   if (engine === "antigravity" && config.antigravityProtocol !== "print") {
     const v = parseVersion(version);
-    if (!v || cmpVersion(v, ACP_MIN_AGY) < 0) config = { ...config, antigravityProtocol: "print" };
+    if (!v || compareVersions(v, ACP_MIN_AGY) < 0) config = { ...config, antigravityProtocol: "print" };
   }
   // What the engine has not seen of this task: all of it when it starts fresh, else what happened since its turn.
   const fromIndex = resumeId ? (session.engineSession.upto ?? session.messages.length - 1) : 0;
