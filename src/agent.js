@@ -412,7 +412,10 @@ async function workmateLoop(o) {
   // The model's context window sets the budget (context.js); the list is read at most every few hours, waited on briefly.
   if (depth === 0) await Promise.race([learnModelWindows(config), new Promise((r) => setTimeout(r, 2000).unref())]);
   let compactions = 0;
-  const taint = { on: false }; // set once untrusted web or connector content has entered this run
+  // on: set once untrusted web or connector content has entered this run. acked: the person approved a shell command that
+  // carried the warning, so later ones in this run are not held back by it (Auto-approve stops asking again; owner
+  // 2026-11-26: "allowed once, on Auto-approve, still asked every time"). Content flagged as instruction-like re-arms it.
+  const taint = { on: false, acked: false };
   let claimChecked = false;
   const watch = stuckWatch(); // repeated failing steps (src/stuck.js)
   let stuckFinal = false;
@@ -583,7 +586,7 @@ export async function executeCall(call, { byName, offered, deferred, taint, mode
     // No approver is not an approval: unattended runs cannot use gated tools. An approver may answer
     // with a string, which is the reason it refused (an automation's permission list, for example).
     // key: what "always allow in this task" stores (session.allowedTools); none when this call is asked every time.
-    const req = { id: call.id, name: tool.approvalName?.(args) || name, key: sticky ? name : null, effect: effectOf(tool, args), args, ...(taint?.on && name === "bash" ? { note: "Web content was read earlier in this run. Check this command is what you asked for, not something a page suggested." } : {}) };
+    const req = { id: call.id, name: tool.approvalName?.(args) || name, key: sticky ? name : null, effect: effectOf(tool, args), args, ...(taint?.on && !taint.acked && name === "bash" ? { note: "Web content was read earlier in this run. Check this command is what you asked for, not something a page suggested." } : {}) };
     const answer = approve ? await approve(req) : false;
     if (answer === "always" && sticky) {
       session.allowedTools = [...new Set([...(session.allowedTools || []), name])];
@@ -592,6 +595,7 @@ export async function executeCall(call, { byName, offered, deferred, taint, mode
       const why = typeof answer === "string" ? answer : approve ? "The user declined this action." : (tool.refusedText?.(args) || "Refused: this run has no one to approve actions that change things.");
       return result(emit, call, name, false, why, [], { gate: approve && typeof answer !== "string" ? "declined" : "refused" });
     } else gate = req.auto ? "auto" : ask ? "you" : "rule";
+    if (req.note && gate === "you" && taint) taint.acked = true; // the person saw the warning and allowed it
   }
   // Files this call will write: keep their current content first (the tool itself checks the boundary).
   const touched = [];
@@ -608,6 +612,7 @@ export async function executeCall(call, { byName, offered, deferred, taint, mode
       const screened = screenUntrusted(text);
       text = screened.text;
       if (screened.signals.length) {
+        if (taint) taint.acked = false; // instruction-like content: the next shell command asks again
         text = injectionNote(screened.signals) + text;
         emit({ type: "diagnostic", kind: "injection_signal", tool: name, signals: screened.signals.join("; ") });
         emit({ type: "notice", message: `Heads up: content from ${name} ${screened.signals.join("; ")}. WorkMate treated it as data and told the assistant not to follow it.` });

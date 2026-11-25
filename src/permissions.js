@@ -12,7 +12,7 @@
 //
 // Still asked in every mode: controlling the Mac, spending money, changing WorkMate itself (skills, connectors,
 // automations), and a shell command after this run read web or connector content (the request carries that warning: a
-// page may have planted it). Only attended runs use a mode: an automation keeps its own list.
+// page may have planted it) until the person allows one such command; content that looks like instructions asks again. Only attended runs use a mode: an automation keeps its own list.
 
 export const APPROVAL_MODES = ["ask", "auto_edit", "auto"];
 export const APPROVAL_LABELS = { ask: "Ask every time", auto_edit: "Auto-edit", auto: "Auto-approve" };

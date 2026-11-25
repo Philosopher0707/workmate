@@ -690,3 +690,12 @@ remove the file a test checks before it runs.
   unsent text. Check: `scripts/ui-check-reconnect.mjs` (breaks the page's stream in a real browser).
 - Also: widening TESTED_VERSIONS (ae8aef7) broke a test that pinned the old range text; I deployed after running only
   the engine tests. Run `npm test` before every deploy, even for a one-line table change; the test now reads the range.
+
+## 2026-11-26 · Auto-approve still asked for bash_unsandboxed on every command after a web read
+- What happened: the owner allowed a warned `bash_unsandboxed` once (and switched the task to Auto-approve), yet every
+  later command asked again. Cause: once a run read web or connector content, each shell request carried the warning
+  note, and `autoAllows` never passes a shell request with a note, so Auto-approve could not apply for the whole run.
+- Rule now: the warning holds until the person allows one warned command in that run (`taint.acked` in agent.js);
+  content flagged as instruction-like (screenUntrusted signals) re-arms it. Check: security.test.js "once the person
+  allows a warned shell command..." (fails without the fix, verified).
+- Also seen: wb2.test.js "a summarized task still shows the user every prompt" failed 1 of 4 runs (flaky, unrelated).
