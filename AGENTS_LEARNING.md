@@ -718,3 +718,13 @@ remove the file a test checks before it runs.
 - Seen: `wb2.test.js` "a summarized task still shows the user every prompt" fails on 6691c8f too (5 of 5 runs), so it
   is an older timing bug, not today's change. It is recorded here and owed a fix.
 
+
+## 2026-11-26 · A running task locked the whole window
+- What happened: the owner could not open another task while one ran. The server already runs tasks side by side and
+  keeps a run going when its stream closes, but the page refused task clicks and New task while `state.busy`.
+- Rule now: the page follows one run at a time and can leave it without stopping it (`leaveRun`: a view generation,
+  and an AbortController on the stream; every stream caller checks the generation before it touches the page or
+  reconnects). Opening a running task attaches to it again. A task that waits for an approval or a question is marked
+  on the list (`state.waiting`), and a toast with Open (and a desktop notification) says so.
+- Check: `scripts/ui-check-parallel.mjs` (two tasks, an approval while the other is open). It fails when the old guard
+  is put back (verified).

@@ -39,6 +39,7 @@ aside h2 { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; co
 .row-item { display: flex; justify-content: space-between; align-items: center; gap: 6px; padding: 3px 8px; font-size: 12.5px; }
 .row-item span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .small { font-size: 12px; color: var(--muted); }
+.waitmark { color: #d68a00; }
 .ftag { font-size: 10px; color: var(--muted); border: 1px solid var(--line, #8884); border-radius: 8px; padding: 0 5px; margin-left: 6px; white-space: nowrap; }
 #scope { font-size: 12px; color: var(--muted); align-self: center; max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
@@ -394,6 +395,13 @@ const api = async (p, opts = {}) => {
 };
 const getJson = async (p, opts) => (await api(p, opts)).json();
 let state = { mode: "agent", session: null, busy: false, st: null };
+// The run the page is following. Opening another task leaves it (its stream is closed; the run goes on in WorkMate and
+// is followed again when its task is opened): view.gen says whether a stream's caller still owns the page.
+const view = { gen: 0, ac: new AbortController() };
+function leaveRun() {
+  view.gen++; view.ac.abort(); view.ac = new AbortController();
+  if (state.busy) { setBusy(false); runbarStop(); }
+}
 
 function esc(s) { return String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }
 // Small markdown renderer over escaped text: code blocks, tables, inline code, bold, headings, lists, links.
@@ -1237,7 +1245,7 @@ function renderSessions() {
   rerendering = true;
   $("#sessions").innerHTML = visible.slice(0, 200).map((s) => `<div class="item sess ${state.session?.id === s.id ? "active" : ""}" data-id="${s.id}" title="${esc(s.title)}">${renaming === s.id
     ? `<input data-rename="${s.id}" value="${esc(s.title)}" maxlength="120">`
-    : `<span class="t">${s.pinned ? "📌 " : ""}${st.running.includes(s.id) ? "◐ " : st.background?.includes(s.id) ? '<span title="Sub-agents are still working in the background; you can keep talking to it">◑ </span>' : ""}${esc(s.title)}${s.workspace && s.workspace !== st.workspace ? `<span class="ftag" title="Started in ${esc(s.workspace)}${s.automation ? " (a scheduled run keeps its folder)" : "; sending a message moves it to the current folder"}">${esc(s.workspace.split("/").filter(Boolean).pop() || "/")}</span>` : ""}</span><button class="dots" data-menu="${s.id}" aria-label="Task actions">⋯</button>`}</div>`).join("")
+    : `<span class="t">${s.pinned ? "📌 " : ""}${(st.waiting || []).includes(s.id) ? '<span class="waitmark" title="Waiting for you: an approval or a question">● </span>' : st.running.includes(s.id) ? "◐ " : st.background?.includes(s.id) ? '<span title="Sub-agents are still working in the background; you can keep talking to it">◑ </span>' : ""}${esc(s.title)}${s.workspace && s.workspace !== st.workspace ? `<span class="ftag" title="Started in ${esc(s.workspace)}${s.automation ? " (a scheduled run keeps its folder)" : "; sending a message moves it to the current folder"}">${esc(s.workspace.split("/").filter(Boolean).pop() || "/")}</span>` : ""}</span><button class="dots" data-menu="${s.id}" aria-label="Task actions">⋯</button>`}</div>`).join("")
     || `<div class="small" style="padding:0 8px">${q ? "no matching tasks" : "none yet"}</div>`;
   rerendering = false;
   const inp = $("#sessions [data-rename]");
@@ -1257,8 +1265,9 @@ async function finishRename(id, value, save) {
   refresh();
 }
 let undoTimer = null;
-function toast(text, undo) {
+function toast(text, undo, label = "Undo") {
   $("#toastText").textContent = text;
+  $("#toastUndo").textContent = label;
   $("#toastUndo").style.display = undo ? "" : "none";
   $("#toastUndo").onclick = async () => { $("#toast").style.display = "none"; clearTimeout(undoTimer); await undo(); refresh(); };
   $("#toast").style.display = "flex";
@@ -1392,7 +1401,12 @@ function renderChanges(sessionId, c, { placed = false } = {}) {
 }
 
 async function openSession(id) {
-  state.session = await getJson(`/api/sessions/${id}`);
+  if (state.busy && state.session?.id === id) return; // already following this task's run
+  leaveRun();
+  const gen = view.gen;
+  const s = await getJson(`/api/sessions/${id}`);
+  if (gen !== view.gen) return; // another task was opened meanwhile
+  state.session = s;
   const st = await getJson("/api/state");
   if (st.running.includes(id)) return attachRun(id); // a run still going (for example after a reload)
   renderSession(state.session); refresh();
@@ -1409,10 +1423,11 @@ async function openSession(id) {
 
 /** Re-join a run the daemon is still doing: replay what happened so far, then follow it live. */
 async function attachRun(id, tries = 0, lost = false) {
+  const gen = view.gen;
   setBusy(true);
   let res;
-  try { res = await api(`/api/sessions/${id}/events`); }
-  catch (err) { if (tries < RECONNECTS) { await sleep(Math.min(5000, 1000 * (tries + 1))); return attachRun(id, tries + 1, lost); } add(esc(err.message), "msg error"); return finishRun({ mode: state.mode, completed: false, reason: "error" }); }
+  try { res = await api(`/api/sessions/${id}/events`, { signal: view.ac.signal }); }
+  catch (err) { if (gen !== view.gen) return; if (tries < RECONNECTS) { await sleep(Math.min(5000, 1000 * (tries + 1))); if (gen !== view.gen) return; return attachRun(id, tries + 1, lost); } add(esc(err.message), "msg error"); return finishRun({ mode: state.mode, completed: false, reason: "error" }); }
   const r = await follow(res, { onUser: (e) => {
     renderSession({ ...state.session, messages: state.session.messages.slice(0, e.messageIndex) });
     if (!e.messageIndex) $("#log").innerHTML = "";
@@ -1420,6 +1435,7 @@ async function attachRun(id, tries = 0, lost = false) {
     else add(esc(e.text).replace(/\n/g, "<br>"), "msg user");
     if (lost) lostNote();
   } });
+  if (gen !== view.gen) return; // the page went to another task; the run goes on
   if (!r.reason && state.session?.id === id && tries < RECONNECTS) return attachRun(id, tries + 1, true); // the stream broke again
   await finishRun(r);
   if (r.reason === "not_running") renderSession(state.session);
@@ -1433,6 +1449,7 @@ const lostNote = () => add("ⓘ The connection to this task was lost; reconnecti
 
 /** Read a run's event stream into the page. Returns { mode, completed, reason }. */
 async function follow(res, { onUser } = {}) {
+  const gen = view.gen; // left for another task: this stream's leftovers must not touch that task's page
   let cur = null, buf = "", completed = false, mode = state.mode, reason = null;
   const tools = new Map();
   const live = { turns: 0, steps: 0, input: 0, output: 0, cost: null, t0: Date.now(), m: undefined };
@@ -1473,6 +1490,7 @@ async function follow(res, { onUser } = {}) {
       }
     }
   } catch { /* a broken stream: no "done" came, the caller reconnects */ }
+  if (gen !== view.gen) return { mode, completed: false, reason: null };
   runbarStop();
   // A sub-agent still working in the background after the turn stays live (its Stop, its updates).
   for (const c of subcards.values()) for (const r of c.rows.values()) if (r.live && !(r.d.background && ["queued", "running"].includes(r.d.status))) subRow(c, { sub: r.d.sub }, { live: false });
@@ -1508,16 +1526,19 @@ async function send(textArg, modeArg) {
   if (textArg === undefined) $("#input").value = "";
   add(esc(text).replace(/\n/g, "<br>"), "msg user");
   setBusy(true);
+  const gen = view.gen;
   let r = { mode, completed: false, reason: "error" };
   try {
-    const res = await api(`/api/sessions/${state.session.id}/messages`, { method: "POST", body: JSON.stringify({ text, mode }) });
+    const res = await api(`/api/sessions/${state.session.id}/messages`, { method: "POST", body: JSON.stringify({ text, mode }), signal: view.ac.signal });
     refresh();
     r = await follow(res); // our own message is already on the page; the opening "user" event is skipped
   } catch (err) {
+    if (gen !== view.gen) return; // left for another task while it started: it runs on
     // Already running (the page lost track of it): show that run instead of an error.
     if (/already running/.test(err.message)) { if ($("#input").value === "" && textArg === undefined) $("#input").value = text; return attachRun(state.session.id); }
     add(esc(err.message), "msg error");
   }
+  if (gen !== view.gen) return; // the page went to another task; the run goes on and is shown when its task is opened
   if (!r.reason) return attachRun(state.session.id, 0, true);
   await finishRun(r);
 }
@@ -1652,7 +1673,7 @@ $("#approval").onchange = async (e) => {
   catch (err) { alert(err.message); renderApproval(state.session); }
 };
 getJson("/api/settings").then((s) => { state.settingsCache = s; renderModelBtn(); state.approvalDefault = s.approvalMode || "ask"; renderApproval(state.session); }).catch(() => {});
-$("#newTask").onclick = () => { if (state.busy) return; state.session = null; emptyState(); renderTodos([]); renderPerms(null); if ($("#activity").classList.contains("open")) loadActivity(); refresh(); $("#input").focus(); };
+$("#newTask").onclick = () => { leaveRun(); state.session = null; emptyState(); renderTodos([]); renderPerms(null); if ($("#activity").classList.contains("open")) loadActivity(); refresh(); $("#input").focus(); };
 $("#openSettings").onclick = openSettings;
 $("#log").addEventListener("click", (e) => {
   const chip = e.target.dataset.chip;
@@ -1669,7 +1690,7 @@ $("#sessions").onclick = (e) => {
   if (menuFor) { e.stopPropagation(); toggleMenu(menuFor, e.target); return; }
   if (e.target.closest(".menu") || e.target.dataset.rename) return;
   const id = e.target.closest(".item")?.dataset.id;
-  if (id && !state.busy) openSession(id);
+  if (id) openSession(id); // a running task goes on while another is open
 };
 $("#sessions").ondblclick = (e) => { const id = e.target.closest(".sess")?.dataset.id; if (id && !e.target.dataset.rename) { renaming = id; renderSessions(); } };
 $("#sessions").addEventListener("keydown", (e) => {
@@ -1735,6 +1756,15 @@ if (desktop) {
   desktop.onCommand?.((cmd) => { if (cmd === "new-task") $("#newTask").click(); if (cmd === "settings") openSettings(); });
 }
 // Notifications from the daemon (automation alerts, the morning brief), while the page is open or hidden.
+/** A task asks for its person (an approval or a question). Shown on the list; said aloud when another task is open. */
+function onWaiting(e) {
+  refresh().catch(() => {});
+  if (e.done || state.session?.id === e.session) return;
+  const title = e.title || "A task";
+  toast(`“${title.slice(0, 60)}” is waiting for you: ${e.what || "an answer"}`, () => openSession(e.session), "Open");
+  if (desktop) desktop.notify("WorkMate needs you", `${title}: ${e.what || "an answer"}`);
+  else if ("Notification" in window && Notification.permission === "granted") new Notification("WorkMate needs you", { body: `${title}: ${e.what || "an answer"}` });
+}
 function showNotification(n) {
   toast(`${n.title} — ${String(n.body).split("\n")[0].slice(0, 120)}`);
   if (desktop) desktop.notify(n.title, n.body);
@@ -1771,6 +1801,7 @@ async function liveStream(attempt = 0) {
         const e = JSON.parse(block.slice(6));
         if (e.type === "notify" && !SUB_VIEW) showNotification(e);
         else if (e.type === "bg") onBackground(e);
+        else if (e.type === "waiting" && !SUB_VIEW) onWaiting(e);
         // WorkMate started a turn by itself (background sub-agents' reports): an open task follows it.
         else if (e.type === "run_started" && !SUB_VIEW) { if (state.session?.id === e.session && !state.busy) openSession(e.session).catch(() => {}); else refresh().catch(() => {}); }
       }

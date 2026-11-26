@@ -185,8 +185,10 @@ export async function startServer({ workspace, config, port = 4317, host = "127.
     const wait = (key, event) => new Promise((resolve) => {
       const pid = `${session.id}:${key}`;
       const t = setTimeout(() => done(null), WAIT_TIMEOUT_MS);
-      const done = (v) => { clearTimeout(t); pending.delete(pid); resolve(v); };
+      // The page may be showing another task: tell every open page that this one waits for its person, and when not.
+      const done = (v) => { clearTimeout(t); if (pending.delete(pid)) for (const l of liveListeners) l({ type: "waiting", session: session.id, done: true }); resolve(v); };
       pending.set(pid, done);
+      for (const l of liveListeners) l({ type: "waiting", session: session.id, title: String(session.title || "").slice(0, 120), what: event.type === "approval" ? `allow ${String(event.name || "").slice(0, 80)}?` : "a question" });
       run.ac.signal.addEventListener("abort", () => done(null), { once: true });
       push({ ...event, pendingId: pid });
     });
@@ -357,6 +359,7 @@ export async function startServer({ workspace, config, port = 4317, host = "127.
     settings: app.settings(),
     running: [...new Set([...runs.keys(), ...app.busy])],
     background: backgroundTasks(), // tasks whose sub-agents still work after the turn (the input stays free)
+    waiting: [...new Set([...pending.keys()].map((k) => k.slice(0, k.indexOf(":"))))], // tasks with an approval or question open
   });
 
   const server = http.createServer(async (req, res) => {
