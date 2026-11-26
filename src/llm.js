@@ -63,6 +63,7 @@ export async function streamChat(config, { messages, tools, toolChoice, signal, 
   const capKey = `${config.apiBase}|${config.model}`;
   const known = affordCap.get(capKey);
   if (known && known.until > Date.now() && known.tokens < body.max_tokens) body.max_tokens = known.tokens;
+  if (config.reasoningEffort) body.reasoning = { effort: config.reasoningEffort }; // OpenRouter's unified reasoning setting
   if (tools && tools.length) body.tools = tools;
   if (toolChoice && body.tools) body.tool_choice = toolChoice;
   const delays = config.retryDelaysMs ?? RETRY_DELAYS_MS;

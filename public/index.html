@@ -108,6 +108,53 @@ dialog.sheet::backdrop { background: rgba(0,0,0,.35); }
 /* Run on: the composer's engine and account picker */
 #runOn { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; padding: 5px 10px; border-radius: 999px; margin-left: 8px; max-width: 280px; }
 #runOn .t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Model & effort: the composer's picker (models and effort levels read from the engine, src/catalog.js) */
+#modelBtn { display: inline-flex; align-items: center; gap: 7px; font-size: 12.5px; padding: 5px 10px; border-radius: 999px; margin-left: 6px; max-width: 300px; }
+#modelBtn .t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#modelBtn .eff { color: var(--muted); white-space: nowrap; }
+#modelBtn.custom { border-color: color-mix(in srgb, var(--accent) 55%, var(--line)); }
+.bars { display: inline-flex; align-items: flex-end; gap: 1.5px; height: 11px; }
+.bars i { width: 3px; border-radius: 1px; background: var(--line); }
+.bars i:nth-child(1) { height: 4px; } .bars i:nth-child(2) { height: 7px; } .bars i:nth-child(3) { height: 11px; }
+.bars i.on { background: var(--accent); }
+.mpop { position: fixed; z-index: 40; width: 400px; max-width: calc(100vw - 16px); max-height: min(560px, 72vh); display: flex; flex-direction: column; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 14px 40px rgba(0,0,0,.22), 0 1px 0 rgba(255,255,255,.03) inset; overflow: hidden; font-size: 13px; }
+.mpop header { padding: 12px 14px 10px; border-bottom: 1px solid var(--line); }
+.mpop header .h { display: flex; align-items: center; gap: 8px; }
+.mpop header .h strong { font-size: 13.5px; letter-spacing: .01em; }
+.mpop header .h .mark { width: 18px; height: 18px; border-radius: 5px; color: #fff; font-size: 10.5px; font-weight: 700; display: inline-grid; place-items: center; }
+.mpop header .h .sp { flex: 1; }
+.mpop header .src { font-size: 11.5px; color: var(--muted); margin-top: 3px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mpop .icon { border: 1px solid transparent; background: none; color: var(--muted); padding: 3px 7px; border-radius: 6px; font-size: 13px; line-height: 1; }
+.mpop .icon:hover { background: var(--code); color: var(--ink); }
+.mpop .icon.spin { animation: mspin .8s linear infinite; } @keyframes mspin { to { transform: rotate(360deg); } }
+.mpop .search { display: flex; gap: 6px; padding: 10px 14px 8px; align-items: center; }
+.mpop .search input { flex: 1; font: inherit; font-size: 13px; padding: 7px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--ink); outline: none; }
+.mpop .search input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent); }
+.mpop .filt { display: flex; gap: 6px; padding: 0 14px 8px; }
+.mpop .filt button { font-size: 11.5px; padding: 2px 9px; border-radius: 999px; color: var(--muted); }
+.mpop .filt button.on { background: var(--q-bg); color: var(--ink); border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); }
+.mpop .list { overflow-y: auto; flex: 1; min-height: 80px; padding: 2px 6px 6px; border-top: 1px solid var(--line); }
+.mpop .mrow { display: grid; grid-template-columns: 16px 1fr auto; gap: 2px 8px; align-items: center; width: 100%; border: 0; background: none; text-align: left; padding: 7px 8px; border-radius: 8px; color: var(--ink); }
+.mpop .mrow:hover, .mpop .mrow.kb { background: var(--code); }
+.mpop .mrow.on { background: var(--q-bg); }
+.mpop .mrow .ck { color: var(--accent); font-size: 12px; grid-row: span 2; }
+.mpop .mrow .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+.mpop .mrow .id { grid-column: 2; font: 11px/1.3 ui-monospace, Menlo, monospace; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mpop .mrow .tags { grid-row: span 2; display: flex; gap: 4px; align-items: center; }
+.mpop .tag { font-size: 10.5px; color: var(--muted); border: 1px solid var(--line); border-radius: 5px; padding: 0 5px; white-space: nowrap; }
+.mpop .tag.free { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 40%, var(--line)); }
+.mpop .more, .mpop .empty { font-size: 12px; color: var(--muted); padding: 8px 10px; }
+.mpop .empty.err { color: var(--bad); }
+.mpop .effort { border-top: 1px solid var(--line); padding: 10px 14px 12px; background: color-mix(in srgb, var(--code) 45%, var(--panel)); }
+.mpop .effort .lbl { display: flex; justify-content: space-between; font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin-bottom: 7px; }
+.mpop .seg { display: flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: var(--panel); }
+.mpop .seg button { flex: 1; border: 0; border-left: 1px solid var(--line); border-radius: 0; padding: 6px 4px; font-size: 12px; background: none; color: var(--ink); white-space: nowrap; min-width: 0; }
+.mpop .seg button:first-child { border-left: 0; }
+.mpop .seg button:hover { background: var(--code); }
+.mpop .seg button.on { background: var(--accent); color: var(--accent-ink); }
+.mpop .seg button .d { font-size: 9.5px; opacity: .75; display: block; line-height: 1.1; }
+.mpop .effort .none { font-size: 12px; color: var(--muted); }
+.mpop footer { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 8px 14px; border-top: 1px solid var(--line); font-size: 11.5px; color: var(--muted); }
 .pop { position: fixed; z-index: 40; width: 300px; max-height: 60vh; overflow-y: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 10px 30px rgba(0,0,0,.18); padding: 6px; }
 .pop .grp { font-size: 11px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); padding: 8px 8px 4px; display: flex; justify-content: space-between; }
 .pop button.opt { display: flex; align-items: center; gap: 8px; width: 100%; border: 0; background: none; text-align: left; padding: 7px 8px; border-radius: 8px; font-size: 13px; }
@@ -242,7 +289,7 @@ body.subview { display: block; height: 100vh; overflow: hidden; }
         </div>
         <select id="approval" title="Permissions for this task: what runs without asking"><option value="ask">🔒 Ask every time</option><option value="auto_edit">✎ Auto-edit</option><option value="auto">⚡ Auto-approve</option></select>
         <span id="scope"></span>
-        <button id="runOn" title="Run on: the engine and account this task uses"><span class="dot"></span><span class="t">WorkMate</span><span>▾</span></button>
+        <button id="runOn" title="Run on: the engine and account this task uses"><span class="dot"></span><span class="t">WorkMate</span><span>▾</span></button><button id="modelBtn" title="Model and reasoning effort for this task" aria-haspopup="dialog"><span class="bars" aria-hidden="true"><i></i><i></i><i></i></span><span class="t">Default model</span><span class="eff"></span><span>▾</span></button>
         <div><button id="stop" style="display:none">Stop</button> <button class="primary" id="send">Send</button></div>
       </div>
     </div>
@@ -900,7 +947,7 @@ function renderRunOn() {
   b.querySelector(".t").textContent = `${ENGINE_META[e]?.name || e}${a ? ` · ${a.label}` : ""}`;
   b.title = `Run on ${ENGINE_META[e]?.name || e}${a ? `, account “${a.label}”` : ""}${a?.check ? ` (${STATE_TEXT[a.check.state] || a.check.state})` : ""}`;
 }
-function renderEngines() { renderRunOn(); } // kept for refresh()
+function renderEngines() { renderRunOn(); renderModelBtn(); } // kept for refresh()
 async function chooseRunOn(engine, accountId) {
   prefs.engine = engine; prefs.account = { ...(prefs.account || {}), [engine]: accountId }; savePrefs();
   if (state.session && !state.busy) {
@@ -914,7 +961,7 @@ async function chooseRunOn(engine, accountId) {
       add(`ⓘ From here on this task runs on ${esc(ENGINE_META[engine]?.name || engine)}${a ? ` · ${esc(a.label)}` : ""}.${engine === "workmate" ? "" : " A new agent conversation starts: it sees only what you send from now on."}`, "sub");
     }
   }
-  renderRunOn();
+  renderRunOn(); renderModelBtn();
 }
 function openRunOn(anchor) {
   const open = document.querySelector(".pop"); closeMenus(); if (open) { open.remove(); return; }
@@ -940,6 +987,139 @@ function openRunOn(anchor) {
   p.querySelector("button.opt.on, button.opt:not(:disabled)")?.focus();
 }
 $("#runOn").addEventListener("click", (e) => { e.stopPropagation(); openRunOn(e.currentTarget); });
+// ---- Model & effort: the task's model and reasoning effort, from what the engine itself offers (/api/catalog) ----
+const EFFORT_NAME = { none: "None", minimal: "Minimal", low: "Low", medium: "Medium", high: "High", xhigh: "Extra high", max: "Max", ultra: "Ultra" };
+const EFFORT_SHORT = { none: "None", minimal: "Min", low: "Low", medium: "Med", high: "High", xhigh: "XHigh", max: "Max", ultra: "Ultra" };
+const catalogs = new Map(); // engine|account -> catalog
+const SETTING_MODEL = { workmate: "model", claude: "claudeModel", codex: "codexModel", antigravity: "antigravityModel", opencode: "opencodeModel", copilot: "copilotModel", workbuddy: "workbuddyModel" };
+function currentChoice() {
+  const e = currentEngine();
+  return (state.session ? state.session.modelChoice?.[e] : prefs.modelChoice?.[e]) || {};
+}
+async function loadCatalog(engine, { refresh = false } = {}) {
+  const acc = currentAccount();
+  const key = `${engine}|${acc?.id || ""}`;
+  if (!refresh && catalogs.has(key)) return catalogs.get(key);
+  const c = await getJson(`/api/catalog?engine=${encodeURIComponent(engine)}${acc ? `&account=${encodeURIComponent(acc.id)}` : ""}${refresh ? "&refresh=1" : ""}`).catch((err) => ({ engine, models: [], efforts: [], error: err.message }));
+  catalogs.set(key, c);
+  return c;
+}
+const settingsModel = (engine) => (state.settingsCache || {})[SETTING_MODEL[engine]] || "";
+function effortsOf(c, modelId) { // known levels only: the list comes from outside
+  const m = (c?.models || []).find((x) => x.id === modelId);
+  return (m?.efforts?.length ? m.efforts : c?.efforts || []).filter((l) => Object.hasOwn(EFFORT_NAME, l));
+}
+function effortLevel(effort) { // 0..3 bars
+  return !effort ? 0 : ["none", "minimal", "low"].includes(effort) ? 1 : effort === "medium" ? 2 : 3;
+}
+function renderModelBtn() {
+  const b = $("#modelBtn"); if (!b) return;
+  const e = currentEngine(), ch = currentChoice();
+  const c = catalogs.get(`${e}|${currentAccount()?.id || ""}`);
+  const id = ch.model || settingsModel(e) || c?.defaultModel || "";
+  const name = (c?.models || []).find((m) => m.id === id)?.name || id;
+  b.querySelector(".t").textContent = ch.model ? name : id ? name : "Default model";
+  b.querySelector(".eff").textContent = ch.effort ? `· ${EFFORT_NAME[ch.effort] || ch.effort}` : "";
+  const lv = effortLevel(ch.effort);
+  b.querySelectorAll(".bars i").forEach((i, n) => i.classList.toggle("on", n < (lv || 0)));
+  b.classList.toggle("custom", Boolean(ch.model || ch.effort));
+  b.title = `Model${ch.model ? "" : " (default)"}: ${name || "the engine's own choice"}\nReasoning effort: ${ch.effort ? EFFORT_NAME[ch.effort] : "the model's default"}\nClick to change for this task`;
+}
+async function chooseModel(patch) {
+  const e = currentEngine();
+  const next = { ...currentChoice(), ...patch };
+  if (!next.model) delete next.model; if (!next.effort) delete next.effort;
+  prefs.modelChoice = { ...(prefs.modelChoice || {}), [e]: next }; savePrefs();
+  if (state.session) {
+    try { state.session = { ...state.session, ...(await patchSession(state.session.id, { modelChoice: { engine: e, model: next.model || "", effort: next.effort || "" } })) }; }
+    catch (err) { toast(`Could not save the choice: ${err.message}`); }
+  }
+  renderModelBtn();
+}
+async function openModelPicker(anchor) {
+  const was = document.querySelector(".mpop"); closeMenus(); if (was) return;
+  const engine = currentEngine(), meta = ENGINE_META[engine] || { name: engine, color: "#666", mark: "?" };
+  if (!state.settingsCache) state.settingsCache = await getJson("/api/settings").catch(() => ({}));
+  const p = document.createElement("div"); p.className = "mpop menu"; p.setAttribute("role", "dialog"); p.setAttribute("aria-label", "Model and reasoning effort");
+  p.innerHTML = `<header><div class="h"><span class="mark" style="background:${meta.color}">${esc(meta.mark)}</span><strong>Model &amp; effort</strong><span class="small">· ${esc(meta.name)}</span><span class="sp"></span><button class="icon" data-refresh title="Fetch the list again from ${esc(meta.name)}" aria-label="Refresh">↻</button></div><div class="src">Loading models from ${esc(meta.name)}…</div></header>
+    <div class="search"><input type="search" placeholder="Search models" aria-label="Search models" autocomplete="off" spellcheck="false"></div>
+    ${engine === "workmate" ? `<div class="filt"><button data-f="reason" title="Models that take a reasoning effort">Reasoning</button><button data-f="free" title="Models with no per-token price">Free</button></div>` : ""}
+    <div class="list" role="listbox" aria-label="Models"><div class="empty">Loading…</div></div>
+    <div class="effort"></div>
+    <footer><span>Applies to this task, from your next message</span><button class="link" data-reset>Reset to defaults</button></footer>`;
+  document.body.appendChild(p);
+  const place = () => { const r = anchor.getBoundingClientRect(); p.style.left = `${Math.max(8, Math.min(r.left, innerWidth - p.offsetWidth - 8))}px`; p.style.top = `${Math.max(8, r.top - p.offsetHeight - 6)}px`; };
+  place();
+  const input = p.querySelector("input"); input.focus();
+  const filters = new Set();
+  let cat = null, kb = -1, shown = [];
+  const LIMIT = 150;
+  function draw() {
+    const ch = currentChoice();
+    const def = settingsModel(engine) || cat?.defaultModel || "";
+    const q = input.value.trim().toLowerCase();
+    const all = cat?.models || [];
+    const hits = all.filter((m) => (!q || `${m.id} ${m.name}`.toLowerCase().includes(q)) && (!filters.has("free") || m.free) && (!filters.has("reason") || m.efforts?.length));
+    shown = hits.slice(0, LIMIT);
+    const tags = (m) => `${m.free ? `<span class="tag free">Free</span>` : ""}${m.context ? `<span class="tag" title="Context window">${m.context >= 1e6 ? `${Math.round(m.context / 1e5) / 10}M` : `${Math.round(m.context / 1000)}k`}</span>` : ""}${m.efforts?.length ? `<span class="tag" title="Effort levels: ${esc(m.efforts.map((x) => EFFORT_NAME[x] || x).join(", "))}">${m.efforts.length} levels</span>` : ""}`;
+    const row = (m, i) => `<button class="mrow ${ch.model === m.id ? "on" : ""}" role="option" aria-selected="${ch.model === m.id}" data-i="${i}" data-id="${esc(m.id)}" title="${esc(m.description || m.id)}"><span class="ck">${ch.model === m.id ? "✓" : ""}</span><span class="nm">${esc(m.name)}</span><span class="tags">${tags(m)}</span><span class="id">${esc(m.id)}</span></button>`;
+    const defRow = !q ? `<button class="mrow ${!ch.model ? "on" : ""}" role="option" aria-selected="${!ch.model}" data-id=""><span class="ck">${!ch.model ? "✓" : ""}</span><span class="nm">Default</span><span class="tags"></span><span class="id">${esc(def ? `${def} (from Settings or the engine)` : `${meta.name} picks its own`)}</span></button>` : "";
+    const typed = q && !all.some((m) => m.id.toLowerCase() === q) ? `<button class="mrow" role="option" data-id="${esc(input.value.trim())}"><span class="ck">＋</span><span class="nm">Use “${esc(input.value.trim())}”</span><span class="tags"></span><span class="id">a model id ${esc(meta.name)} did not list</span></button>` : "";
+    const body = cat?.error && !all.length ? `<div class="empty err">Could not read the list: ${esc(cat.error)}. You can still type a model id above.</div>` : !cat ? `<div class="empty">Loading…</div>` : "";
+    p.querySelector(".list").innerHTML = defRow + shown.map(row).join("") + (hits.length > LIMIT ? `<div class="more">${hits.length - LIMIT} more: refine the search</div>` : "") + (cat && !hits.length && !typed && !body ? `<div class="empty">No model matches</div>` : "") + typed + body;
+    kb = -1;
+    // Effort: the levels of the chosen (or default) model; "Auto" leaves it to the model.
+    const mid = ch.model || def;
+    const levels = cat ? effortsOf(cat, mid) : [];
+    const m = (cat?.models || []).find((x) => x.id === mid);
+    const dflt = [m?.defaultEffort, cat?.defaultEffort].find((x) => Object.hasOwn(EFFORT_NAME, x || "")) || ""; // known levels only
+    const eff = p.querySelector(".effort");
+    eff.innerHTML = `<div class="lbl"><span>Reasoning effort</span><span>${ch.effort && levels.length && !levels.includes(ch.effort) ? `<span class="error" style="text-transform:none;letter-spacing:0">${esc(EFFORT_NAME[ch.effort] || ch.effort)} is not offered by this model</span>` : esc(levels.length ? `${levels.length} levels` : "")}</span></div>` +
+      (levels.length ? `<div class="seg" role="radiogroup" aria-label="Reasoning effort"><button role="radio" aria-checked="${!ch.effort}" class="${!ch.effort ? "on" : ""}" data-e="" title="The model's own default${dflt ? ` (${esc(EFFORT_NAME[dflt])})` : ""}">Auto${dflt ? `<span class="d">${esc(EFFORT_SHORT[dflt] || dflt)}</span>` : ""}</button>${levels.map((l) => `<button role="radio" aria-checked="${ch.effort === l}" class="${ch.effort === l ? "on" : ""}" data-e="${esc(l)}" title="${esc(EFFORT_NAME[l] || l)}">${esc(EFFORT_SHORT[l] || l)}</button>`).join("")}</div>`
+        : `<div class="none">${!cat ? "…" : mid ? "This model has no effort setting." : `Pick a model to see its effort levels.`}</div>`);
+    const src = p.querySelector(".src");
+    if (cat) src.textContent = cat.error && !all.length ? `Could not read ${meta.name}'s list` : `${all.length} model${all.length === 1 ? "" : "s"} · from ${cat.source || meta.name} · ${ago(cat.fetchedAt)}`;
+    input.placeholder = all.length ? `Search ${all.length} models` : "Type a model id";
+  }
+  async function load(refresh) {
+    const btn = p.querySelector("[data-refresh]"); btn.classList.add("spin"); btn.disabled = true;
+    cat = await loadCatalog(engine, { refresh });
+    btn.classList.remove("spin"); btn.disabled = false;
+    if (!p.isConnected) return;
+    draw(); place(); renderModelBtn();
+  }
+  const moveKb = (d) => {
+    const rows = [...p.querySelectorAll(".mrow")]; if (!rows.length) return;
+    rows[kb]?.classList.remove("kb");
+    kb = (kb + d + rows.length) % rows.length;
+    rows[kb].classList.add("kb"); rows[kb].scrollIntoView({ block: "nearest" });
+  };
+  input.addEventListener("input", draw);
+  input.addEventListener("keydown", (ev) => {
+    if (ev.key === "ArrowDown") { ev.preventDefault(); moveKb(1); }
+    else if (ev.key === "ArrowUp") { ev.preventDefault(); moveKb(-1); }
+    else if (ev.key === "Enter") { ev.preventDefault(); const r = p.querySelectorAll(".mrow")[kb < 0 ? 0 : kb]; if (r) r.click(); }
+    else if (ev.key === "Escape") { p.remove(); anchor.focus(); }
+  });
+  p.addEventListener("click", async (ev) => {
+    ev.stopPropagation();
+    const t = ev.target.closest("button"); if (!t) return;
+    if (t.dataset.refresh !== undefined) return load(true);
+    if (t.dataset.reset !== undefined) { await chooseModel({ model: "", effort: "" }); return draw(); }
+    if (t.dataset.f) { filters.has(t.dataset.f) ? filters.delete(t.dataset.f) : filters.add(t.dataset.f); t.classList.toggle("on"); return draw(); }
+    if (t.dataset.e !== undefined) { await chooseModel({ effort: t.dataset.e }); return draw(); }
+    if (t.classList.contains("mrow")) {
+      const id = t.dataset.id;
+      // A new model keeps the effort only when it takes that level.
+      const keep = currentChoice().effort && effortsOf(cat, id || settingsModel(engine) || cat?.defaultModel).includes(currentChoice().effort);
+      await chooseModel({ model: id, effort: keep ? currentChoice().effort : "" });
+      input.value = ""; draw(); input.focus();
+    }
+  });
+  load(false);
+}
+$("#modelBtn").addEventListener("click", (e) => { e.stopPropagation(); openModelPicker(e.currentTarget); });
+
 
 // Accounts sheet
 const ago = (iso) => { if (!iso) return ""; const m = Math.round((Date.now() - Date.parse(iso)) / 60000); return m < 1 ? "just now" : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} d ago`; };
@@ -1317,7 +1497,8 @@ async function send(textArg, modeArg) {
   if (!state.session) state.session = await getJson("/api/sessions", { method: "POST" });
   if (!state.session.messages.length) {
     const acc = currentAccount();
-    state.session = await patchSession(state.session.id, { engine: currentEngine(), account: acc && !acc.default ? acc.id : null, ...(state.pendingApproval ? { approvalMode: state.pendingApproval } : {}) }).catch(() => state.session);
+    const ch = prefs.modelChoice?.[currentEngine()];
+    state.session = await patchSession(state.session.id, { engine: currentEngine(), account: acc && !acc.default ? acc.id : null, ...(state.pendingApproval ? { approvalMode: state.pendingApproval } : {}), ...(ch && (ch.model || ch.effort) ? { modelChoice: { engine: currentEngine(), model: ch.model || "", effort: ch.effort || "" } } : {}) }).catch(() => state.session);
     state.pendingApproval = null;
   }
   if (!state.session.messages.length) $("#log").innerHTML = "";
@@ -1444,7 +1625,7 @@ $("#settingsForm").addEventListener("submit", async (e) => {
     channels: { telegram: { enabled: f.tgEnabled.checked, token: f.tgToken.value.trim(), allowedChatIds: f.tgChats.value, allowedUserIds: f.tgUsers.value, notify: f.tgNotify.checked }, slack: { enabled: f.slEnabled.checked, appToken: f.slApp.value.trim(), botToken: f.slBot.value.trim(), allowedUserIds: f.slUsers.value } } };
   for (const k of ["model", "fallbackModels", "briefTime", "approvalMode", "claudeModel", "codexModel", "claudeBin", "codexBin", "antigravityModel", "antigravityBin", "copilotModel", "copilotBin", "opencodeModel", "opencodeBin", "workbuddyModel", "workbuddyCli", "imageModel", "apiBase", "localOrigins", "maxTokens", "maxTurns", "subagentParallel", "searchProvider", "outputStyle", "bashSandbox", "spendTaskUsd", "spendDayUsd"]) body[k] = f[k].value.trim();
   for (const k of ["apiKey", "tavilyKey", "braveKey"]) if (f[k].value.trim()) body[k] = f[k].value.trim();
-  try { await api("/api/settings", { method: "POST", body: JSON.stringify(body) }); state.approvalDefault = body.approvalMode || state.approvalDefault; renderApproval(state.session); $("#settingsDialog").close(); refresh(); }
+  try { await api("/api/settings", { method: "POST", body: JSON.stringify(body) }); state.settingsCache = null; catalogs.clear(); state.approvalDefault = body.approvalMode || state.approvalDefault; renderApproval(state.session); $("#settingsDialog").close(); refresh(); }
   catch (err) { $("#setErr").textContent = err.message; }
 });
 
@@ -1467,7 +1648,7 @@ $("#approval").onchange = async (e) => {
   try { await setApproval(m); toast({ ask: "This task asks before every change", auto_edit: "Auto-edit: file edits and sandboxed shell commands run without asking", auto: "Auto-approve: only controlling the Mac, spending money and changing WorkMate still ask" }[m]); }
   catch (err) { alert(err.message); renderApproval(state.session); }
 };
-getJson("/api/settings").then((s) => { state.approvalDefault = s.approvalMode || "ask"; renderApproval(state.session); }).catch(() => {});
+getJson("/api/settings").then((s) => { state.settingsCache = s; renderModelBtn(); state.approvalDefault = s.approvalMode || "ask"; renderApproval(state.session); }).catch(() => {});
 $("#newTask").onclick = () => { if (state.busy) return; state.session = null; emptyState(); renderTodos([]); renderPerms(null); if ($("#activity").classList.contains("open")) loadActivity(); refresh(); $("#input").focus(); };
 $("#openSettings").onclick = openSettings;
 $("#log").addEventListener("click", (e) => {

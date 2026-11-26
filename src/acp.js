@@ -7,6 +7,11 @@ export const CHILD_UPDATES = "opencode/child-session-updates"; // client capabil
 export const CHILD_UPDATE_METHOD = "opencode/session/child_update"; // its notification: { childSessionId, title, type: status|update, status, update }
 const CHILD_META = "opencode/child-session";
 
+/** The option that sets reasoning effort: OpenCode calls it "effort", Antigravity "thought_level" (checked 2026-11-26). */
+export function effortOptionOf(options = []) {
+  return (Array.isArray(options) ? options : []).find((o) => o && (["effort", "thought_level", "reasoning_effort"].includes(o.id) || o.category === "thought_level")) || null;
+}
+
 /**
  * One ACP turn over an already started process. write(obj) sends a message; feed(msg) is called with each parsed line.
  * setup: { cwd, prompt, systemPrompt, mcpServers, resumeId, modeId, model, fallbackPrompt }.
@@ -45,7 +50,7 @@ export function createAcpClient({ write, setup, hooks }) {
     await turn(prompt, setup);
   }
   /** One prompt on the open session: mode and model set again (a session keeps what it was left with), then the turn. */
-  async function turn(prompt, { modeId, modeVia, model: wantModel } = setup) {
+  async function turn(prompt, { modeId, modeVia, model: wantModel, effort: wantEffort } = setup) {
     if (modeId) {
       // ACP's session modes, or (OpenCode) a "mode" configuration option with the same values.
       const r = modeVia === "config" ? await request("session/set_config_option", { sessionId, configId: "mode", value: modeId }) : await request("session/set_mode", { sessionId, modeId });
@@ -60,6 +65,19 @@ export function createAcpClient({ write, setup, hooks }) {
       const r = await request("session/set_config_option", { sessionId, configId: "model", value: pick.value });
       if (r.error) return fail(`model ${pick.value} could not be chosen: ${String(r.error.message || "").slice(0, 160)}`); // never a different model than the one set
       model = pick.value;
+      if (Array.isArray(r.result?.configOptions)) options = r.result.configOptions; // a model brings its own effort levels
+    }
+    if (wantEffort) {
+      // Reasoning effort: OpenCode's "effort" option, Antigravity's "thought_level". A level the model does not take is
+      // said once and the turn runs at the engine's own level (the effort changes depth, not who or what runs).
+      const opt = effortOptionOf(options);
+      const values = (opt?.options || []).flatMap((v) => (Array.isArray(v?.options) ? v.options : [v])).map((v) => v?.value);
+      if (!opt || !values.includes(wantEffort)) hooks.onNotice?.(`${setup.label || "The engine"} does not offer effort "${wantEffort}"${opt ? ` for this model (it offers ${values.filter(Boolean).join(", ")})` : ""}; it runs at its own level.`);
+      else {
+        const r = await request("session/set_config_option", { sessionId, configId: opt.id, value: wantEffort });
+        if (r.error) hooks.onNotice?.(`Effort ${wantEffort} could not be set: ${String(r.error.message || "").slice(0, 160)}`);
+        else st.effort = wantEffort;
+      }
     }
     st.model = model;
     const r = await request("session/prompt", { sessionId, prompt: [{ type: "text", text: prompt }] });

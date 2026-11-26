@@ -27,7 +27,8 @@ import { detectEngines } from "./engines.js";
 import { setBackgroundSink, backgroundTasks, hasBackground, stopBackground, stopBackgroundSub } from "./background.js";
 import { keepSubagent } from "./subagents.js";
 import { bridgeRequest, setBridgeUrl, clearBridgeUrl } from "./bridge.js";
-import { listAccounts, createAccount, updateAccount, removeAccount, checkAccount, openSignIn } from "./accounts.js";
+import { listAccounts, createAccount, updateAccount, removeAccount, checkAccount, openSignIn, accountFor, envFor, configFor } from "./accounts.js";
+import { engineCatalog } from "./catalog.js";
 import { automationMessage, briefDue, markBriefSent, morningBrief, failLines } from "./notify.js";
 import { spawn } from "node:child_process";
 
@@ -383,6 +384,16 @@ export async function startServer({ workspace, config, port = 4317, host = "127.
       const fileRead = req.method === "GET" && area === "file" && url.searchParams.get("key") === fileKey;
       if (!sameSecret(req.headers["x-workmate-token"], token) && !fileRead) return json(res, 401, { error: "bad token" });
 
+      // What an engine offers: its models and their reasoning effort levels, read from the engine itself (src/catalog.js).
+      // ?engine=codex&account=<id>&refresh=1. The account's own home or key is used, so the list is what that sign-in sees.
+      if (req.method === "GET" && area === "catalog") {
+        const engine = url.searchParams.get("engine") || "workmate";
+        const accountId = url.searchParams.get("account") || null;
+        const account = accountFor(engine === "workmate" ? "workmate" : engine, accountId);
+        const config = engine === "workmate" ? configFor(account, app.config) : app.config;
+        try { return json(res, 200, await engineCatalog(engine, config, { fresh: url.searchParams.get("refresh") === "1", accountKey: account?.id || "", env: envFor(account) })); }
+        catch (err) { return json(res, 400, { error: err.message }); }
+      }
       if (req.method === "GET" && area === "state") return json(res, 200, { ...state(), engines: await detectEngines(app.config), accounts: listAccounts() });
 
       // Accounts (accounts.js): which sign-in or key each engine runs with. Secrets never leave the daemon.
@@ -443,7 +454,7 @@ export async function startServer({ workspace, config, port = 4317, host = "127.
         if (req.method === "PATCH" && !action) {
           if (app.busy.has(id) && !runs.has(id)) return json(res, 409, { error: "this task is running in a channel; try again when it finishes" });
           const body = await readBody(req);
-          const meta = { title: body.title, pinned: body.pinned, engine: body.engine, account: body.account, allowedTools: body.allowedTools, approvalMode: body.approvalMode };
+          const meta = { title: body.title, pinned: body.pinned, engine: body.engine, account: body.account, allowedTools: body.allowedTools, approvalMode: body.approvalMode, modelChoice: body.modelChoice };
           const live = runs.get(id)?.session;
           if (live) applyMeta(live, meta);
           return json(res, 200, updateSessionMeta(id, meta));

@@ -19,6 +19,7 @@ import { resolveInWorkspace } from "./tools.js";
 import { runEngineTurn, ENGINES } from "./engines.js";
 import { worktreeOpen, worktreeClose } from "./worktree.js";
 import { accountFor, envFor, configFor } from "./accounts.js";
+import { withChoice } from "./catalog.js";
 import { argSummary } from "./journal.js";
 import { capTranscript, keepSubagent } from "./subagents.js";
 import { registerBackground, bgEvent, bgKeep, bgReport } from "./background.js";
@@ -361,7 +362,7 @@ const WORKMATE_DRIVER = {
   label: "WorkMate",
   changeLabel: "command",
   // The task's key account (or the default one) supplies the key and base; sub-agents inherit it through o.config.
-  prepare: (o) => ({ config: configFor(accountFor("workmate", o.session.account), o.config) }),
+  prepare: (o) => ({ config: withChoice(configFor(accountFor("workmate", o.session.account), o.config), "workmate", o.session.modelChoice?.workmate) }),
   run: (ctx) => workmateLoop(ctx),
 };
 
@@ -370,7 +371,7 @@ function driverFor(session) {
   const label = ENGINES[session.engine]?.label || session.engine;
   return {
     label,
-    prepare: (o) => { const account = accountFor(session.engine, session.account); return { config: o.config, account, accountEnv: envFor(account) }; },
+    prepare: (o) => { const account = accountFor(session.engine, session.account); return { config: withChoice(o.config, session.engine, session.modelChoice?.[session.engine]), account, accountEnv: envFor(account) }; },
     run: (ctx) => runEngineTurn({ ...ctx, engine: session.engine, workmateTools: { execute: executeCall, toolsForMode } }),
   };
 }

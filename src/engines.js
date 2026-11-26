@@ -268,14 +268,14 @@ export function engineArgs(id, { mode, config, resumeId, prompt, workspace, guid
   if (id === "workbuddy") {
     // Not approved (or not Agent mode): plan mode, i.e. read-only, as the user was told.
     const perm = mode === "agent" && (full || runApproved) ? "bypassPermissions" : "plan";
-    return { args: ["-p", "--output-format", "stream-json", "--permission-mode", perm, ...(guidelines ? ["--append-system-prompt", guidelines] : []), ...(config.workbuddyModel ? ["--model", config.workbuddyModel] : []), ...(resumeId ? ["--resume", resumeId] : []), prompt], stdin: null };
+    return { args: ["-p", "--output-format", "stream-json", "--permission-mode", perm, ...(guidelines ? ["--append-system-prompt", guidelines] : []), ...(config.workbuddyModel ? ["--model", config.workbuddyModel] : []), ...(config.workbuddyEffort ? ["--effort", config.workbuddyEffort] : []), ...(resumeId ? ["--resume", resumeId] : []), prompt], stdin: null };
   }
   if (id === "claude") {
     // Prompts go in as stream-json and stdin stays open: Claude Code asks WorkMate before each tool that needs
     // permission (control_request can_use_tool, the SDK host protocol), and WorkMate shows its approval card.
     const perm = mode !== "agent" ? "plan" : full ? "bypassPermissions" : "default";
     return {
-      args: ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--replay-user-messages", "--permission-mode", perm, "--permission-prompt-tool", "stdio", ...(guidelines ? ["--append-system-prompt", guidelines] : []), ...(mcp ? ["--mcp-config", mcp.file, "--allowedTools", `mcp__${BRIDGE_SERVER}`] : []), ...(config.claudeModel ? ["--model", config.claudeModel] : []), ...(resumeId ? ["--resume", resumeId] : [])],
+      args: ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--replay-user-messages", "--permission-mode", perm, "--permission-prompt-tool", "stdio", ...(guidelines ? ["--append-system-prompt", guidelines] : []), ...(mcp ? ["--mcp-config", mcp.file, "--allowedTools", `mcp__${BRIDGE_SERVER}`] : []), ...(config.claudeModel ? ["--model", config.claudeModel] : []), ...(config.claudeEffort ? ["--effort", config.claudeEffort] : []), ...(resumeId ? ["--resume", resumeId] : [])],
       stdin: JSON.stringify({ type: "user", message: { role: "user", content: prompt } }) + "\n", keepStdinOpen: true,
     };
   }
@@ -283,7 +283,7 @@ export function engineArgs(id, { mode, config, resumeId, prompt, workspace, guid
     const sandbox = mode !== "agent" ? "read-only" : full ? "danger-full-access" : runApproved ? "workspace-write" : "read-only";
     // Codex takes WorkMate's instructions as developer instructions, on every turn (a resumed one too).
     const server = mcp ? [`mcp_servers.${BRIDGE_SERVER}.command=${toml(mcp.server.command)}`, `mcp_servers.${BRIDGE_SERVER}.args=${toml(mcp.server.args)}`, `mcp_servers.${BRIDGE_SERVER}.env={${Object.entries(mcp.server.env).map(([k, v]) => `${k}=${toml(v)}`).join(",")}}`, `mcp_servers.${BRIDGE_SERVER}.tool_timeout_sec=3600`, `mcp_servers.${BRIDGE_SERVER}.startup_timeout_sec=20`].flatMap((c) => ["-c", c]) : [];
-    const common = ["--json", "--skip-git-repo-check", "-c", `sandbox_mode="${sandbox}"`, ...(guidelines ? ["-c", `developer_instructions=${toml(guidelines)}`] : []), ...server, ...(config.codexModel ? ["-m", config.codexModel] : [])];
+    const common = ["--json", "--skip-git-repo-check", "-c", `sandbox_mode="${sandbox}"`, ...(guidelines ? ["-c", `developer_instructions=${toml(guidelines)}`] : []), ...server, ...(config.codexModel ? ["-m", config.codexModel] : []), ...(config.codexEffort ? ["-c", `model_reasoning_effort=${toml(config.codexEffort)}`] : [])];
     return { args: resumeId ? ["exec", "resume", resumeId, ...common, prompt] : ["exec", ...common, "-C", workspace, prompt], stdin: null };
   }
   if (id === "opencode") return { args: ["acp"], stdin: "", keepStdinOpen: true, acp: true };
@@ -295,14 +295,14 @@ export function engineArgs(id, { mode, config, resumeId, prompt, workspace, guid
     const approvedRun = mode === "agent" && (full || runApproved);
     const skip = approvedRun ? ["--dangerously-skip-permissions"] : [];
     const readOnly = approvedRun ? [] : ["--mode", "plan", "--sandbox"];
-    return { args: ["-p", inMessage(prompt), "--output-format", "stream-json", ...skip, ...readOnly, ...(config.antigravityModel ? ["--model", config.antigravityModel] : []), ...(resumeId ? ["--conversation", resumeId] : [])], stdin: null };
+    return { args: ["-p", inMessage(prompt), "--output-format", "stream-json", ...skip, ...readOnly, ...(config.antigravityModel ? ["--model", config.antigravityModel] : []), ...(config.antigravityEffort ? ["--effort", config.antigravityEffort] : []), ...(resumeId ? ["--conversation", resumeId] : [])], stdin: null };
   }
   if (id === "copilot") {
     const approvedRun = mode === "agent" && (full || runApproved);
     // Unapproved: reads only, enforced by the CLI itself (deny rules win). Approved: its tools run without asking, inside the sandbox.
     // WorkMate's own tools are always allowed to Copilot: each call is gated in WorkMate itself (src/bridge.js).
     const perm = approvedRun ? ["--allow-all-tools"] : ["--allow-tool", "read", "--deny-tool", "write", "--deny-tool", "shell", ...(mcp ? ["--allow-tool", BRIDGE_SERVER] : [])];
-    return { args: ["-p", inMessage(prompt), ...(mcp ? ["--additional-mcp-config", `@${mcp.copilotFile}`] : []), "--output-format", "json", "--disable-client-telemetry", "--secret-env-vars", "OPENROUTER_API_KEY,WORKMATE_API_KEY,TAVILY_API_KEY,BRAVE_API_KEY", ...perm, ...(mode === "plan" ? ["--mode", "plan"] : []), ...(config.copilotModel ? ["--model", config.copilotModel] : []), ...(resumeId ? ["--resume", resumeId] : [])], stdin: null };
+    return { args: ["-p", inMessage(prompt), ...(mcp ? ["--additional-mcp-config", `@${mcp.copilotFile}`] : []), "--output-format", "json", "--disable-client-telemetry", "--secret-env-vars", "OPENROUTER_API_KEY,WORKMATE_API_KEY,TAVILY_API_KEY,BRAVE_API_KEY", ...perm, ...(mode === "plan" ? ["--mode", "plan"] : []), ...(config.copilotModel ? ["--model", config.copilotModel] : []), ...(config.copilotEffort ? ["--reasoning-effort", config.copilotEffort] : []), ...(resumeId ? ["--resume", resumeId] : [])], stdin: null };
   }
   throw new Error(`unknown engine: ${id}`);
 }
@@ -715,7 +715,7 @@ export async function runEngineTurn({ engine, session, text: prompt, mode = "age
     acp.rebind({ st, emit: (ev) => engineEmit(ev), onNotice: (message) => emit({ type: "notice", message }), onDone: () => acpDone(),
       onPermission: async (p) => { const tc = p.toolCall || {}; const opt = (kind) => (p.options || []).find((o) => o.kind === kind) || null; if (acpEffect(tc.kind) === "read") return opt("allow_once"); return approvedRun ? opt("allow_once") : opt("reject_once"); } });
     acp.nextPrompt = `${engineReminder({ engineLabel: label, tools: mountTools })}${handoff}${prompt}`;
-    acp.nextSetup = { modeId: approvedRun ? ACP_WORK_MODE[engine] : "plan", modeVia: "config", model: config[`${engine}Model`] || null };
+    acp.nextSetup = { modeId: approvedRun ? ACP_WORK_MODE[engine] : "plan", modeVia: "config", model: config[`${engine}Model`] || null, effort: config[`${engine}Effort`] || null };
   } else if (acpMode) {
     st.writeStarted = (id, p, tool) => writeStarted(st, id, p, tool);
     st.writeEnded = (id) => writeEnded(st, id);
@@ -731,7 +731,7 @@ export async function runEngineTurn({ engine, session, text: prompt, mode = "age
           : { prompt: `${resumeId ? engineReminder({ engineLabel: label, tools: mountTools }) : `<workmate_instructions>\n${guidelines}\n</workmate_instructions>\n\n`}${handoff}${prompt}`, fallbackPrompt: `<workmate_instructions>\n${guidelines}\n</workmate_instructions>\n\n${contextHandoff(session.messages, { fromIndex: 0, engineLabel: label })}${prompt}` }),
         // An approved run sets the engine's working mode too: a loaded session keeps the mode it was left in, so after
         // a Plan or Ask turn it would stay read-only (seen 2026-11-17: OpenCode refused every later Agent turn's edits).
-        modeId: approvedRun ? ACP_WORK_MODE[engine] : "plan", modeVia: engine === "opencode" ? "config" : "mode", model: config[`${engine}Model`] || null,
+        modeId: approvedRun ? ACP_WORK_MODE[engine] : "plan", modeVia: engine === "opencode" ? "config" : "mode", model: config[`${engine}Model`] || null, effort: config[`${engine}Effort`] || null,
       },
       hooks: {
         st, emit: (ev) => engineEmit(ev), onNotice: (message) => emit({ type: "notice", message }),
