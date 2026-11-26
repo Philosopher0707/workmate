@@ -699,3 +699,22 @@ remove the file a test checks before it runs.
   content flagged as instruction-like (screenUntrusted signals) re-arms it. Check: security.test.js "once the person
   allows a warned shell command..." (fails without the fix, verified).
 - Also seen: wb2.test.js "a summarized task still shows the user every prompt" failed 1 of 4 runs (flaky, unrelated).
+
+## 2026-11-26 · Model & effort picker: models and effort levels read from each engine
+- What was built: `src/catalog.js` reads every engine's models and effort levels from the engine (table in the
+  coding-agent-engines skill, references/engine-catalog.md); `session.modelChoice` keeps one choice per engine; each run
+  passes it the engine's own way. Checks: `test/catalog.test.js`, `scripts/ui-check-model.mjs` (real Codex list, real
+  browser), a picker stage in `scripts/audit-xss.mjs`.
+- Hurdle: the new XSS stage failed twice. Effort level names went unescaped into `data-e` and a `title`. The server already
+  drops unknown levels, but the page must not rely on it. Rule now: a value from an engine or provider is escaped in
+  every attribute, and the page keeps only levels it knows (`effortsOf`, `dflt`). The audit stage keeps it.
+- Hurdle: Reset did not clear the button. The saved task omits a choice that was taken back, and the page merged the
+  answer into its copy, so the old choice stayed. Rule now: a field the server can remove is replaced from the answer,
+  not merged (`chooseModel`). `ui-check-model.mjs` "Reset goes back to the defaults" catches it.
+- Hurdle: a global `.empty` style (`margin-top: 14vh`) pushed the picker's error to the bottom of the list. Popover
+  classes get their own names (`.mempty`).
+- Seen: OpenCode's ACP list depends on the run's environment (11 models under WorkMate's child env, 366 with an
+  OpenRouter key in the shell). Read the list with the run's own env and account, never the shell's.
+- Seen: `wb2.test.js` "a summarized task still shows the user every prompt" fails on 6691c8f too (5 of 5 runs), so it
+  is an older timing bug, not today's change. It is recorded here and owed a fix.
+

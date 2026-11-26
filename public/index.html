@@ -143,8 +143,8 @@ dialog.sheet::backdrop { background: rgba(0,0,0,.35); }
 .mpop .mrow .tags { grid-row: span 2; display: flex; gap: 4px; align-items: center; }
 .mpop .tag { font-size: 10.5px; color: var(--muted); border: 1px solid var(--line); border-radius: 5px; padding: 0 5px; white-space: nowrap; }
 .mpop .tag.free { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 40%, var(--line)); }
-.mpop .more, .mpop .empty { font-size: 12px; color: var(--muted); padding: 8px 10px; }
-.mpop .empty.err { color: var(--bad); }
+.mpop .more, .mpop .mempty { font-size: 12px; color: var(--muted); padding: 8px 10px; text-align: left; }
+.mpop .mempty.err { color: var(--bad); background: color-mix(in srgb, var(--bad) 8%, transparent); border-radius: 8px; margin: 4px 2px; line-height: 1.45; }
 .mpop .effort { border-top: 1px solid var(--line); padding: 10px 14px 12px; background: color-mix(in srgb, var(--code) 45%, var(--panel)); }
 .mpop .effort .lbl { display: flex; justify-content: space-between; font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin-bottom: 7px; }
 .mpop .seg { display: flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: var(--panel); }
@@ -154,6 +154,7 @@ dialog.sheet::backdrop { background: rgba(0,0,0,.35); }
 .mpop .seg button.on { background: var(--accent); color: var(--accent-ink); }
 .mpop .seg button .d { font-size: 9.5px; opacity: .75; display: block; line-height: 1.1; }
 .mpop .effort .none { font-size: 12px; color: var(--muted); }
+.mpop footer .link { white-space: nowrap; }
 .mpop footer { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 8px 14px; border-top: 1px solid var(--line); font-size: 11.5px; color: var(--muted); }
 .pop { position: fixed; z-index: 40; width: 300px; max-height: 60vh; overflow-y: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 10px 30px rgba(0,0,0,.18); padding: 6px; }
 .pop .grp { font-size: 11px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); padding: 8px 8px 4px; display: flex; justify-content: space-between; }
@@ -1031,7 +1032,8 @@ async function chooseModel(patch) {
   if (!next.model) delete next.model; if (!next.effort) delete next.effort;
   prefs.modelChoice = { ...(prefs.modelChoice || {}), [e]: next }; savePrefs();
   if (state.session) {
-    try { state.session = { ...state.session, ...(await patchSession(state.session.id, { modelChoice: { engine: e, model: next.model || "", effort: next.effort || "" } })) }; }
+    // The saved task is the truth: a choice taken back is absent from it, so it replaces the page's copy, not merges.
+    try { const saved = await patchSession(state.session.id, { modelChoice: { engine: e, model: next.model || "", effort: next.effort || "" } }); state.session = { ...state.session, ...saved, modelChoice: saved.modelChoice }; }
     catch (err) { toast(`Could not save the choice: ${err.message}`); }
   }
   renderModelBtn();
@@ -1044,7 +1046,7 @@ async function openModelPicker(anchor) {
   p.innerHTML = `<header><div class="h"><span class="mark" style="background:${meta.color}">${esc(meta.mark)}</span><strong>Model &amp; effort</strong><span class="small">· ${esc(meta.name)}</span><span class="sp"></span><button class="icon" data-refresh title="Fetch the list again from ${esc(meta.name)}" aria-label="Refresh">↻</button></div><div class="src">Loading models from ${esc(meta.name)}…</div></header>
     <div class="search"><input type="search" placeholder="Search models" aria-label="Search models" autocomplete="off" spellcheck="false"></div>
     ${engine === "workmate" ? `<div class="filt"><button data-f="reason" title="Models that take a reasoning effort">Reasoning</button><button data-f="free" title="Models with no per-token price">Free</button></div>` : ""}
-    <div class="list" role="listbox" aria-label="Models"><div class="empty">Loading…</div></div>
+    <div class="list" role="listbox" aria-label="Models"><div class="mempty">Loading…</div></div>
     <div class="effort"></div>
     <footer><span>Applies to this task, from your next message</span><button class="link" data-reset>Reset to defaults</button></footer>`;
   document.body.appendChild(p);
@@ -1065,8 +1067,8 @@ async function openModelPicker(anchor) {
     const row = (m, i) => `<button class="mrow ${ch.model === m.id ? "on" : ""}" role="option" aria-selected="${ch.model === m.id}" data-i="${i}" data-id="${esc(m.id)}" title="${esc(m.description || m.id)}"><span class="ck">${ch.model === m.id ? "✓" : ""}</span><span class="nm">${esc(m.name)}</span><span class="tags">${tags(m)}</span><span class="id">${esc(m.id)}</span></button>`;
     const defRow = !q ? `<button class="mrow ${!ch.model ? "on" : ""}" role="option" aria-selected="${!ch.model}" data-id=""><span class="ck">${!ch.model ? "✓" : ""}</span><span class="nm">Default</span><span class="tags"></span><span class="id">${esc(def ? `${def} (from Settings or the engine)` : `${meta.name} picks its own`)}</span></button>` : "";
     const typed = q && !all.some((m) => m.id.toLowerCase() === q) ? `<button class="mrow" role="option" data-id="${esc(input.value.trim())}"><span class="ck">＋</span><span class="nm">Use “${esc(input.value.trim())}”</span><span class="tags"></span><span class="id">a model id ${esc(meta.name)} did not list</span></button>` : "";
-    const body = cat?.error && !all.length ? `<div class="empty err">Could not read the list: ${esc(cat.error)}. You can still type a model id above.</div>` : !cat ? `<div class="empty">Loading…</div>` : "";
-    p.querySelector(".list").innerHTML = defRow + shown.map(row).join("") + (hits.length > LIMIT ? `<div class="more">${hits.length - LIMIT} more: refine the search</div>` : "") + (cat && !hits.length && !typed && !body ? `<div class="empty">No model matches</div>` : "") + typed + body;
+    const body = cat?.error && !all.length ? `<div class="mempty err">Could not read the list: ${esc(cat.error)}. You can still type a model id above.</div>` : !cat ? `<div class="mempty">Loading…</div>` : "";
+    p.querySelector(".list").innerHTML = defRow + (body && cat ? body : "") + shown.map(row).join("") + (hits.length > LIMIT ? `<div class="more">${hits.length - LIMIT} more: refine the search</div>` : "") + (cat && !hits.length && !typed && !body ? `<div class="mempty">No model matches</div>` : "") + typed + (cat ? "" : body);
     kb = -1;
     // Effort: the levels of the chosen (or default) model; "Auto" leaves it to the model.
     const mid = ch.model || def;
@@ -1076,10 +1078,11 @@ async function openModelPicker(anchor) {
     const eff = p.querySelector(".effort");
     eff.innerHTML = `<div class="lbl"><span>Reasoning effort</span><span>${ch.effort && levels.length && !levels.includes(ch.effort) ? `<span class="error" style="text-transform:none;letter-spacing:0">${esc(EFFORT_NAME[ch.effort] || ch.effort)} is not offered by this model</span>` : esc(levels.length ? `${levels.length} levels` : "")}</span></div>` +
       (levels.length ? `<div class="seg" role="radiogroup" aria-label="Reasoning effort"><button role="radio" aria-checked="${!ch.effort}" class="${!ch.effort ? "on" : ""}" data-e="" title="The model's own default${dflt ? ` (${esc(EFFORT_NAME[dflt])})` : ""}">Auto${dflt ? `<span class="d">${esc(EFFORT_SHORT[dflt] || dflt)}</span>` : ""}</button>${levels.map((l) => `<button role="radio" aria-checked="${ch.effort === l}" class="${ch.effort === l ? "on" : ""}" data-e="${esc(l)}" title="${esc(EFFORT_NAME[l] || l)}">${esc(EFFORT_SHORT[l] || l)}</button>`).join("")}</div>`
-        : `<div class="none">${!cat ? "…" : mid ? "This model has no effort setting." : `Pick a model to see its effort levels.`}</div>`);
+        : `<div class="none">${!cat ? "…" : cat.error && !all.length ? "Effort levels are unknown: the list could not be read." : mid && all.some((x) => x.id === mid) ? "This model has no effort setting." : mid ? `${esc(meta.name)} did not list this model, so its effort levels are unknown.` : "Pick a model to see its effort levels."}</div>`);
     const src = p.querySelector(".src");
     if (cat) src.textContent = cat.error && !all.length ? `Could not read ${meta.name}'s list` : `${all.length} model${all.length === 1 ? "" : "s"} · from ${cat.source || meta.name} · ${ago(cat.fetchedAt)}`;
     input.placeholder = all.length ? `Search ${all.length} models` : "Type a model id";
+    const f = p.querySelector(".filt"); if (f) f.style.display = all.length ? "" : "none";
   }
   async function load(refresh) {
     const btn = p.querySelector("[data-refresh]"); btn.classList.add("spin"); btn.disabled = true;
