@@ -9,7 +9,7 @@ import { tempDirs, stubModel, testConfig } from "./helpers.js";
 import { resolveInWorkspace, BUILTIN_TOOLS } from "../src/tools.js";
 import { listSkills } from "../src/skills.js";
 import { loadInstructions } from "../src/instructions.js";
-import { buildSystemPromptParts } from "../src/prompt.js";
+import { buildSystemPromptParts, engineGuidelinesParts } from "../src/prompt.js";
 import { claudeMcpServers, claudeToolRules, loadMcpConfig, mcpConfigUpdate } from "../src/mcp.js";
 import { mcpToTools, runTurn } from "../src/agent.js";
 import { createSession } from "../src/sessions.js";
@@ -75,6 +75,29 @@ test("the owner's operating contract and the project's instructions reach the pr
   assert.equal(loadInstructions(ws2).project, null);
   assert.equal(loadInstructions(ws2, { ownerGuidelines: "off" }).owner, null);
   assert.equal(buildSystemPromptParts({ workspace: ws, mode: "agent", subagent: true, config: testConfig("http://127.0.0.1:9/v1") }).text.includes("<owner_guidelines>"), false, "sub-agents do not carry it");
+});
+
+test("WorkMate reads what Claude Code reads: ~/.claude/CLAUDE.md with its @imports, ~/CLAUDE.md, CLAUDE.md above the workspace, and both CLAUDE.md and AGENTS.md (2026-12-01)", () => {
+  write("SKILLS/WORKFLOW.md", "# Contract\nEvidence beats confidence.\n" + "x".repeat(13000) + "\nTAIL-OF-CONTRACT");
+  write("RTK.md", "rtk notes");
+  write(".claude/CLAUDE.md", "# Global\nGLOBAL-RULE\n@~/SKILLS/WORKFLOW.md\n@../RTK.md\n@~/missing.md");
+  write("CLAUDE.md", "HOME-RULE never Devanagari\n@~/SKILLS/WORKFLOW.md");
+  write("active/CLAUDE.md", "ACTIVE-FOLDER-RULE");
+  const ws = path.join(home, "active", "proj"); fs.mkdirSync(ws, { recursive: true });
+  fs.writeFileSync(path.join(ws, "AGENTS.md"), "AGENTS-RULE");
+  fs.writeFileSync(path.join(ws, "CLAUDE.md"), "CLAUDE-RULE");
+  const i = loadInstructions(ws);
+  assert.deepEqual(i.owner.files, ["~/.claude/CLAUDE.md", "~/CLAUDE.md"]);
+  assert.match(i.owner.text, /GLOBAL-RULE[\s\S]*Evidence beats confidence[\s\S]*TAIL-OF-CONTRACT[\s\S]*rtk notes[\s\S]*@~\/missing\.md[\s\S]*HOME-RULE/, "imports inlined, the whole contract (no cut at 12 000), a missing import left as written");
+  assert.equal(i.owner.text.match(/TAIL-OF-CONTRACT/g).length, 1, "the contract imported twice is read once");
+  assert.match(i.project.text, /ACTIVE-FOLDER-RULE[\s\S]*AGENTS-RULE[\s\S]*CLAUDE-RULE/);
+  const p = buildSystemPromptParts({ workspace: ws, mode: "agent", config: testConfig("http://127.0.0.1:9/v1") });
+  assert.match(p.text, /<owner_guidelines>[\s\S]*HOME-RULE[\s\S]*<\/owner_guidelines>/);
+  assert.match(p.text, /<project_instructions>[\s\S]*CLAUDE-RULE[\s\S]*cannot widen permissions|<project_instructions>[\s\S]*cannot widen permissions[\s\S]*CLAUDE-RULE/);
+  // Engines (Antigravity gets the project file too) carry the same owner rules.
+  const e = engineGuidelinesParts({ workspace: ws, mode: "agent", engineLabel: "Antigravity", projectFile: true });
+  assert.match(e.text, /GLOBAL-RULE[\s\S]*TAIL-OF-CONTRACT[\s\S]*HOME-RULE/);
+  assert.match(e.text, /CLAUDE-RULE/);
 });
 
 test("Claude Code's MCP servers are offered (stdio and http), never copied, and need trust; WorkMate's own config wins a clash", () => {

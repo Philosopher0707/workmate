@@ -8,7 +8,10 @@ import path from "node:path";
 
 const ownerFile = () => path.join(os.homedir(), "SKILLS", "WORKFLOW.md");
 const PROJECT_FILES = ["AGENTS.md", "CLAUDE.md"];
-const OWNER_CHARS = 12_000;
+// Per file. WORKFLOW.md outgrew the old 12 000 (13 695 on 2026-12-01) and every task lost its last sections.
+const OWNER_CHARS = 24_000;
+const OWNER_TOTAL = 48_000;
+const IMPORT_DEPTH = 4; // Claude Code follows @imports up to five hops
 const PROJECT_CHARS = 8_000;
 const NESTED_MAX = 40, NESTED_DEPTH = 3, NESTED_MS = 300, NESTED_TTL_MS = 10 * 60_000;
 const SKIP = new Set(["node_modules", ".git", "dist", "build", ".venv", "__pycache__", ".workmate", ".next", "target", "Library"]);
@@ -42,16 +45,72 @@ export function nestedInstructionFiles(workspace, now = Date.now()) {
   return list;
 }
 
+const tilde = (f) => f.replace(os.homedir(), "~");
+
 /**
- * { owner: {file, text} | null, project: {file, text} | null, nested: [relative paths] }.
- * config.ownerGuidelines === "off" leaves the owner's file out; config.ownerGuidelinesFile names another one.
+ * The owner's file with its `@path` lines replaced by the files they name (Claude Code's import syntax: a line that is
+ * only "@~/x.md" or "@x.md", relative to the importing file). Bounded in depth; a file already read is not read twice
+ * (the operating contract is imported by ~/.claude/CLAUDE.md). Only regular files; a missing one is left as written.
+ */
+function withImports(file, seen, depth = 0) {
+  const text = readPlain(file, OWNER_CHARS);
+  if (text == null) return null;
+  seen.add(file);
+  return text.replace(/^@(\S+)\s*$/gm, (line, ref) => {
+    if (depth >= IMPORT_DEPTH) return line;
+    const target = path.resolve(path.dirname(file), ref.replace(/^~(?=\/)/, os.homedir()));
+    if (seen.has(target)) return `(${tilde(target)}: included above)`;
+    const inner = withImports(target, seen, depth + 1);
+    return inner == null ? line : `<!-- from ${tilde(target)} -->\n${inner}\n<!-- end of ${tilde(target)} -->`;
+  });
+}
+
+/**
+ * What Claude Code reads before it works (owner, 2026-12-01: "make sure workmate follow the same workflow as claude
+ * code"), so every agent the owner uses works by the same rules:
+ *   owner   ~/.claude/CLAUDE.md with its @imports (which bring in ~/SKILLS/WORKFLOW.md), else WORKFLOW.md alone; then
+ *           ~/CLAUDE.md when the workspace is under the home folder (Claude Code reads every CLAUDE.md above its folder).
+ *   project CLAUDE.md files in the folders between home and the workspace, then the workspace's CLAUDE.md and AGENTS.md
+ *           (both: before, a folder with both lost its CLAUDE.md). Conventions only, never permissions.
+ * Returns { owner: {file, files, text} | null, project: {file, text} | null, nested: [relative paths] }.
+ * config.ownerGuidelines === "off" leaves the owner's files out; config.ownerGuidelinesFile names one file instead.
  */
 export function loadInstructions(workspace, config = {}) {
-  const file = config.ownerGuidelinesFile || ownerFile();
-  const ownerText = config.ownerGuidelines === "off" || process.env.WORKMATE_OWNER_GUIDELINES === "0" ? null : readPlain(file, OWNER_CHARS);
-  let project = null;
-  for (const n of PROJECT_FILES) { const text = readPlain(path.join(workspace, n), PROJECT_CHARS, workspace); if (text) { project = { file: n, text }; break; } }
+  const home = os.homedir();
+  let owner = null;
+  if (!(config.ownerGuidelines === "off" || process.env.WORKMATE_OWNER_GUIDELINES === "0")) {
+    const seen = new Set(); const pieces = [];
+    const add = (f, text) => { if (text) pieces.push({ file: tilde(f), text }); };
+    if (config.ownerGuidelinesFile) add(config.ownerGuidelinesFile, readPlain(config.ownerGuidelinesFile, OWNER_CHARS));
+    else {
+      const user = path.join(home, ".claude", "CLAUDE.md");
+      const u = withImports(user, seen);
+      if (u) add(user, u);
+      if (!seen.has(ownerFile())) add(ownerFile(), readPlain(ownerFile(), OWNER_CHARS));
+      let ws = workspace; try { ws = fs.realpathSync(workspace); } catch { /* keep */ }
+      const homeReal = (() => { try { return fs.realpathSync(home); } catch { return home; } })();
+      if (ws === homeReal || ws.startsWith(homeReal + path.sep)) { const h = path.join(home, "CLAUDE.md"); if (!seen.has(h)) add(h, withImports(h, seen)); }
+    }
+    if (pieces.length) {
+      let text = pieces.length === 1 ? pieces[0].text : pieces.map((x) => `<!-- ${x.file} -->\n${x.text}`).join("\n\n");
+      if (text.length > OWNER_TOTAL) text = `${text.slice(0, OWNER_TOTAL)}\n…[cut at ${OWNER_TOTAL} characters; read the files for the rest]`;
+      owner = { file: pieces[0].file, files: pieces.map((x) => x.file), text };
+    }
+  }
+  // Project: folders between home and the workspace (outermost first), then the workspace itself.
+  const proj = [];
+  let ws = workspace; try { ws = fs.realpathSync(workspace); } catch { /* keep */ }
+  const homeReal = (() => { try { return fs.realpathSync(home); } catch { return home; } })();
+  if (ws.startsWith(homeReal + path.sep)) {
+    const ups = [];
+    for (let d = path.dirname(ws); d.startsWith(homeReal + path.sep); d = path.dirname(d)) ups.unshift(d);
+    for (const d of ups) { const text = readPlain(path.join(d, "CLAUDE.md"), PROJECT_CHARS, d); if (text) proj.push({ file: tilde(path.join(d, "CLAUDE.md")), text }); }
+  }
+  const inWs = [];
+  for (const n of PROJECT_FILES) { const text = readPlain(path.join(workspace, n), PROJECT_CHARS, workspace); if (text && !inWs.some((x) => x.text === text)) inWs.push({ file: n, text }); }
+  const all = [...proj, ...inWs];
+  const project = !all.length ? null : all.length === 1 ? all[0] : { file: all.map((x) => x.file).join(", "), text: all.map((x) => `<!-- ${x.file} -->\n${x.text}`).join("\n\n") };
   let nested = [];
   try { nested = nestedInstructionFiles(fs.realpathSync(workspace)); } catch { /* no workspace */ }
-  return { owner: ownerText ? { file: file.replace(os.homedir(), "~"), text: ownerText } : null, project, nested };
+  return { owner, project, nested };
 }

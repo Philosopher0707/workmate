@@ -835,3 +835,16 @@ remove the file a test checks before it runs.
 - Check: test/automation-engine.test.js (end to end: "ultra" to fake Claude Code reaches it as `--effort max` with a
   notice; fails without the engines.js change, verified). Golden evals (`npm run eval`) not run for the one-sentence
   prompt addition: owed when the free model's rate limit allows.
+
+## 2026-12-01 · WorkMate reads what Claude Code reads (owner: "follow the same workflow as claude code")
+
+- Observed in real task prompts (session lastPrompt): `<owner_guidelines>` was ~/SKILLS/WORKFLOW.md only, and cut
+  ("[cut at 12000") because the file grew to 13 695: Lessons, agent-kit, work-graph and catalog rules never reached any
+  task. ~/.claude/CLAUDE.md and ~/CLAUDE.md (language, secrets, machine rules) were not read at all; a workspace with
+  both AGENTS.md and CLAUDE.md (ai-digest) lost its CLAUDE.md.
+- Rule now (src/instructions.js): owner = ~/.claude/CLAUDE.md with its @imports (bounded, each file once) + ~/CLAUDE.md
+  for workspaces under home; 24 000 per file, 48 000 total. Project = CLAUDE.md in folders between home and the
+  workspace, then the workspace's CLAUDE.md and AGENTS.md. Real ai-digest: owner 33 529 chars, not cut.
+- Cost: the owner part of every prompt is ~2.8x bigger (stable prefix, so prompt caching covers repeats).
+- Check: fluency.test.js "WorkMate reads what Claude Code reads…" (fails on the old loader, verified).
+- Not the same yet: Claude Code's hooks (WorkMate has none) and its auto-memory (WorkMate keeps its own memory).
