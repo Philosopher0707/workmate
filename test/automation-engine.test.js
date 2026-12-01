@@ -88,3 +88,18 @@ test("end to end: a level Claude Code does not list reaches it as the nearest on
   assert.equal(args[args.indexOf("--effort") + 1], "max");
   assert.ok(events.some((e) => e.type === "notice" && /does not take reasoning effort "ultra".*uses "max"/.test(e.message)));
 });
+
+test("no tool offers an empty choice: Gemini refuses a request whose tool enum holds \"\" (INVALID_ARGUMENT, 2026-12-02)", async () => {
+  const { BUILTIN_TOOLS } = await import("../src/tools.js"); const { DEV_TOOLS } = await import("../src/devtools.js");
+  const bad = [];
+  const walk = (schema, where) => {
+    if (!schema || typeof schema !== "object") return;
+    if (Array.isArray(schema.enum) && schema.enum.some((v) => v === "" || v == null)) bad.push(where);
+    for (const [k, v] of Object.entries(schema.properties || {})) walk(v, `${where}.${k}`);
+    if (schema.items) walk(schema.items, `${where}[]`);
+  };
+  assert.ok(DEV_TOOLS.length > 0); for (const t of [...BUILTIN_TOOLS, ...DEV_TOOLS]) walk(t.parameters, t.name);
+  assert.deepEqual(bad, []);
+  const a = automationUpdate({ mode: "create", title: "d", prompt: "p", scheduleType: "once", scheduledAt: "2099-01-01T00:00:00Z", engine: "claude", effort: "high" }, dirs.workspace);
+  assert.equal(automationUpdate({ mode: "update", id: a.id, effort: "default" }, dirs.workspace).effort, undefined, "default clears it");
+});

@@ -865,3 +865,14 @@ remove the file a test checks before it runs.
 - Check: test/model-choice.test.js (fake codex refuses "gpt-refused": remembered, marked, warned, forgotten after a
   working run). Live: second codex gpt-6.2-sol run warned first (verified).
 - Not verified live: Copilot (premium requests; owner has not approved spending them).
+
+## 2026-12-02 · An empty enum value in a tool schema broke every Gemini request (INVALID_ARGUMENT)
+
+- What happened: the owner got `INVALID_ARGUMENT (400): …function_declarations[18].parameters.properties[effort].enum[0]:
+  cannot be empty` right after the deploy. I had given automation_update `effort: enum ["", …]` (empty = default).
+  OpenRouter and Claude accept it; Gemini validates tool schemas and refuses the whole request, so every Antigravity
+  turn with WorkMate's tools mounted failed. The live matrix did not catch it: it ran without the daemon, so no tools
+  were mounted.
+- Rule now: no empty or null enum values in any tool schema ("default" clears the effort instead). Check:
+  automation-engine.test.js "no tool offers an empty choice" walks every built-in and dev tool (fails on the old schema,
+  verified). Owed: the model matrix should also run one turn through the daemon with tools mounted.

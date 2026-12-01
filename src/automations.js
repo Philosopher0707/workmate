@@ -148,7 +148,7 @@ export function automationUpdate(input, workspace) {
     if (v) a[k] = v; else delete a[k];
   }
   if (input.effort !== undefined) {
-    const v = String(input.effort || "").trim();
+    const v = String(input.effort || "").trim().replace(/^default$/, "");
     if (v && !EFFORT_LEVELS.includes(v)) throw new Error(`effort must be one of ${EFFORT_LEVELS.join(", ")}`);
     if (v) a.effort = v; else delete a.effort;
   }

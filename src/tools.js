@@ -472,7 +472,7 @@ export const BUILTIN_TOOLS = [
       allowedTools: { type: "array", items: { type: "string" }, description: "Tools this automation may use with nobody present (e.g. bash, edit_file, write_file; '<engine>:run' lets that engine change files and run commands). Ask only for what the task needs; the user sees and approves this list." },
       engine: { type: "string", enum: ["workmate", "claude", "codex", "copilot", "antigravity", "opencode", "workbuddy"], description: "Which agent does the work in each run (default workmate: WorkMate's own model)" },
       model: str("Model for that agent, as it names it (e.g. gemini-4-hydrogen, sonnet); empty = the agent's default"),
-      effort: { type: "string", enum: ["", "none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"], description: "Reasoning effort for that agent; empty = its default. An agent that does not take the level runs at its nearest one." },
+      effort: { type: "string", enum: ["default", "none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"], description: "Reasoning effort for that agent; default = its own level. An agent that does not take the level runs at its nearest one." },
       account: str("Account id for that agent (Accounts panel); empty = its default"),
     }, ["mode"]),
     // Listing changes nothing, so it skips the approval gate.
