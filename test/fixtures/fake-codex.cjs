@@ -12,6 +12,8 @@ fs.writeFileSync("fake-codex-call.json", JSON.stringify({ args, stdinIsClosed: t
 if (/UNREADABLE/.test(prompt)) { out({ kind: "message_v9", body: "hi" }); process.exit(0); } // a future output format
 out({ type: "thread.started", thread_id: resume || "thread-abc" });
 out({ type: "turn.started" });
+const m = args.includes("-m") ? args[args.indexOf("-m") + 1] : "";
+if (m === "gpt-refused" && !process.env.FAKE_CODEX_ACCEPT) { out({ type: "error", message: `{"detail":"The '${m}' model is not supported when using Codex with a ChatGPT account."}` }); out({ type: "turn.failed", error: { message: `The '${m}' model is not supported when using Codex with a ChatGPT account.` } }); process.exit(1); }
 if (/LIMIT/.test(prompt)) { out({ type: "error", message: "You've hit your usage limit. Upgrade to Plus to continue using Codex" }); out({ type: "turn.failed", error: { message: "usage limit" } }); process.exit(1); }
 if (/CODEX_EDIT/.test(prompt)) { // reported after the writes, as codex-cli prints file_change (item.completed only)
   fs.writeFileSync("new.txt", "a\nb\n"); fs.writeFileSync("tracked.txt", "one\nthree\n"); fs.writeFileSync("loose.txt", "x\ny\n");

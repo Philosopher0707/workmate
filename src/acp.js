@@ -80,6 +80,7 @@ export function createAcpClient({ write, setup, hooks }) {
       }
     }
     st.model = model;
+    if (model) hooks.emit({ type: "diagnostic", kind: "engine_model", engine: setup.engine, model: String(model) }); // the model this turn really runs on
     const r = await request("session/prompt", { sessionId, prompt: [{ type: "text", text: prompt }] });
     // The engine's own error class (OpenCode: data.errorName such as provider.quota) says whose problem it is; the model
     // is named only when the error is the model's provider's.

@@ -16,6 +16,7 @@ import { registerBackground, bgEvent, bgKeep, bgReport } from "./background.js";
 import { argSummary } from "./journal.js";
 import { sandboxedCommand, sandboxAvailable } from "./sandbox.js";
 import { resolveInWorkspace } from "./tools.js";
+import { classifyModelError, recordModelProblem, clearModelProblem, modelProblem } from "./model-problems.js";
 // The facts every consumer shares (labels, program names, binary lookup, version check, child env, failure wording):
 // one source in ~/SKILLS, a byte-identical copy here (scripts/sync-vendor.mjs; test/vendor.test.js).
 import { ENGINE_FACTS, findBinary as findBinaryFacts, findOnPath as findOnPathFacts, versionStatus as versionStatusFacts,
@@ -191,7 +192,10 @@ export function findBinary(id, config = {}) {
 // none of it), so a run on a version outside this range says so, and output WorkMate cannot read at all is an error.
 // 2026-11-23: codex 0.171.0, copilot 1.0.114 and agy 1.5.14 answered a live Plan turn through runEngineTurn (text, session);
 // their tool events on these versions were checked through the same shapes by ~/SKILLS agent_wrap.mjs live runs (codex write/denied write).
-export const TESTED_VERSIONS = { claude: ["2.1.292", "2.1.311"], codex: ["0.166.0", "0.171.0"], copilot: ["1.0.107", "1.0.114"], antigravity: ["1.4.12", "1.5.14"], opencode: ["2.0.20", "2.0.20"] };
+// 2026-12-01 (scripts/model-matrix.mjs, live, Plan turn through runTurn): claude 2.1.330 (sonnet, opus), codex 0.172.0
+// (gpt-6-luna), agy 1.5.21 (gemini-4-hydrogen, ACP) answered with text and the engine's model; opencode 2.4.3 ran ACP
+// end to end (session, model set, its own error read: the account's free limit). Copilot 1.0.118 not run (premium requests).
+export const TESTED_VERSIONS = { claude: ["2.1.292", "2.1.330"], codex: ["0.166.0", "0.172.0"], copilot: ["1.0.107", "1.0.114"], antigravity: ["1.4.12", "1.5.21"], opencode: ["2.0.20", "2.4.3"] };
 const ACP_MIN_AGY = [1, 5, 9];
 const ACP_SYSTEM_PROMPT = new Set(["antigravity"]); // ACP engines that take a system-prompt addition (_meta)
 
@@ -404,7 +408,7 @@ export function translate(id, e, st, emit) {
     return translate(id, claudeShape ? { ...e, parent_tool_use_id: null } : { ...e, data: { ...e.data, parentToolCallId: undefined } }, c.st, c.emit);
   }
   if (claudeShape) {
-    if (e.type === "system" && e.subtype === "init") { st.sessionId = e.session_id; st.model = e.model; return; }
+    if (e.type === "system" && e.subtype === "init") { st.sessionId = e.session_id; st.model = e.model; if (e.model) emit({ type: "diagnostic", kind: "engine_model", engine: id, model: String(e.model) }); return; }
     // Sub-agent lifecycle as the CLI reports it (2.1.311): started, progress (a plain phrase and counts), notification.
     if (e.type === "system" && e.tool_use_id && /^task_/.test(e.subtype || "")) {
       // The same events report commands Claude Code runs in the background (task_type local_bash, seen in the owner's
@@ -638,6 +642,10 @@ export async function runEngineTurn({ engine, session, text: prompt, mode = "age
     const c = conformChoice(engine, config, cat, label);
     if (c.notice) { config = c.config; emit({ type: "notice", message: c.notice }); }
   }
+  // A model this account refused before is said first (the run still goes ahead: the plan or the limit may have changed).
+  const chosenModel = config[`${engine}Model`] || "";
+  const known = modelProblem(engine, account?.id, chosenModel);
+  if (known) emit({ type: "notice", message: `${label} refused ${chosenModel} on this account ${new Date(known.at).toLocaleString()}: ${known.reason}${known.kind === "limit" ? " (a usage limit; it may have reset)" : " Pick another model next to Send if it fails again."}` });
   // What the engine has not seen of this task: all of it when it starts fresh, else what happened since its turn.
   const fromIndex = resumeId ? (session.engineSession.upto ?? session.messages.length - 1) : 0;
   const handoff = contextHandoff(session.messages, { fromIndex, engineLabel: label });
@@ -899,12 +907,18 @@ export async function runEngineTurn({ engine, session, text: prompt, mode = "age
     return "error";
   }
   const failed = st.outcome !== "completed" || st.error;
+  const ranModel = st.model || chosenModel;
   if (failed) {
     const why = st.error || stderr.trim().split("\n").filter((l) => !/Reading additional input from stdin/.test(l)).slice(-2).join(" ") || `exited with code ${exitCode}`;
+    const kind = classifyModelError(why);
+    // Kept under what was chosen (what the picker lists: "sonnet", "Gemini 4 Hydrogen") and what really ran.
+    if (kind) for (const m of new Set([chosenModel, st.model].filter(Boolean))) recordModelProblem(engine, account?.id, m, kind, why);
     emit({ type: "error", message: explainEngineError(engine, why) });
     persist();
     return "error";
   }
+  if (ranModel) clearModelProblem(engine, account?.id, ranModel);
+  if (chosenModel && chosenModel !== ranModel) clearModelProblem(engine, account?.id, chosenModel);
   persist();
   return "completed";
 }

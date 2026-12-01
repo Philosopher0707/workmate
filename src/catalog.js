@@ -44,6 +44,21 @@ export function claudeAliases(help) {
   return [...new Set([...block.matchAll(/'([a-z][a-z0-9.-]*)'/g)].map((m) => m[1]))];
 }
 
+/**
+ * Copilot's model list as `copilot help config` prints it (the "model" key's quoted values). Its ACP session offers only
+ * "auto" (1.0.118, 2026-12-01), so without this a task could not pick a Copilot model.
+ */
+export function copilotConfigModels(text) {
+  const i = String(text || "").search(/`model`:/);
+  if (i < 0) return [];
+  const out = [];
+  for (const line of text.slice(i).split("\n").slice(1)) {
+    const m = line.match(/^\s*-\s*"([A-Za-z0-9._:\/-]{1,80})"\s*$/);
+    if (m) out.push(m[1]); else if (/^\s*`[A-Za-z]+`:/.test(line)) break;
+  }
+  return [...new Set(out)];
+}
+
 /** Models a --help names after --model ("Currently supported: (fast-model, balanced-model)", CodeBuddy). */
 export function helpModels(help) {
   const line = String(help || "").split("\n").find((l) => /^\s*--model\b/.test(l)) || "";
@@ -183,11 +198,16 @@ export async function engineCatalog(engine, config = {}, { fresh = false, accoun
     if (p.error) throw new Error(`${engine === "copilot" ? "copilot --acp" : `${engine} acp`}: ${p.error}`);
     const c = acpCatalog(p.configOptions);
     let efforts = c.efforts;
+    let models = c.models;
     if (engine === "copilot") {
       const h = await exec(cmd.cmd, argv(["--help"]), e);
       efforts = h.ok ? effortsFromHelp(h.out, "--reasoning-effort") : [];
+      const cfg = await exec(cmd.cmd, argv(["help", "config"]), e);
+      const listed = cfg.ok ? copilotConfigModels(cfg.out) : [];
+      const have = new Set(models.map((m) => m.id));
+      models = [...models, ...listed.filter((id) => !have.has(id)).map((id) => ({ id, name: id, efforts }))];
     }
-    return { source: engine === "copilot" ? "copilot --acp, --help" : `${engine === "antigravity" ? "agy" : engine} acp`, models: c.models, efforts, defaultModel: c.currentModel, defaultEffort: c.currentEffort && c.currentEffort !== "default" ? c.currentEffort : null };
+    return { source: engine === "copilot" ? "copilot --acp, --help, help config" : `${engine === "antigravity" ? "agy" : engine} acp`, models, efforts, defaultModel: c.currentModel, defaultEffort: c.currentEffort && c.currentEffort !== "default" ? c.currentEffort : null };
   }
 }
 

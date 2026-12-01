@@ -848,3 +848,20 @@ remove the file a test checks before it runs.
 - Cost: the owner part of every prompt is ~2.8x bigger (stable prefix, so prompt caching covers repeats).
 - Check: fluency.test.js "WorkMate reads what Claude Code reads…" (fails on the old loader, verified).
 - Not the same yet: Claude Code's hooks (WorkMate has none) and its auto-memory (WorkMate keeps its own memory).
+
+## 2026-12-01 · Any model, any provider, per task: live matrix, remembered refusals, Copilot's list, real model shown
+
+- Owner: "alag alag session me koi bhi model use kar sake accross the model provider aur acche se kaam kare".
+- Live matrix (scripts/model-matrix.mjs, Plan turn through runTurn, real sign-ins): WorkMate/OpenRouter free models OK
+  (a 429 falls back to the next model: slow, 64 s); claude sonnet/opus OK; codex gpt-6-luna OK; agy gemini-4-hydrogen
+  OK. Failed: codex gpt-6.2-sol ("not supported when using Codex with a ChatGPT account" — codex debug models has no
+  field that predicts it), OpenCode Zen free models (account's free limit used up), ollama/kimi-k2.5:cloud through
+  OpenCode ("streaming is not supported by the v1 proxy" — fails in `opencode run` too: Ollama/OpenCode setup).
+- Rule now: an engine's refusal of a model is remembered per engine+account+model (src/model-problems.js: unsupported
+  14 days, limit 6 hours), marked "⚠ refused / limit hit" in the picker, said before the next run on it, forgotten when
+  a run on it works. Never blocks. Copilot's ACP lists only "auto": models now also come from `copilot help config`
+  (33). The model an engine reports (Claude init, ACP set) is a diagnostic `engine_model`, kept as
+  session.engineModel and shown on the model button. TESTED_VERSIONS moved to the versions the matrix passed.
+- Check: test/model-choice.test.js (fake codex refuses "gpt-refused": remembered, marked, warned, forgotten after a
+  working run). Live: second codex gpt-6.2-sol run warned first (verified).
+- Not verified live: Copilot (premium requests; owner has not approved spending them).

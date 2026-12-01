@@ -1036,7 +1036,7 @@ function renderModelBtn() {
   const lv = effortLevel(ch.effort);
   b.querySelectorAll(".bars i").forEach((i, n) => i.classList.toggle("on", n < (lv || 0)));
   b.classList.toggle("custom", Boolean(ch.model || ch.effort));
-  b.title = `Model${ch.model ? "" : " (default)"}: ${name || "the engine's own choice"}\nReasoning effort: ${ch.effort ? EFFORT_NAME[ch.effort] : "the model's default"}\nClick to change for this task`;
+  b.title = `Model${ch.model ? "" : " (default)"}: ${name || "the engine's own choice"}\nReasoning effort: ${ch.effort ? EFFORT_NAME[ch.effort] : "the model's default"}${state.session?.engineModel?.engine === e ? `\nLast run really used: ${state.session.engineModel.model}` : ""}\nClick to change for this task`;
 }
 async function chooseModel(patch) {
   const e = currentEngine();
@@ -1075,7 +1075,7 @@ async function openModelPicker(anchor) {
     const all = cat?.models || [];
     const hits = all.filter((m) => (!q || `${m.id} ${m.name}`.toLowerCase().includes(q)) && (!filters.has("free") || m.free) && (!filters.has("reason") || m.efforts?.length));
     shown = hits.slice(0, LIMIT);
-    const tags = (m) => `${m.free ? `<span class="tag free">Free</span>` : ""}${m.context ? `<span class="tag" title="Context window">${m.context >= 1e6 ? `${Math.round(m.context / 1e5) / 10}M` : `${Math.round(m.context / 1000)}k`}</span>` : ""}${m.efforts?.length ? `<span class="tag" title="Effort levels: ${esc(m.efforts.map((x) => EFFORT_NAME[x] || x).join(", "))}">${m.efforts.length} levels</span>` : ""}`;
+    const tags = (m) => `${m.problem ? `<span class="tag" style="color:var(--danger,#c0392b)" title="${esc(`Refused on this account ${new Date(m.problem.at).toLocaleString()}: ${m.problem.reason}`)}">⚠ ${m.problem.kind === "limit" ? "limit hit" : "refused"}</span>` : ""}${m.free ? `<span class="tag free">Free</span>` : ""}${m.context ? `<span class="tag" title="Context window">${m.context >= 1e6 ? `${Math.round(m.context / 1e5) / 10}M` : `${Math.round(m.context / 1000)}k`}</span>` : ""}${m.efforts?.length ? `<span class="tag" title="Effort levels: ${esc(m.efforts.map((x) => EFFORT_NAME[x] || x).join(", "))}">${m.efforts.length} levels</span>` : ""}`;
     const row = (m, i) => `<button class="mrow ${ch.model === m.id ? "on" : ""}" role="option" aria-selected="${ch.model === m.id}" data-i="${i}" data-id="${esc(m.id)}" title="${esc(m.description || m.id)}"><span class="ck">${ch.model === m.id ? "✓" : ""}</span><span class="nm">${esc(m.name)}</span><span class="tags">${tags(m)}</span><span class="id">${esc(m.id)}</span></button>`;
     const defRow = !q ? `<button class="mrow ${!ch.model ? "on" : ""}" role="option" aria-selected="${!ch.model}" data-id=""><span class="ck">${!ch.model ? "✓" : ""}</span><span class="nm">Default</span><span class="tags"></span><span class="id">${esc(def ? `${def} (from Settings or the engine)` : `${meta.name} picks its own`)}</span></button>` : "";
     const typed = q && !all.some((m) => m.id.toLowerCase() === q) ? `<button class="mrow" role="option" data-id="${esc(input.value.trim())}"><span class="ck">＋</span><span class="nm">Use “${esc(input.value.trim())}”</span><span class="tags"></span><span class="id">a model id ${esc(meta.name)} did not list</span></button>` : "";
