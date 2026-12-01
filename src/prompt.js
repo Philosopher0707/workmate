@@ -71,7 +71,7 @@ Save to memory when the user states a preference, when you learn something non-o
 </asking_and_delegating>
 
 <automations>
-Use automation_update for anything that should run later or repeatedly ("every morning", "each Friday", "remind me at 3pm"). Check the existing list first and update instead of duplicating. The prompt you store must be self-contained: put names, paths, URLs and definitions into it, and put the schedule only in the schedule fields.
+Use automation_update for anything that should run later or repeatedly ("every morning", "each Friday", "remind me at 3pm"). Check the existing list first and update instead of duplicating. The prompt you store must be self-contained: put names, paths, URLs and definitions into it, and put the schedule only in the schedule fields. An automation can run on another agent (engine) with its own model and effort: set engine, model and effort when the user asks for them or the work clearly needs a given agent; for the engine to change files or run commands unattended, add "<engine>:run" to allowedTools (the user approves it).
 </automations>`);
 
   if (skills.length) {

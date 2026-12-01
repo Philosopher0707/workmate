@@ -217,6 +217,24 @@ export function withChoice(config, engine, choice) {
   return out;
 }
 
+/**
+ * Make a run's effort one the engine takes (owner, 2026-12-01: "the other agent engines conform to it"). A level the
+ * engine's catalog does not list for the model becomes the nearest level it does list (ties go to the lower, cheaper
+ * one), and the run is told. ACP engines do this themselves at the session (acp.js); this covers the command-line
+ * ones, which would otherwise refuse the run or silently ignore the flag. With no catalog, or a catalog that lists no
+ * levels, the level is passed as set: the engine is the judge then. Returns { config, notice }.
+ */
+export function conformChoice(engine, config, catalog, label = engine) {
+  const key = `${engine}Effort`;
+  const want = String(config?.[key] || "").toLowerCase();
+  if (!want || !catalog || catalog.error) return { config, notice: "" };
+  const offered = effortsFor(catalog, config[`${engine}Model`] || catalog.defaultModel || "");
+  if (!offered.length || offered.includes(want)) return { config, notice: "" };
+  const rank = (e) => EFFORTS.indexOf(e);
+  const near = [...offered].sort((a, b) => Math.abs(rank(a) - rank(want)) - Math.abs(rank(b) - rank(want)) || rank(a) - rank(b))[0];
+  return { config: { ...config, [key]: near }, notice: `${label} does not take reasoning effort "${want}"${config[`${engine}Model`] ? ` for ${config[`${engine}Model`]}` : ""} (it offers ${offered.join(", ")}); this run uses "${near}".` };
+}
+
 /** Validate a { engine, model, effort } change for a task. Returns the cleaned value; throws on bad input. */
 export function cleanChoice(v) {
   if (!v || typeof v !== "object") throw new Error("modelChoice must be { engine, model, effort }");

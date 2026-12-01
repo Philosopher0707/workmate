@@ -628,6 +628,16 @@ export async function runEngineTurn({ engine, session, text: prompt, mode = "age
     const v = parseVersion(version);
     if (!v || compareVersions(v, ACP_MIN_AGY) < 0) config = { ...config, antigravityProtocol: "print" };
   }
+  // The effort set for this run (Settings, the task's own pick or its automation's) is one this engine takes: a
+  // command-line engine gets the nearest level it lists. ACP sessions check it themselves (acp.js). Bounded: a catalog
+  // that does not answer in 15 s leaves the level as set.
+  const viaAcp = engine === "opencode" || (engine === "antigravity" && config.antigravityProtocol !== "print");
+  if (config[`${engine}Effort`] && !viaAcp && config.engineEffortCheck !== "off") {
+    const { engineCatalog, conformChoice } = await import("./catalog.js");
+    const cat = await Promise.race([engineCatalog(engine, config, { accountKey: account?.id || "", env: accountEnv }).catch(() => null), new Promise((r) => setTimeout(r, 15000, null).unref?.())]);
+    const c = conformChoice(engine, config, cat, label);
+    if (c.notice) { config = c.config; emit({ type: "notice", message: c.notice }); }
+  }
   // What the engine has not seen of this task: all of it when it starts fresh, else what happened since its turn.
   const fromIndex = resumeId ? (session.engineSession.upto ?? session.messages.length - 1) : 0;
   const handoff = contextHandoff(session.messages, { fromIndex, engineLabel: label });

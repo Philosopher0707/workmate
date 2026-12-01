@@ -48,3 +48,43 @@ test("automation engine fields are validated; workmate or empty means WorkMate i
   const a = automationUpdate({ ...base, engine: "codex", allowedTools: ["bash", "codex:run"] }, dirs.workspace);
   assert.equal(automationUpdate({ mode: "update", id: a.id, engine: "workmate" }, dirs.workspace).engine, undefined);
 });
+
+test("WorkMate's own automation_update tool sets an automation's engine, model and effort (any engine reaches it through the bridge)", async () => {
+  const { BUILTIN_TOOLS } = await import("../src/tools.js");
+  const { BRIDGE_TOOLS } = await import("../src/bridge.js");
+  const tool = BUILTIN_TOOLS.find((t) => t.name === "automation_update");
+  assert.ok(BRIDGE_TOOLS.includes("automation_update"), "engines get the same tool");
+  for (const k of ["engine", "model", "effort", "account"]) assert.ok(tool.parameters.properties[k], `parameter ${k}`);
+  const made = JSON.parse(await tool.run({ mode: "create", title: "t2", prompt: "p", scheduleType: "once", scheduledAt: "2099-01-01T00:00:00Z", engine: "claude", model: "sonnet", effort: "high" }, { workspace: dirs.workspace }));
+  assert.deepEqual([made.engine, made.model, made.effort], ["claude", "sonnet", "high"]);
+  const changed = JSON.parse(await tool.run({ mode: "update", id: made.id, effort: "low" }, { workspace: dirs.workspace }));
+  assert.deepEqual([changed.engine, changed.model, changed.effort], ["claude", "sonnet", "low"], "an update changes only what it names");
+  assert.equal(tool.alwaysAsk({ mode: "update", effort: "low" }), false, "model/effort follow the normal approval");
+  assert.equal(tool.alwaysAsk({ mode: "update", allowedTools: ["claude:run"] }), true, "letting an engine change things unattended is always asked");
+});
+
+test("a command-line engine runs at the nearest effort it takes, and the run is told (conformChoice)", async () => {
+  const { conformChoice } = await import("../src/catalog.js");
+  const cat = { models: [{ id: "gpt-x", efforts: ["low", "medium", "high"] }], efforts: ["low", "medium", "high"] };
+  let c = conformChoice("codex", { codexModel: "gpt-x", codexEffort: "max" }, cat, "Codex");
+  assert.equal(c.config.codexEffort, "high"); assert.match(c.notice, /does not take reasoning effort "max" for gpt-x .*uses "high"/);
+  c = conformChoice("codex", { codexEffort: "minimal" }, { efforts: ["low", "high"], models: [] });
+  assert.equal(c.config.codexEffort, "low");
+  c = conformChoice("claude", { claudeEffort: "xhigh" }, { efforts: ["low", "medium", "high", "xhigh", "max"], models: [] });
+  assert.equal(c.notice, ""); assert.equal(c.config.claudeEffort, "xhigh");
+  c = conformChoice("copilot", { copilotEffort: "max" }, { error: "not installed" });
+  assert.equal(c.config.copilotEffort, "max", "no catalog: passed as set, the engine judges");
+});
+
+test("end to end: a level Claude Code does not list reaches it as the nearest one it does, with a notice", async () => {
+  const { runTurn } = await import("../src/agent.js");
+  const { createSession } = await import("../src/sessions.js");
+  const { clearCatalogCache } = await import("../src/catalog.js");
+  clearCatalogCache();
+  const s = Object.assign(createSession(dirs.workspace), { engine: "claude", modelChoice: { claude: { model: "", effort: "ultra" } } });
+  const events = [];
+  await runTurn({ session: s, text: "hi", mode: "plan", config: { ...config, claudeBin: path.join(FIX, "fake-claude.cjs") }, emit: (e) => events.push(e), approve: async () => true, ask: async () => "" });
+  const args = JSON.parse(fs.readFileSync(path.join(dirs.workspace, "fake-claude-call.json"), "utf8")).args;
+  assert.equal(args[args.indexOf("--effort") + 1], "max");
+  assert.ok(events.some((e) => e.type === "notice" && /does not take reasoning effort "ultra".*uses "max"/.test(e.message)));
+});

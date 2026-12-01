@@ -6,6 +6,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const args = process.argv.slice(2);
 if (args[0] === "--version") { console.log("2.1.292 (Claude Code)"); process.exit(0); }
+if (args[0] === "--help") { console.log("  --model <model>  Model alias, e.g. 'sonnet' or 'opus'\n  --effort <level>  Effort level for the session (low, medium, high, xhigh, max)"); process.exit(0); }
 if (args[0] === "auth" && args[1] === "status") {
   const dir = process.env.CLAUDE_CONFIG_DIR;
   const ok = !dir || fs.existsSync(path.join(dir, "signed-in"));

@@ -92,7 +92,7 @@ function save(list) {
 
 /** Create, update, delete or list automations. Validates before writing. */
 const ENGINE_IDS = ["claude", "codex", "copilot", "antigravity", "opencode", "workbuddy"];
-const EFFORT_LEVELS = ["none", "minimal", "low", "medium", "high", "xhigh", "max"];
+const EFFORT_LEVELS = ["none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"];
 
 export function automationUpdate(input, workspace) {
   const list = loadAutomations();

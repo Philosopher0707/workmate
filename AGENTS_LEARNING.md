@@ -819,3 +819,19 @@ remove the file a test checks before it runs.
   approver now matches the request's key, not only its name). UI: "Run on" in New automation, "on: …" in the list.
 - Check: test/automation-engine.test.js (fake agy over ACP): the run is on Antigravity with effort medium, read-only
   without antigravity:run, may change with it. Fails on the old server code (verified).
+
+## 2026-12-01 · WorkMate (and every engine via the bridge) sets an automation's engine, model and effort; engines conform to the level
+
+- Owner: "give this authority to workmate to change or set the model and the effort level of the automation itself and
+  make sure the other agent engines conform to it."
+- automation_update (built-in, also bridged to every engine) takes engine, model, effort, account. Model/effort follow
+  the normal approval; `<engine>:run` goes through allowedTools, which is always asked.
+- Conform: command-line engines (Claude Code, Codex, Copilot, WorkBuddy, agy in print mode) used to get the level as
+  set; one they do not list would fail the run or be ignored silently. runEngineTurn now reads the engine's catalog
+  (cached, 15 s bound) and uses the nearest listed level with a notice (`conformChoice`, src/catalog.js). ACP engines
+  already did this at the session (acp.js). No catalog → passed as set (the engine judges).
+- Live catalog 2026-12-01: claude low..max; codex per model, some take ultra; copilot none..max; workbuddy minimal..max.
+  "ultra" added to automation and tool levels.
+- Check: test/automation-engine.test.js (end to end: "ultra" to fake Claude Code reaches it as `--effort max` with a
+  notice; fails without the engines.js change, verified). Golden evals (`npm run eval`) not run for the one-sentence
+  prompt addition: owed when the free model's rate limit allows.
