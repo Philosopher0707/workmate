@@ -57,6 +57,7 @@ export function createApp({ workspace, config = loadConfig(), chat, browser, com
       const id = opts.session.id;
       if (app.busy.has(id)) throw new Error("this task is already running; wait for it or stop it first");
       app.busy.add(id);
+      if (app.mcpReady) await waitForConnectors(app.mcpReady); // only right after launch
       // Every run, whatever started it, leaves its journal with the task (src/journal.js).
       const journal = journalRecorder(opts.session, opts.emit, { mode: opts.mode, engine: opts.session.engine });
       // Marked while it runs (saved with the task's first save), so a run cut by a crash is found at the next start
@@ -118,7 +119,9 @@ export function createApp({ workspace, config = loadConfig(), chat, browser, com
     },
 
     async start({ mcp = true, channels = true } = {}) {
-      if (mcp) await app.mcp.startAll();
+      // Connectors start in the background: the window must not wait on them (after a restart of the Mac
+      // a cold Python server can take longer than the desktop shell waits). A run waits for them, bounded.
+      app.mcpReady = mcp ? app.mcp.startAll().catch(() => {}).finally(() => { app.mcpReady = null; }) : null;
       app.channels = new ChannelManager(app);
       if (channels) await app.channels.restart();
       return app;
@@ -134,6 +137,14 @@ export function createApp({ workspace, config = loadConfig(), chat, browser, com
     },
   };
   return app;
+}
+
+/** A run started right after launch gets the connectors' tools, unless they take longer than this to start. */
+export const CONNECTOR_WAIT_MS = 30000;
+async function waitForConnectors(ready) {
+  let timer;
+  await Promise.race([ready, new Promise((r) => { timer = setTimeout(r, CONNECTOR_WAIT_MS); })]);
+  clearTimeout(timer);
 }
 
 // Feature flags live in ~/.workmate/.env next to the model settings.

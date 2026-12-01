@@ -190,6 +190,8 @@ export class McpManager {
   constructor({ restartDelaysMs = RESTART_DELAYS_MS } = {}) {
     this.clients = new Map();
     this.errors = new Map();
+    this.starting = new Set(); // names whose start is in flight
+    this.stopped = false;
     this.restarts = new Map(); // name -> times of recent automatic restarts
     this.timers = new Map();
     this.restartDelaysMs = restartDelaysMs;
@@ -215,26 +217,34 @@ export class McpManager {
 
   /** Start every trusted, enabled server; return the status list. Failures are recorded, not thrown. */
   async startAll() {
+    this.stopped = false;
     const cfg = loadMcpConfig();
     const trust = this.trusted();
-    for (const [name, spec] of Object.entries(cfg)) {
-      if (spec.disabled || trust[name] !== fingerprint(spec) || this.clients.has(name)) continue;
-      await this.startOne(name, spec);
-    }
+    // All at once: one slow server (a cold boot) must not hold back the others.
+    await Promise.all(Object.entries(cfg)
+      .filter(([name, spec]) => !spec.disabled && trust[name] === fingerprint(spec) && !this.clients.has(name))
+      .map(([name, spec]) => this.startOne(name, spec)));
     return this.status();
   }
 
   async startOne(name, spec) {
+    if (this.starting.has(name)) return;
+    this.starting.add(name);
     let c;
     try {
       c = createClient(name, spec);
       c.onExit = (code, stderr) => this.lost(name, c, code, stderr);
       await c.start();
+      // WorkMate shut down while this server was still starting: do not leave it running.
+      if (this.stopped) { c.close(); return; }
+      this.clients.get(name)?.close();
       this.clients.set(name, c);
       this.errors.delete(name);
     } catch (err) {
       this.errors.set(name, err.message);
       c?.close();
+    } finally {
+      this.starting.delete(name);
     }
   }
 
@@ -283,6 +293,7 @@ export class McpManager {
 
   connected() { return [...this.clients.values()]; }
   closeAll() {
+    this.stopped = true;
     for (const t of this.timers.values()) clearTimeout(t);
     this.timers.clear();
     for (const c of this.clients.values()) c.close();

@@ -137,6 +137,44 @@ test("a crashed MCP server drops its tools, restarts a bounded number of times, 
   } finally { m.closeAll(); fs.rmSync(cfg, { force: true }); fs.rmSync(path.join(dirs.home, "mcp-trust.json"), { force: true }); }
 });
 
+test("the daemon is ready at once while slow MCP servers start in the background, in parallel (2026-12-01 restart bug)", async () => {
+  const { fingerprint } = await import("../src/mcp.js");
+  const fixture = path.join(path.dirname(new URL(import.meta.url).pathname), "fixtures", "mcp-echo.js");
+  const cfg = path.join(dirs.home, "mcp.json");
+  const trust = path.join(dirs.home, "mcp-trust.json");
+  const slow = (name) => ({ command: process.execPath, args: [fixture, "--slow-init", "1500"], name });
+  const servers = { slowA: slow("a"), slowB: slow("b") };
+  fs.writeFileSync(cfg, JSON.stringify({ mcpServers: servers }));
+  fs.writeFileSync(trust, JSON.stringify(Object.fromEntries(Object.entries(servers).map(([n, sp]) => [n, fingerprint(sp)]))));
+  const t0 = Date.now();
+  const srv = await startServer({ workspace: dirs.workspace, config: testConfig("http://127.0.0.1:9"), port: 0, scheduler: false, mcp: true, channels: false });
+  try {
+    assert.ok(Date.now() - t0 < 1200, `ready in ${Date.now() - t0} ms, before any MCP server answered`);
+    const call = (p) => fetch(new URL(p, srv.url), { headers: { "x-workmate-token": srv.token } });
+    assert.equal((await call("/api/state")).status, 200, "the page can load while connectors start");
+    await waitUntil(() => srv.app.mcp.connected().length === 2, 10000);
+    // Two 1.5 s servers in parallel take about 1.5 s, not 3 s one after another.
+    assert.ok(Date.now() - t0 < 2900, `both connected in ${Date.now() - t0} ms`);
+  } finally { await srv.close(); fs.rmSync(cfg, { force: true }); fs.rmSync(trust, { force: true }); }
+});
+
+test("a connector still starting when WorkMate quits is not left running", async () => {
+  const { McpManager, fingerprint } = await import("../src/mcp.js");
+  const fixture = path.join(path.dirname(new URL(import.meta.url).pathname), "fixtures", "mcp-echo.js");
+  const cfg = path.join(dirs.home, "mcp.json");
+  const trust = path.join(dirs.home, "mcp-trust.json");
+  const spec = { command: process.execPath, args: [fixture, "--slow-init", "300"] };
+  fs.writeFileSync(cfg, JSON.stringify({ mcpServers: { s: spec } }));
+  fs.writeFileSync(trust, JSON.stringify({ s: fingerprint(spec) }));
+  const m = new McpManager();
+  try {
+    const started = m.startAll();
+    m.closeAll();
+    await started;
+    assert.equal(m.connected().length, 0, "the late server was closed, not kept");
+  } finally { m.closeAll(); fs.rmSync(cfg, { force: true }); fs.rmSync(trust, { force: true }); }
+});
+
 test("an automation may use exactly the tools the user allowed for it", async () => {
   const { loadAutomations } = await import("../src/automations.js");
   await withServer([

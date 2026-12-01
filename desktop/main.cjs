@@ -10,7 +10,7 @@ const path = require("node:path");
 const { makeIcon } = require("./icon.cjs");
 
 const RESTART_LIMIT = 3; // daemon restarts allowed per minute before giving up
-const READY_TIMEOUT_MS = 30000;
+const READY_TIMEOUT_MS = 60000; // a cold start right after a restart of the Mac is slow (2026-12-01: over 30 s)
 const SMOKE = process.env.WORKMATE_DESKTOP_SMOKE === "1";
 
 const daemonEntry = [path.join(__dirname, "workmate", "bin", "workmate.js"), path.join(__dirname, "..", "bin", "workmate.js")].find((p) => fs.existsSync(p));
