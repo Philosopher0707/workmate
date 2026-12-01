@@ -9,6 +9,7 @@ import path from "node:path";
 import { userDir, readJsonFile, writeJsonFile } from "./config.js";
 import { createSession, getSession, saveSession, rebindWorkspace } from "./sessions.js";
 import { MODES } from "./agent.js";
+import { logEvent } from "./log.js";
 
 const configFile = () => path.join(userDir(), "channels.json");
 const mapFile = () => path.join(userDir(), "channel-sessions.json");
@@ -162,7 +163,7 @@ export class TelegramChannel {
       signal: AbortSignal.any([this.ac.signal, AbortSignal.timeout(60000)]),
     });
     const json = await res.json().catch(() => ({}));
-    if (!json.ok) throw new Error(`telegram ${method}: ${json.description || res.status}`);
+    if (!json.ok) throw Object.assign(new Error(`telegram ${method}: ${json.description || res.status}`), { fromTelegram: true, code: res.status });
     return json.result;
   }
 
@@ -191,11 +192,27 @@ export class TelegramChannel {
     return null;
   }
 
+  /**
+   * Telegram's own refusal (a wrong or revoked token) fails at once: retrying cannot fix it. No network (WorkMate opened
+   * at login before Wi-Fi was up, the Mac asleep) is not a reason to stay off: the loop keeps trying and connects later.
+   */
   async start() {
-    const me = await this.api("getMe", {});
-    this.status = `connected as @${me.username}`;
+    try {
+      this.me = await this.api("getMe", {});
+      this.status = `connected as @${this.me.username}`;
+    } catch (err) {
+      if (err.fromTelegram) throw err;
+      this.failing(err);
+    }
     this.loop();
-    return me;
+    return this.me;
+  }
+
+  /** The first failure of a streak is logged and shown; the connection coming back is logged and shown too. */
+  failing(err) {
+    if (!this.down) logEvent("warn", "channel_error", { channel: "telegram", message: err.message });
+    this.down = true;
+    this.status = `no connection to Telegram (${err.message}); retrying`;
   }
 
   async loop() {
@@ -205,11 +222,18 @@ export class TelegramChannel {
     while (!this.ac.signal.aborted) {
       let updates;
       try {
+        if (!this.me) this.me = await this.api("getMe", {});
         updates = await this.api("getUpdates", { offset, timeout: 25, allowed_updates: ["message", "callback_query"] });
         backoff = 1000;
+        if (this.down || !this.status.startsWith("connected")) {
+          if (this.down) logEvent("info", "channel_reconnected", { channel: "telegram" });
+          this.down = false;
+          this.status = `connected as @${this.me.username}`;
+        }
       } catch (err) {
         if (this.ac.signal.aborted) break;
-        this.status = `error: ${err.message}`;
+        if (err.fromTelegram && err.code === 401) { this.status = `error: ${err.message}`; logEvent("error", "channel_error", { channel: "telegram", message: err.message }); break; }
+        this.failing(err);
         await sleep(backoff, this.ac.signal);
         backoff = Math.min(backoff * 2, MAX_BACKOFF_MS);
         continue;
@@ -226,6 +250,7 @@ export class TelegramChannel {
         if (!m?.text) continue;
         const conv = { key: String(m.chat.id), chatId: m.chat.id };
         const why = this.refusal(m.chat, m.from);
+        if (why) logEvent("warn", "channel_refused", { channel: "telegram", chatId: m.chat.id, userId: m.from?.id, missing: why });
         if (why === "chat") {
           t.send(conv, `This chat is not authorized. Its chat id is ${m.chat.id}; add it under Settings → Channels → Telegram in WorkMate.`).catch(() => {});
           continue;
@@ -234,7 +259,10 @@ export class TelegramChannel {
           t.send(conv, `This group is allowed, but you are not. Your Telegram user id is ${m.from?.id ?? "unknown"}; add it under Settings → Channels → Telegram → Allowed users in WorkMate.`).catch(() => {});
           continue;
         }
-        this.conv.handleText(t, conv, m.text).catch((err) => t.send(conv, `⚠️ ${err.message}`).catch(() => {}));
+        this.conv.handleText(t, conv, m.text).catch((err) => {
+          logEvent("warn", "channel_task_error", { channel: "telegram", chatId: m.chat.id, message: err.message });
+          t.send(conv, `⚠️ ${err.message}`).catch(() => {});
+        });
       }
     }
   }

@@ -768,3 +768,16 @@ remove the file a test checks before it runs.
   in-use guard makes 2 of its tests fail (verified). `scripts/ui-check-accounts.mjs` asserts the rendered lines.
 - Risk kept: an automatic update can move an engine past `TESTED_VERSIONS`; the run's "newer than checked" notice
   says so. `wb2.test.js` "a summarized task…" now fails most full runs (ms timestamps collide), still on main too: owed.
+
+## 2026-12-01 · Telegram shows "error: fetch failed" and can stay off after a restart (channels, network, status)
+
+- What happened: the owner said Telegram was not working; Settings showed `error: fetch failed`. The token was valid
+  (getMe ok, no webhook, nothing pending) and the daemon had a live long-poll to api.telegram.org: the status was stale.
+- Cause: the poll loop set `status = error` on a failed request and never set it back after it recovered; `start()`
+  threw on any getMe failure, so with no network at launch (login before Wi-Fi) Telegram stayed off until a settings
+  save; nothing about the channel was logged.
+- Rule now: only Telegram's own refusal (401) fails; a network failure keeps retrying (backoff to 30 s) and the status
+  returns to `connected as @bot` on the next good poll. `channel_error` (first of a streak), `channel_reconnected`,
+  `channel_refused` (chat id, which list is missing) and `channel_task_error` go to the daemon log.
+- Check: `test/channels.test.js` "no network at start…" (fake server drops the first connections) fails on the old
+  code (verified); "a wrong token fails at once".

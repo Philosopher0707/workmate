@@ -75,6 +75,41 @@ test("telegram: unknown chats are refused; an allowed chat runs a task with butt
   } finally { ch.stop(); await tg.close(); await model.close(); }
 });
 
+test("telegram: no network at start (WorkMate opened before Wi-Fi) is not fatal; it connects later and the error clears", async () => {
+  let down = 3; // the first requests find no network
+  const calls = [];
+  let served = null;
+  const stub = await httpStub(async (req, res) => {
+    const method = req.url.split("/").pop();
+    for await (const _ of req) { /* drain */ }
+    if (down > 0) { down--; req.socket.destroy(); return; } // fetch fails as with no network
+    calls.push(method);
+    res.writeHead(200, { "content-type": "application/json" });
+    if (method === "getMe") return res.end(JSON.stringify({ ok: true, result: { id: 1, username: "late_bot" } }));
+    if (method === "getUpdates") { await new Promise((r) => { served = r; setTimeout(r, 200); }); return res.end(JSON.stringify({ ok: true, result: [] })); }
+    res.end(JSON.stringify({ ok: true, result: true }));
+  });
+  const app = createApp({ workspace: dirs.workspace, config: testConfig("http://127.0.0.1:9") });
+  const ch = new TelegramChannel(app, { token: "123:abc", allowedChatIds: ["42"] }, { apiBase: stub.url });
+  try {
+    await ch.start(); // does not throw
+    assert.match(ch.status, /no connection to Telegram/);
+    await waitUntil(() => ch.status === "connected as @late_bot", 15000);
+    assert.ok(calls.includes("getUpdates"), "it polls once the network is back");
+  } finally { ch.stop(); served?.(); await stub.close(); }
+});
+
+test("telegram: a wrong token fails at once and says so (retrying cannot fix it)", async () => {
+  const stub = await httpStub(async (req, res) => {
+    for await (const _ of req) { /* drain */ }
+    res.writeHead(401, { "content-type": "application/json" });
+    res.end(JSON.stringify({ ok: false, error_code: 401, description: "Unauthorized" }));
+  });
+  const app = createApp({ workspace: dirs.workspace, config: testConfig("http://127.0.0.1:9") });
+  const ch = new TelegramChannel(app, { token: "123:bad", allowedChatIds: ["42"] }, { apiBase: stub.url });
+  try { await assert.rejects(ch.start(), /Unauthorized/); } finally { ch.stop(); await stub.close(); }
+});
+
 test("telegram groups: only allow-listed people may start tasks or press Allow", async () => {
   const model = await stubModel([
     { toolCalls: [{ name: "write_file", args: { path: "tg/group.md", content: "g" } }] },
