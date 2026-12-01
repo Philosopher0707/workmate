@@ -10,7 +10,8 @@ import { TelegramChannel, SlackChannel, saveChannelConfig, publicChannelConfig }
 const dirs = tempDirs();
 after(() => dirs.cleanup());
 
-async function fakeTelegram() {
+async function fakeTelegram({ failFirst = {} } = {}) {
+  const fails = { ...failFirst }; // method -> how many times to fail ("network" drops the socket, 429 asks to wait)
   const calls = [];
   const queue = [];
   let waiter = null;
@@ -21,6 +22,13 @@ async function fakeTelegram() {
     for await (const c of req) chunks.push(c);
     const raw = Buffer.concat(chunks);
     const body = (req.headers["content-type"] || "").includes("json") ? JSON.parse(raw) : { multipart: raw.toString("latin1") };
+    const f = fails[method];
+    if (f && f.n > 0) {
+      f.n--;
+      if (f.kind === "network") { req.socket.destroy(); return; }
+      res.writeHead(429, { "content-type": "application/json" });
+      return res.end(JSON.stringify({ ok: false, error_code: 429, description: "Too Many Requests: retry after 1", parameters: { retry_after: 1 } }));
+    }
     calls.push({ method, body, token: req.url.split("/")[1] });
     const ok = (result) => { res.writeHead(200, { "content-type": "application/json" }); res.end(JSON.stringify({ ok: true, result })); };
     if (method === "getMe") return ok({ id: 1, username: "workmate_test_bot" });
@@ -108,6 +116,113 @@ test("telegram: a wrong token fails at once and says so (retrying cannot fix it)
   const app = createApp({ workspace: dirs.workspace, config: testConfig("http://127.0.0.1:9") });
   const ch = new TelegramChannel(app, { token: "123:bad", allowedChatIds: ["42"] }, { apiBase: stub.url });
   try { await assert.rejects(ch.start(), /Unauthorized/); } finally { ch.stop(); await stub.close(); }
+});
+
+// Everything the person sees around a task (the owner, 2026-12-01: "I cannot tell if my message arrived or the bot works").
+const FAST = { progressAfter: 150, progressEvery: 100, typingEvery: 100 };
+const msg = (update_id, text, extra = {}) => ({ update_id, message: { message_id: 500 + update_id, date: Math.floor(Date.now() / 1000), chat: { id: 42, type: "private" }, from: { id: 42 }, text, ...extra } });
+const reactions = (tg, id) => tg.calls.filter((c) => c.method === "setMessageReaction" && c.body.message_id === id).map((c) => c.body.reaction[0].emoji);
+const texts = (tg) => tg.calls.filter((c) => c.method === "sendMessage").map((c) => c.body.text);
+async function withChannel(script, fn, opts = {}) {
+  const model = await stubModel(script);
+  const tg = await fakeTelegram(opts);
+  const app = createApp({ workspace: dirs.workspace, config: { ...testConfig(model.apiBase), retryDelaysMs: [5] } });
+  const ch = new TelegramChannel(app, { token: "123:abc", allowedChatIds: ["42"] }, { apiBase: tg.url, timing: FAST });
+  try { await ch.start(); await fn({ tg, ch, model }); } finally { await ch.stop(); await tg.close(); await model.close(); }
+}
+
+test("telegram feedback: 👀 on arrival, typing while it works, the answer, then 👍; a short task gets no extra line", async () => {
+  await withChannel([{ content: "Hello there." }], async ({ tg, ch }) => {
+    tg.push(msg(1, "hey buddy"));
+    await waitUntil(() => reactions(tg, 501).includes("👍"));
+    assert.deepEqual(reactions(tg, 501), ["👀", "👍"]);
+    assert.ok(tg.calls.some((c) => c.method === "sendChatAction" && c.body.action === "typing"));
+    assert.deepEqual(texts(tg), ["Hello there."], "the answer alone; no progress message for a short task");
+  });
+});
+
+test("telegram feedback: a long task gets one progress message, edited with its steps, ending in Done", async () => {
+  await withChannel([
+    { toolCalls: [{ name: "read_file", args: { path: "missing.txt" } }], delayMs: 300 },
+    { content: "All done.", delayMs: 700 },
+  ], async ({ tg }) => {
+    tg.push(msg(1, "do the long thing"));
+    await waitUntil(() => reactions(tg, 501).includes("👍"), 15000).catch((e) => { throw new Error(`${e.message}: ${tg.calls.map((c) => `${c.method}:${c.body.text || c.body.reaction?.[0]?.emoji || ""}`).join(" | ")}`); });
+    const progress = tg.calls.find((c) => c.method === "sendMessage" && /^⏳ Working on it/.test(c.body.text));
+    assert.ok(progress, "a progress message was posted");
+    const edits = tg.calls.filter((c) => c.method === "editMessageText").map((c) => c.body.text);
+    const shown = [progress.body.text, ...edits];
+    assert.ok(shown.some((t) => /1 steps · last: read_file/.test(t)), `the progress shows the step: ${shown.join(" | ")}`);
+    assert.match(edits.at(-1), /^✔ Done in .* · 1 steps/);
+    assert.ok(texts(tg).includes("All done."));
+  }, {});
+});
+
+test("telegram feedback: a task that fails says why and gets 👎", async () => {
+  await withChannel([{ status: 400, body: JSON.stringify({ error: { message: "model does not exist" } }) }], async ({ tg }) => {
+    tg.push(msg(1, "do it"));
+    await waitUntil(() => reactions(tg, 501).includes("👎"), 15000);
+    const all = texts(tg).join("\n");
+    assert.match(all, /⚠️/, `an error line was sent: ${all}`);
+    assert.match(all, /model does not exist|ended without finishing|could not/i);
+  });
+});
+
+test("telegram feedback: voice notes and pictures get an answer, late messages are acknowledged, /status works", async () => {
+  await withChannel([{ content: "ok", delayMs: 600 }, { content: "ok" }], async ({ tg }) => {
+    tg.push({ update_id: 1, message: { message_id: 601, date: Math.floor(Date.now() / 1000), chat: { id: 42, type: "private" }, from: { id: 42 }, voice: { file_id: "v" } } });
+    await waitUntil(() => texts(tg).some((t) => /Voice notes are not something I can read/.test(t)));
+    assert.deepEqual(reactions(tg, 601), ["👀"], "it arrived, and nothing ran");
+
+    tg.push(msg(2, "/status"));
+    await waitUntil(() => texts(tg).some((t) => /online and ready/.test(t)));
+
+    tg.push(msg(3, "old one", { date: Math.floor(Date.now() / 1000) - 3600 }));
+    await waitUntil(() => texts(tg).some((t) => /reached me only now/.test(t))).catch((e) => { throw new Error(`${e.message}: ${texts(tg).join(" | ")}`); });
+    await waitUntil(() => tg.calls.some((c) => c.method === "sendChatAction"));
+    tg.push(msg(4, "/status"));
+    await waitUntil(() => texts(tg).some((t) => /working on your task/.test(t))).catch((e) => { throw new Error(`${e.message}: ${texts(tg).join(" | ")}`); });
+    await waitUntil(() => reactions(tg, 503).includes("👍"), 15000);
+  });
+});
+
+test("telegram feedback: a reply is delivered through a network drop and Telegram's rate limit", async () => {
+  await withChannel([{ content: "Survived." }], async ({ tg }) => {
+    tg.push(msg(1, "hello"));
+    await waitUntil(() => texts(tg).includes("Survived."), 20000);
+  }, { failFirst: { sendMessage: { n: 1, kind: "network" } } });
+  await withChannel([{ content: "Waited." }], async ({ tg }) => {
+    tg.push(msg(1, "hello"));
+    await waitUntil(() => texts(tg).includes("Waited."), 20000);
+  }, { failFirst: { sendMessage: { n: 1, kind: 429 } } });
+});
+
+test("telegram feedback: WorkMate closing under a running task tells the chat once", async () => {
+  await withChannel([{ content: "never", delayMs: 5000 }], async ({ tg, ch }) => {
+    tg.push(msg(1, "slow"));
+    await waitUntil(() => ch.conv.running.size === 1);
+    await ch.stop();
+    await new Promise((r) => setTimeout(r, 300));
+    const sent = texts(tg);
+    assert.equal(sent.filter((t) => /WorkMate is closing/.test(t)).length, 1, sent.join(" | "));
+    assert.ok(!sent.some((t) => /Stopped/.test(t)), "no second message after the closing one");
+  });
+});
+
+test("telegram feedback: a task cut off by a crash is reported in its chat at the next start", async () => {
+  const { ChannelManager } = await import("../src/channels.js");
+  const tg = await fakeTelegram();
+  fs.writeFileSync(path.join(dirs.home, "channel-sessions.json"), JSON.stringify({ "telegram:42": { sessionId: "s-crashed", mode: "agent" } }));
+  saveChannelConfig({ telegram: { enabled: true, token: "123:abc", allowedChatIds: ["42"] } });
+  const prev = process.env.WORKMATE_TELEGRAM_API; process.env.WORKMATE_TELEGRAM_API = tg.url;
+  const mgr = new ChannelManager({ workspace: dirs.workspace, config: {} });
+  try {
+    await mgr.restart();
+    await mgr.tellInterrupted([{ id: "s-crashed", title: "x", since: new Date().toISOString() }, { id: "not-a-chat", since: new Date().toISOString() }]);
+    const sent = texts(tg);
+    assert.equal(sent.length, 1);
+    assert.match(sent[0], /did not finish: WorkMate stopped while it ran/);
+  } finally { await mgr.stopAll(); if (prev === undefined) delete process.env.WORKMATE_TELEGRAM_API; else process.env.WORKMATE_TELEGRAM_API = prev; await tg.close(); fs.rmSync(path.join(dirs.home, "channels.json"), { force: true }); }
 });
 
 test("telegram groups: only allow-listed people may start tasks or press Allow", async () => {

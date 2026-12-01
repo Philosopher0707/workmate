@@ -781,3 +781,12 @@ remove the file a test checks before it runs.
   `channel_refused` (chat id, which list is missing) and `channel_task_error` go to the daemon log.
 - Check: `test/channels.test.js` "no network at start…" (fake server drops the first connections) fails on the old
   code (verified); "a wrong token fails at once".
+
+## 2026-12-01 · Telegram: the person could not tell if a message arrived or the bot was working (feedback, exceptions)
+
+- What happened: a long task ran for minutes with nothing shown in Telegram; `/status` sent meanwhile got "Still
+  working" (the busy check came before the commands); voice notes were dropped silently.
+- Rule now: 👀 on arrival, "typing…" while running, one edited progress message after 12 s, final line + 👍/👎;
+  `/status` works mid-task; voice/photo/sticker get a reply; late messages are acknowledged; sends retry on network
+  drops and 429; closing WorkMate tells running chats once; a crash-interrupted task is reported at next start.
+- Check: `test/channels.test.js` "telegram feedback: …" (7 tests).

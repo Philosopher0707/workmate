@@ -133,7 +133,7 @@ export function createApp({ workspace, config = loadConfig(), chat, browser, com
     },
 
     async close() {
-      app.channels?.stopAll();
+      await app.channels?.stopAll(); // chats with a running task are told first (bounded)
       app.mcp.closeAll();
       await app.browser.close();
       await killShellGroups();

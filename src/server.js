@@ -77,7 +77,9 @@ export async function startServer({ workspace, config, port = 4317, host = "127.
   pruneLogs();
   pruneTrash();
   pruneCheckpoints();
-  for (const r of markInterruptedRuns()) logEvent("warn", "run_interrupted", { session: r.id, title: r.title, since: r.since });
+  const interrupted = markInterruptedRuns();
+  for (const r of interrupted) logEvent("warn", "run_interrupted", { session: r.id, title: r.title, since: r.since });
+  if (interrupted.length) app.channels?.tellInterrupted?.(interrupted).catch(() => {});
   logEvent("info", "daemon_start", { workspace: app.workspace, pid: process.pid, model: app.config.model });
   const pending = new Map(); // `${sessionId}:${id}` -> resolve, for approvals and questions
   const runs = new Map(); // session id -> { ac, events, listeners, done, promise }
