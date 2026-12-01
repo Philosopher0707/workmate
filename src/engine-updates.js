@@ -126,7 +126,23 @@ export const engineUpdating = () => updating;
  * Update one engine now. `inUse(id)` says whether a task uses it (then nothing happens).
  * Returns { ok, engine, before, after, changed, message }.
  */
-export async function updateEngine(id, config = {}, { inUse = () => false, run = runProgram, brew = brewBin() } = {}) {
+/**
+ * What an update changed in the engine's own defaults (its default model and reasoning effort), read from the engine
+ * before and after. Antigravity 1.5.21 moved its default effort from medium to high and every task got slower
+ * (2026-12-01): a silent change like that is now said. Returns a sentence, or "" when nothing changed or it cannot tell.
+ */
+export function defaultsChanged(before, after, label = "it") {
+  if (!before || !after || before.error || after.error) return "";
+  const out = [];
+  if (before.defaultEffort && after.defaultEffort && before.defaultEffort !== after.defaultEffort) out.push(`reasoning effort ${before.defaultEffort} → ${after.defaultEffort}`);
+  if (before.defaultModel && after.defaultModel && before.defaultModel !== after.defaultModel) out.push(`model ${before.defaultModel} → ${after.defaultModel}`);
+  return out.length ? `${label} now defaults to a different ${out.join(" and ")}; tasks that leave it on the default use the new one (set it under Settings to keep the old).` : "";
+}
+
+const CATALOGED = new Set(["claude", "codex", "copilot", "antigravity", "opencode"]);
+const defaultCatalog = async (id, config, fresh) => (await import("./catalog.js")).engineCatalog(id, config, { fresh });
+
+export async function updateEngine(id, config = {}, { inUse = () => false, run = runProgram, brew = brewBin(), catalog = defaultCatalog } = {}) {
   if (updating) return { ok: false, engine: id, message: `another engine (${updating}) is being updated; try again in a minute` };
   if (inUse(id)) return { ok: false, engine: id, busy: true, message: "a task is using it; it is updated when that task ends" };
   const cmd = resolveCommand(id, config)?.cmd;
@@ -139,18 +155,20 @@ export async function updateEngine(id, config = {}, { inUse = () => false, run =
   updating = id;
   try {
     const before = await versionNow(id, config);
+    const catBefore = CATALOGED.has(id) ? await catalog(id, config, false).catch(() => null) : null;
     const r = await run(program, args, { timeout: UPDATE_TIMEOUT_MS });
     forgetEngineVersions();
     detectEngines(config, { fresh: true }).catch(() => {}); // the page shows the new version
     const after = await versionNow(id, config);
     const changed = Boolean(before && after && before !== after);
-    const message = r.ok ? (changed ? `updated ${before} → ${after}` : `already the newest it can get (${after || before || "version unknown"})`)
+    const shift = r.ok && changed && catBefore ? defaultsChanged(catBefore, await catalog(id, config, true).catch(() => null), "It") : "";
+    const message = r.ok ? (changed ? `updated ${before} → ${after}${shift ? `. ${shift}` : ""}` : `already the newest it can get (${after || before || "version unknown"})`)
       : `the update failed: ${(r.err || r.out).trim().split("\n").slice(-3).join(" ").slice(0, 300)}`;
     logEvent(r.ok ? "info" : "warn", "engine_update", { engine: id, via: plan.via, before, after, ok: r.ok, message });
     // Keep the page's record true without asking the registries again.
     const rec = readCache();
     if (rec.engines?.[id]) { rec.engines[id].installed = after || rec.engines[id].installed; rec.engines[id].behind = behind(rec.engines[id].installed, rec.engines[id].latest); writeCache(rec); }
-    return { ok: r.ok, engine: id, before, after, changed, message };
+    return { ok: r.ok, engine: id, before, after, changed, message, defaultsChanged: Boolean(shift) };
   } finally { updating = null; }
 }
 
@@ -159,13 +177,13 @@ export async function updateEngine(id, config = {}, { inUse = () => false, run =
  * since it cannot be asked). Returns { done, waiting }: the updates made or failed (the caller tells the person) and
  * the engines skipped because a task used them (the caller tries again soon).
  */
-export async function autoUpdateEngines(config = {}, { inUse = () => false, run = runProgram, now = Date.now(), brew = brewBin(), engines } = {}) {
+export async function autoUpdateEngines(config = {}, { inUse = () => false, run = runProgram, now = Date.now(), brew = brewBin(), engines, catalog = defaultCatalog } = {}) {
   const rec = await checkEngineUpdates(config, { run, now, brew, engines });
   const done = [], waiting = [];
   for (const [id, r] of Object.entries(rec.engines || {})) {
     if (!r.canUpdate || !(r.behind || NO_CHECK.has(id))) continue;
     if (NO_CHECK.has(id) && now - (r.selfRanAt || 0) < DAY) continue;
-    const u = await updateEngine(id, config, { inUse, run, brew });
+    const u = await updateEngine(id, config, { inUse, run, brew, catalog });
     if (NO_CHECK.has(id) && !u.busy) { const c = readCache(); if (c.engines?.[id]) { c.engines[id].selfRanAt = now; writeCache(c); } }
     if (u.busy) waiting.push(id);
     else if (u.changed || !u.ok) done.push({ ...u, label: r.label });

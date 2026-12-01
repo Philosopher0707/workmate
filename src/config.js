@@ -86,6 +86,8 @@ export const SETTING_KEYS = {
   copilotModel: "WORKMATE_COPILOT_MODEL",
   antigravityBin: "WORKMATE_ANTIGRAVITY_BIN",
   antigravityModel: "WORKMATE_ANTIGRAVITY_MODEL",
+  antigravityEffort: "WORKMATE_ANTIGRAVITY_EFFORT",
+  opencodeEffort: "WORKMATE_OPENCODE_EFFORT",
   opencodeModel: "WORKMATE_OPENCODE_MODEL",
   opencodeBin: "WORKMATE_OPENCODE_BIN",
   workbuddyCli: "WORKMATE_WORKBUDDY_CLI",
@@ -145,6 +147,10 @@ export function loadConfig(overrides = {}) {
     copilotModel: get("WORKMATE_COPILOT_MODEL") || "",
     antigravityBin: get("WORKMATE_ANTIGRAVITY_BIN") || "",
     antigravityModel: get("WORKMATE_ANTIGRAVITY_MODEL") || "",
+    // Reasoning effort every task uses unless it picks its own (empty: the engine's default, which an update can change:
+    // Antigravity 1.5.21 moved its default from medium to high, 2026-12-01).
+    antigravityEffort: get("WORKMATE_ANTIGRAVITY_EFFORT") || "",
+    opencodeEffort: get("WORKMATE_OPENCODE_EFFORT") || "",
     // OpenCode: provider/model as OpenCode names it (e.g. opencode/big-pickle); empty = OpenCode's own default.
     opencodeModel: get("WORKMATE_OPENCODE_MODEL") || "",
     opencodeBin: get("WORKMATE_OPENCODE_BIN") || "",
@@ -170,6 +176,7 @@ export function saveSettings(changes) {
     // paid model variant (HTTP 402) while the free model was meant.
     if (["model", "imageModel"].includes(k) && s && !MODEL_ID.test(s)) throw new Error(`${k} must be a model id like provider/model or provider/model:free (no spaces or trailing punctuation)`);
     if (k === "engineApproval" && s && !["edits", "full"].includes(s)) throw new Error("engineApproval must be edits or full");
+    if (/Effort$/.test(k) && s && !["none", "minimal", "low", "medium", "high", "xhigh", "max"].includes(s)) throw new Error(`${k} must be one of none, minimal, low, medium, high, xhigh, max`);
     if (k === "approvalMode" && s && !["ask", "auto_edit", "auto"].includes(s)) throw new Error("approvalMode must be ask, auto_edit or auto");
     if ((k === "claudeBin" || k === "codexBin" || k === "antigravityBin" || k === "copilotBin" || k === "workbuddyCli") && s && !s.startsWith("/")) throw new Error(`${k} must be an absolute path`);
     if (k === "briefTime" && s && !/^([01]?\d|2[0-3]):[0-5]\d$/.test(s)) throw new Error("briefTime must be HH:MM (24-hour), or empty for none");

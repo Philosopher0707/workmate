@@ -6,7 +6,8 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { tempDirs } from "./helpers.js";
-import { howToUpdate, checkEngineUpdates, updateEngine, autoUpdateEngines } from "../src/engine-updates.js";
+import { howToUpdate, checkEngineUpdates, updateEngine, autoUpdateEngines, defaultsChanged } from "../src/engine-updates.js";
+const noCat = async () => null; // no catalog probe in these tests
 
 const dirs = tempDirs();
 after(() => dirs.cleanup());
@@ -61,10 +62,10 @@ test("a check compares what the engine reports with what Homebrew offers, and an
 
   // In use: nothing runs.
   calls.length = 0;
-  const busy = await updateEngine("claude", config, { run, brew: "/fake/brew", inUse: (id) => id === "claude" });
+  const busy = await updateEngine("claude", config, { catalog: noCat, run, brew: "/fake/brew", inUse: (id) => id === "claude" });
   assert.equal(busy.ok, false); assert.equal(busy.busy, true); assert.equal(calls.length, 0);
 
-  const u = await updateEngine("claude", config, { run, brew: "/fake/brew" });
+  const u = await updateEngine("claude", config, { catalog: noCat, run, brew: "/fake/brew" });
   assert.deepEqual(calls[0], ["brew", "upgrade", "--cask", "--greedy", "claude-code"]);
   assert.equal(u.ok, true); assert.equal(u.changed, true);
   assert.equal(u.before, "2.1.325"); assert.equal(u.after, "2.1.330");
@@ -76,7 +77,7 @@ test("a failed update says why and changes nothing", async () => {
   fresh();
   const oc = fakeEngine("Cellar/opencode/2.0.20/bin/opencode", "opencode", "opencode v2.0.20");
   const run = async (cmd, args) => (args[0] === "upgrade" ? { ok: false, out: "", err: "Error: opencode: download failed (HTTP 503)", code: 1 } : { ok: true, out: "", err: "" });
-  const u = await updateEngine("opencode", { opencodeBin: oc.link }, { run, brew: "/fake/brew" });
+  const u = await updateEngine("opencode", { catalog: noCat, opencodeBin: oc.link }, { run, brew: "/fake/brew" });
   assert.equal(u.ok, false); assert.equal(u.changed, false);
   assert.match(u.message, /failed: .*HTTP 503/);
 });
@@ -101,12 +102,27 @@ test("the daily pass updates what is behind and idle, leaves a busy one, and run
     { id: "antigravity", label: "Antigravity", available: true, version: "1.5.20" },
   ];
   const now = Date.now();
-  const { done, waiting } = await autoUpdateEngines(config, { run, engines, brew: "/fake/brew", now, inUse: (id) => id === "codex" });
+  const { done, waiting } = await autoUpdateEngines(config, { catalog: noCat, run, engines, brew: "/fake/brew", now, inUse: (id) => id === "codex" });
   assert.deepEqual(waiting, ["codex"], "a busy engine is reported, to be tried again");
   assert.deepEqual(done.map((d) => [d.engine, d.after]).sort(), [["antigravity", "1.5.21"], ["claude", "2.1.330"]]);
   assert.ok(!ran.some((r) => r.includes("upgrade --cask --greedy codex")), "codex was in use");
   ran.length = 0;
-  await autoUpdateEngines(config, { run, engines, brew: "/fake/brew", now: now + 3600000, inUse: () => false });
+  await autoUpdateEngines(config, { catalog: noCat, run, engines, brew: "/fake/brew", now: now + 3600000, inUse: () => false });
   assert.ok(!ran.some((r) => r.startsWith("agy")), "Antigravity's updater runs at most once a day");
   assert.ok(ran.includes("brew upgrade --cask --greedy codex"), "the engine that was busy is updated on the next pass");
+});
+
+test("an update that changes the engine's default effort or model is said in its message (Antigravity 1.5.21, 2026-12-01)", async () => {
+  fresh();
+  assert.equal(defaultsChanged({ defaultEffort: "medium", defaultModel: "m" }, { defaultEffort: "medium", defaultModel: "m" }), "");
+  assert.equal(defaultsChanged(null, { defaultEffort: "high" }), "", "unknown before: says nothing rather than guess");
+  const agy = fakeEngine("local/agy2", "agy", "1.5.20");
+  const cats = [{ defaultEffort: "medium", defaultModel: "gemini-4-hydrogen" }, { defaultEffort: "high", defaultModel: "gemini-4-hydrogen" }];
+  const calls = [];
+  const catalog = async (id, _c, fresh) => { calls.push(fresh); return cats[fresh ? 1 : 0]; };
+  const run = async () => { agy.setVersion("1.5.21"); return { ok: true, out: "", err: "" }; };
+  const u = await updateEngine("antigravity", { antigravityBin: agy.link }, { run, catalog });
+  assert.equal(u.defaultsChanged, true);
+  assert.match(u.message, /updated 1\.5\.20 → 1\.5\.21\. It now defaults to a different reasoning effort medium → high/);
+  assert.deepEqual(calls, [false, true], "read before (cached) and after (fresh)");
 });

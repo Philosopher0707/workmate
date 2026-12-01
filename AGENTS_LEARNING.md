@@ -790,3 +790,20 @@ remove the file a test checks before it runs.
   `/status` works mid-task; voice/photo/sticker get a reply; late messages are acknowledged; sends retry on network
   drops and 429; closing WorkMate tells running chats once; a crash-interrupted task is reported at next start.
 - Check: `test/channels.test.js` "telegram feedback: …" (7 tests).
+
+## 2026-12-01 · Antigravity became slow after the automatic update (default effort medium → high)
+
+- What happened: the owner said agents were slow after the code change. Antigravity's own logs
+  (`~/.gemini/antigravity-cli/log/acp-server-*.log`) showed the first model answer at 9-88 s on 1.5.21 against 4-13 s
+  on 1.5.18, and "Switching model … Gemini 4 Hydrogen (High)" where it used to be "(Medium)". The catalog
+  (`engineCatalog("antigravity")`) reports `defaultEffort: "high"` on 1.5.21. WorkMate sent no effort, so every task
+  took the engine's new default. WorkMate itself added nothing measurable (connectors were up; same delay direct via
+  agent_wrap). The Telegram `fetch failed` streaks were a separate thing: the hotspot's IPv6 path to Telegram drops
+  about 1 in 8 requests (IPv4 fine).
+- Rule now: `antigravityEffort` / `opencodeEffort` settings (Settings → Model) apply to every task that does not pick
+  its own; the owner's is medium. An engine update reads the engine's defaults before and after and says when the
+  default model or effort changed (`defaultsChanged`, src/engine-updates.js).
+- Check: units.test.js "an engine's default reasoning effort is a setting…"; engine-updates.test.js "an update that
+  changes the engine's default effort…". Live: with medium set, agy's log says "Switching … (Medium)" (verified).
+- Lesson (general): an engine update can change behaviour without changing its output format; pin what matters
+  (model, effort) instead of inheriting the engine's default, and diff the defaults on every update.

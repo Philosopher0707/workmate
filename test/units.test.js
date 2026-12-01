@@ -331,3 +331,14 @@ test("argSummary picks PascalCase and snake_case parameters (Antigravity & Claud
   assert.equal(argSummary("Write", { file_path: "src/app.js", content: "x" }), "src/app.js");
   assert.equal(argSummary("Bash", { command: "git status" }), "git status");
 });
+
+test("an engine's default reasoning effort is a setting every task gets, unless the task picks its own (2026-12-01)", async () => {
+  const { withChoice } = await import("../src/catalog.js");
+  assert.throws(() => saveSettings({ antigravityEffort: "fast" }), /antigravityEffort must be one of/);
+  saveSettings({ antigravityEffort: "medium" });
+  const config = loadConfig();
+  assert.equal(config.antigravityEffort, "medium");
+  assert.equal(withChoice(config, "antigravity", null).antigravityEffort, "medium", "a task without a choice gets the setting");
+  assert.equal(withChoice(config, "antigravity", { effort: "high" }).antigravityEffort, "high", "a task's own choice wins");
+  saveSettings({ antigravityEffort: "" });
+});
