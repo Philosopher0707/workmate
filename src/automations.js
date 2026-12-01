@@ -91,6 +91,9 @@ function save(list) {
 }
 
 /** Create, update, delete or list automations. Validates before writing. */
+const ENGINE_IDS = ["claude", "codex", "copilot", "antigravity", "opencode", "workbuddy"];
+const EFFORT_LEVELS = ["none", "minimal", "low", "medium", "high", "xhigh", "max"];
+
 export function automationUpdate(input, workspace) {
   const list = loadAutomations();
   const mode = input.mode || "create";
@@ -127,8 +130,27 @@ export function automationUpdate(input, workspace) {
   if (input.allowedTools !== undefined) {
     const list = Array.isArray(input.allowedTools) ? input.allowedTools : String(input.allowedTools).split(/[\s,]+/);
     const clean = [...new Set(list.map((t) => String(t).trim()).filter(Boolean))];
-    if (clean.length > 30 || clean.some((t) => !/^[A-Za-z0-9_-]{1,64}$/.test(t))) throw new Error("allowedTools must be tool names, e.g. bash, edit_file");
+    // A tool name, or "<engine>:run": that engine may change files and run commands in this automation's runs.
+    if (clean.length > 30 || clean.some((t) => !/^[A-Za-z0-9_-]{1,64}$/.test(t) && !new RegExp(`^(${ENGINE_IDS.join("|")}):run$`).test(t))) throw new Error("allowedTools must be tool names (e.g. bash, edit_file) or <engine>:run (e.g. antigravity:run)");
     a.allowedTools = clean;
+  }
+  // Which agent does the work (owner, 2026-12-01: the research automation was meant for Antigravity, but automations
+  // had no such choice and always ran on WorkMate's own model). Empty or "workmate" = WorkMate itself.
+  if (input.engine !== undefined) {
+    const e = String(input.engine || "").trim();
+    if (e && e !== "workmate" && !ENGINE_IDS.includes(e)) throw new Error(`engine must be one of workmate, ${ENGINE_IDS.join(", ")}`);
+    if (!e || e === "workmate") delete a.engine; else a.engine = e;
+  }
+  for (const k of ["account", "model"]) {
+    if (input[k] === undefined) continue;
+    const v = String(input[k] || "").trim();
+    if (v.length > 200 || /[\u0000-\u001f]/.test(v)) throw new Error(`${k} is not valid`);
+    if (v) a[k] = v; else delete a[k];
+  }
+  if (input.effort !== undefined) {
+    const v = String(input.effort || "").trim();
+    if (v && !EFFORT_LEVELS.includes(v)) throw new Error(`effort must be one of ${EFFORT_LEVELS.join(", ")}`);
+    if (v) a.effort = v; else delete a.effort;
   }
   if (!a.prompt || !a.title) throw new Error("title and prompt are required");
   if (!["once", "recurring"].includes(a.scheduleType)) throw new Error("scheduleType must be 'once' or 'recurring'");

@@ -239,9 +239,14 @@ export async function startServer({ workspace, config, port = 4317, host = "127.
     const session = createSession(a.workspace || app.workspace, `⏰ ${a.title}`);
     session.automation = a.id; // its usage is counted under the automation (usage view)
     if (a.networkAfterWeb) session.networkAfterWeb = true; // this automation may use the network in bash after reading web content
+    // The agent it runs on, with its account, model and effort (each run is a new task, so they are set every time).
+    if (a.engine) session.engine = a.engine;
+    if (a.account) session.account = a.account;
+    if (a.model || a.effort) session.modelChoice = { [a.engine || "workmate"]: { model: a.model || "", effort: a.effort || "" } };
     const allowed = new Set(a.allowedTools || []);
-    // Nobody is present: the automation's own permission list (granted by the user) is the approver.
-    const approver = async ({ name }) => allowed.has(name) || `Refused: this automation is not allowed to use ${name} with nobody present. Report the step as not done. The user can allow it under Automations → permissions.`;
+    // Nobody is present: the automation's own permission list (granted by the user) is the approver. An engine's
+    // one-per-run approval asks by key ("antigravity:run").
+    const approver = async ({ name, key }) => allowed.has(name) || (key && allowed.has(key)) || `Refused: this automation is not allowed to use ${name} with nobody present. Report the step as not done. The user can allow it under Automations → permissions.`;
     const run = startRun(session, a.prompt, "agent", { attended: false, approver });
     // Every run is bounded in time (a.maxMinutes, default AUTOMATION_MAX_MINUTES): past it, the run is stopped.
     const minutes = Number(a.maxMinutes) > 0 ? Number(a.maxMinutes) : AUTOMATION_MAX_MINUTES;

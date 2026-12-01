@@ -807,3 +807,15 @@ remove the file a test checks before it runs.
   changes the engine's default effort…". Live: with medium set, agy's log says "Switching … (Medium)" (verified).
 - Lesson (general): an engine update can change behaviour without changing its output format; pin what matters
   (model, effort) instead of inheriting the engine's default, and diff the defaults on every update.
+
+## 2026-12-01 · The research automation "on Antigravity" ran on WorkMate's model and hit OpenRouter's 429 (automations, engines)
+
+- What happened: the owner's daily research automation showed "The model is rate-limited (HTTP 429)" and did not get
+  through. Every run since 2026-11-14 was `engine: workmate` (activity `k: run`); the odd claude/opencode runs were
+  ones the owner switched by hand inside that day's task. Automations had no engine field at all, so each day's new
+  task started on WorkMate's free OpenRouter model.
+- Rule now: an automation has engine, account, model and effort (validated in automationUpdate), set on every run's
+  new task; `<engine>:run` in its permissions is the engine's one-per-run approval with nobody present (the
+  approver now matches the request's key, not only its name). UI: "Run on" in New automation, "on: …" in the list.
+- Check: test/automation-engine.test.js (fake agy over ACP): the run is on Antigravity with effort medium, read-only
+  without antigravity:run, may change with it. Fails on the old server code (verified).
