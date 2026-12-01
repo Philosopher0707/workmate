@@ -6,6 +6,11 @@ const SP = process.env.SHOTS || os.tmpdir(); // screenshots go here
 const root = fs.mkdtempSync(path.join(os.tmpdir(), "wm-ui-"));
 process.env.WORKMATE_HOME = path.join(root, "home"); process.env.WORKMATE_BROWSER_USE = "0"; process.env.WORKMATE_SIGNIN_DRYRUN = "1";
 const ws = path.join(root, "ws"); fs.mkdirSync(ws);
+// A recorded engine-update check (src/engine-updates.js), so the sheet shows "update available" and "up to date" lines.
+fs.mkdirSync(process.env.WORKMATE_HOME, { recursive: true });
+fs.writeFileSync(path.join(process.env.WORKMATE_HOME, "engine-updates.json"), JSON.stringify({ checkedAt: Date.now() - 3600000, engines: {
+  claude: { label: "Claude Code", installed: "2.1.292", latest: "2.1.330", via: "brew", brewCask: "claude-code", canUpdate: true, behind: true },
+  codex: { label: "Codex", installed: "0.166.0", latest: "0.166.0", via: "brew", brewCask: "codex", canUpdate: true, behind: false } } }));
 const { stubModel, testConfig } = await import(`${W}/test/helpers.js`);
 const { startServer } = await import(`${W}/src/server.js`);
 const { envFor, getAccount, listAccounts } = await import(`${W}/src/accounts.js`);
@@ -37,6 +42,10 @@ try {
   await until(`document.querySelector('.acct[data-id="claude:system"] .sub').textContent.includes('me@example.com')`);
   console.log("1 cards:", await ev("[...document.querySelectorAll('.ecard .name')].map(e=>e.textContent).join(' | ')"));
   console.log("2 claude built-in row:", await ev(`document.querySelector('.acct[data-id="claude:system"]').innerText.replace(/\\n+/g,' | ')`));
+  const upd = await ev(`JSON.stringify({ head: document.querySelector('.upd-head')?.innerText, claude: document.querySelector('.ecard[data-engine="claude"] .upd')?.innerText, codex: document.querySelector('.ecard[data-engine="codex"] .upd')?.innerText })`);
+  console.log("2b engine updates:", upd);
+  const u = JSON.parse(upd);
+  if (!/2\.1\.292 → 2\.1\.330/.test(u.claude || "") || !/Update now/.test(u.claude || "") || !/Up to date/.test(u.codex || "") || !/1 h ago/.test(u.head || "")) throw new Error("engine update lines wrong: " + upd);
   await shot("acc-1-sheet.png");
   await click(".ecard[data-engine=claude] [data-add]"); await sleep(150);
   await type("Work");

@@ -1,5 +1,6 @@
 // The running application: one owner for live state (workspace, config, connectors,
 // channels, browser, computer) and for which tools a turn gets.
+import { engineUpdating } from "./engine-updates.js";
 import fs from "node:fs";
 import path from "node:path";
 import { runTurn as agentRunTurn, mcpToTools } from "./agent.js";
@@ -37,6 +38,7 @@ export function createApp({ workspace, config = loadConfig(), chat, browser, com
         browserUse: env.WORKMATE_BROWSER_USE !== "0",
         computerUse: env.WORKMATE_COMPUTER_USE === "1" && process.platform === "darwin",
         browserFound: Boolean(findBrowser()),
+        engineAutoUpdate: env.WORKMATE_ENGINE_AUTO_UPDATE !== "0", // on unless turned off (owner, 2026-12-01)
       };
     },
 
@@ -58,6 +60,8 @@ export function createApp({ workspace, config = loadConfig(), chat, browser, com
       if (app.busy.has(id)) throw new Error("this task is already running; wait for it or stop it first");
       app.busy.add(id);
       if (app.mcpReady) await waitForConnectors(app.mcpReady); // only right after launch
+      // Its engine being updated right now (src/engine-updates.js): wait for that, bounded by the update's own limit.
+      for (let i = 0; i < 600 && engineUpdating() === (opts.session.engine || "workmate"); i++) await new Promise((r) => setTimeout(r, 1000));
       // Every run, whatever started it, leaves its journal with the task (src/journal.js).
       const journal = journalRecorder(opts.session, opts.emit, { mode: opts.mode, engine: opts.session.engine });
       // Marked while it runs (saved with the task's first save), so a run cut by a crash is found at the next start
@@ -107,6 +111,7 @@ export function createApp({ workspace, config = loadConfig(), chat, browser, com
         const env = {};
         if (features.browserUse !== undefined) env.WORKMATE_BROWSER_USE = features.browserUse ? "1" : "0";
         if (features.computerUse !== undefined) env.WORKMATE_COMPUTER_USE = features.computerUse ? "1" : "0";
+        if (features.engineAutoUpdate !== undefined) env.WORKMATE_ENGINE_AUTO_UPDATE = features.engineAutoUpdate ? "1" : "0";
         saveFeatureEnv(env);
         for (const [k, v] of Object.entries(env)) process.env[k] = v;
       }

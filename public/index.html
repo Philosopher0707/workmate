@@ -331,6 +331,7 @@ body.subview { display: block; height: 100vh; overflow: hidden; }
       <div class="row"><span style="flex:1"><label>OpenCode model (provider/model as OpenCode names it; empty: OpenCode's default)</label><input name="opencodeModel" placeholder="e.g. opencode/big-pickle"></span><span style="flex:1"><label>opencode program (empty: found automatically)</label><input name="opencodeBin" placeholder="/opt/homebrew/bin/opencode"></span></div>
       <div class="row"><span style="flex:1"><label>Antigravity model (empty: its default)</label><input name="antigravityModel" placeholder="e.g. gemini-3.8-flash"></span><span style="flex:1"><label>agy program (empty: found automatically)</label><input name="antigravityBin" placeholder="~/.local/bin/agy"></span></div>
       <div class="row"><span style="flex:1"><label>WorkBuddy (CodeBuddy) model (empty: its default)</label><input name="workbuddyModel"></span><span style="flex:1"><label>CodeBuddy CLI script (empty: the one inside WorkBuddy AI.app)</label><input name="workbuddyCli"></span></div>
+      <label class="check"><input type="checkbox" name="engineAutoUpdate"> Keep the engines up to date: once a day, update Claude Code, Codex, Copilot, Antigravity and OpenCode when no task uses them (Accounts shows what is behind)</label>
       <label>Morning brief at (HH:MM, empty for none): a summary of the last 24 hours of automations and problems</label><input name="briefTime" placeholder="09:30">
       <label>Backup models, tried in order when the main one is retired, rate-limited or failing (comma separated)</label><input name="fallbackModels">
       <label>Local addresses WorkMate may open without asking (your own dev servers, e.g. localhost:3000, localhost:3001)</label><input name="localOrigins">
@@ -1142,7 +1143,27 @@ async function openAccounts() {
   // Free checks for accounts never checked (the CodeBuddy probe runs a turn, so only on request).
   for (const a of accData.accounts) if (!a.check && a.engine !== "workbuddy" && engineInfo(a.engine).available) checkAcct(a.id, true);
 }
-async function loadAccounts() { accData = await getJson("/api/accounts"); renderAccounts(); }
+async function loadAccounts() {
+  const [acc, upd] = await Promise.all([getJson("/api/accounts"), getJson("/api/engine-updates").catch(() => null)]);
+  accData = acc; accData.updates = upd; renderAccounts();
+}
+// One engine's update line: what is newer, or that it is current, and the Update button (src/engine-updates.js).
+function updateLine(id) {
+  const u = accData.updates; const r = u?.engines?.[id];
+  if (!r) return "";
+  const busy = u.updating === id;
+  if (busy) return `<div class="note upd">Updating… (this can take a minute)</div>`;
+  if (r.via === "app" || r.via === "none") return r.note ? `<div class="note upd">${esc(r.note)}</div>` : "";
+  const btn = r.canUpdate && (r.behind || !r.latest) ? ` <button data-update="${id}">${r.behind ? "Update now" : "Run its updater"}</button>` : "";
+  if (r.behind) return `<div class="note upd"><span class="pill bad">update available</span> ${esc(r.installed)} → ${esc(r.latest)}${btn}</div>`;
+  if (r.latest) return `<div class="note upd">Up to date (${esc(r.installed)}).${r.error ? ` ${esc(r.error)}` : ""}</div>`;
+  return `<div class="note upd">${esc(r.note || r.error || "Newest version not known yet.")}${btn}</div>`;
+}
+function updatesHead() {
+  const u = accData.updates;
+  const when = u?.checkedAt ? `checked ${ago(new Date(u.checkedAt).toISOString())}` : "not checked yet";
+  return `<div class="note upd-head">Engine updates: ${u?.auto === false ? "automatic updates are off (Settings)" : "updated automatically once a day when no task uses them"} · ${when} <button data-checkupdates>Check now</button></div>`;
+}
 function acctRow(a) {
   const c = a.check || {}; const st = c.state || "unknown";
   const kind = { settings: "Settings key", system: "This Mac's login", home: "Separate sign-in", key: "API key" }[a.kind];
@@ -1158,12 +1179,13 @@ function acctRow(a) {
 }
 function renderAccounts() {
   const engines = accData.engines || [];
-  $("#accountsBody").innerHTML = Object.entries(ENGINE_META).map(([id, m]) => {
+  $("#accountsBody").innerHTML = updatesHead() + Object.entries(ENGINE_META).map(([id, m]) => {
     const info = id === "workmate" ? { available: true } : engines.find((e) => e.id === id) || { available: false, problem: "not installed" };
     const list = accData.accounts.filter((a) => a.engine === id);
     const status = id === "workmate" ? `<span class="pill ok">built in</span>` : info.available ? `<span class="pill ok">installed</span>` : `<span class="pill bad">${esc(info.problem || "not installed")}</span>`;
     return `<section class="ecard" data-engine="${id}">
       <div class="ecard-head"><span class="mark" style="background:${m.color}">${m.mark}</span><div class="grow"><div class="name">${esc(m.name)}${info.experimental ? ` <span class="pill">experimental</span>` : ""}</div><div class="ver">${esc([info.version, m.sub].filter(Boolean).join(" · "))}</div></div>${status}${m.oneLogin || id === "copilot" ? "" : `<button data-add>${id === "workmate" ? "+ Add key" : "+ Add account"}</button>`}</div>
+      ${updateLine(id)}
       <div class="acct-list">${list.map(acctRow).join("")}</div>
       <form class="addform" data-form><input name="label" placeholder="${id === "workmate" ? "Name, e.g. Team key" : "Name, e.g. Work"}" maxlength="40" required>${id === "workmate" ? `<select name="provider" data-provider><option value="">OpenRouter</option><option value="https://opencode.ai/zen/v1">OpenCode Zen</option><option value="custom">Other OpenAI-compatible…</option></select><input name="apiKey" type="password" placeholder="API key" autocomplete="off" required><input name="apiBase" placeholder="API base URL" style="display:none"><input name="model" placeholder="Model (empty: the one in Settings)" maxlength="120">` : ""}<button class="primary" type="submit">${id === "workmate" ? "Save key" : "Create and sign in"}</button><button type="button" data-cancel>Cancel</button></form>
       ${id === "workbuddy" ? `<div class="note">CodeBuddy has no status command: Check runs one short test turn.</div>` : ""}
@@ -1177,6 +1199,18 @@ async function checkAcct(id, quiet) {
   await loadAccounts(); refresh().catch(() => {});
 }
 $("#accountsBody").addEventListener("click", async (e) => {
+  if (e.target.dataset.checkupdates !== undefined) {
+    e.target.disabled = true; e.target.textContent = "Checking…";
+    try { accData.updates = await getJson("/api/engine-updates/check", { method: "POST" }); } catch (err) { alert(err.message); }
+    return renderAccounts();
+  }
+  if (e.target.dataset.update) {
+    const id = e.target.dataset.update;
+    accData.updates = { ...accData.updates, updating: id }; renderAccounts();
+    const r = await getJson(`/api/engine-updates/${id}`, { method: "POST" }).catch((err) => ({ ok: false, message: err.message }));
+    toast(`${ENGINE_META[id]?.name || id}: ${r.message}`);
+    return loadAccounts();
+  }
   const card = e.target.closest(".ecard"); if (!card) return;
   const engine = card.dataset.engine;
   if (e.target.dataset.add !== undefined) { const f = card.querySelector("[data-form]"); f.classList.add("open"); f.querySelector("input").focus(); return; }
@@ -1629,7 +1663,7 @@ async function openSettings() {
   for (const k of ["apiKey", "tavilyKey", "braveKey", "tgToken", "slApp", "slBot"]) f[k].value = "";
   $("#keyState").textContent = s.apiKey ? "(set)" : "(not set)";
   $("#tavilyState").textContent = s.tavilyKey ? "(set)" : ""; $("#braveState").textContent = s.braveKey ? "(set)" : "";
-  f.browserUse.checked = s.features.browserUse; f.computerUse.checked = s.features.computerUse;
+  f.browserUse.checked = s.features.browserUse; f.computerUse.checked = s.features.computerUse; f.engineAutoUpdate.checked = s.features.engineAutoUpdate !== false;
   $("#browserState").textContent = s.features.browserFound ? "A Chromium-based browser was found." : "No Chromium-based browser found: install Google Chrome to use this.";
   const c = s.channels || {};
   f.tgEnabled.checked = !!c.telegram?.enabled; f.tgChats.value = (c.telegram?.allowedChatIds || []).join(", "); f.tgUsers.value = (c.telegram?.allowedUserIds || []).join(", "); f.tgNotify.checked = !!c.telegram?.notify;
@@ -1645,7 +1679,7 @@ $("#settingsForm").addEventListener("submit", async (e) => {
   if (e.submitter?.value !== "ok") return;
   e.preventDefault();
   const f = e.target;
-  const body = { features: { browserUse: f.browserUse.checked, computerUse: f.computerUse.checked },
+  const body = { features: { browserUse: f.browserUse.checked, computerUse: f.computerUse.checked, engineAutoUpdate: f.engineAutoUpdate.checked },
     channels: { telegram: { enabled: f.tgEnabled.checked, token: f.tgToken.value.trim(), allowedChatIds: f.tgChats.value, allowedUserIds: f.tgUsers.value, notify: f.tgNotify.checked }, slack: { enabled: f.slEnabled.checked, appToken: f.slApp.value.trim(), botToken: f.slBot.value.trim(), allowedUserIds: f.slUsers.value } } };
   for (const k of ["model", "fallbackModels", "briefTime", "approvalMode", "claudeModel", "codexModel", "claudeBin", "codexBin", "antigravityModel", "antigravityBin", "copilotModel", "copilotBin", "opencodeModel", "opencodeBin", "workbuddyModel", "workbuddyCli", "imageModel", "apiBase", "localOrigins", "maxTokens", "maxTurns", "subagentParallel", "searchProvider", "outputStyle", "bashSandbox", "spendTaskUsd", "spendDayUsd"]) body[k] = f[k].value.trim();
   for (const k of ["apiKey", "tavilyKey", "braveKey"]) if (f[k].value.trim()) body[k] = f[k].value.trim();

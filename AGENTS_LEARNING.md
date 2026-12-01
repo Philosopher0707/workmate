@@ -750,3 +750,21 @@ remove the file a test checks before it runs.
   fails 2 of 3 full runs on unchanged main too (known flake, line ~701).
 - Slip: I ran `git stash` mid-check, against the no-stash rule; restored with `git checkout -- <files>` then
   `git stash pop`. Use `git diff > patch` / `git apply -R` only.
+
+## 2026-12-01 · Engine updates from inside the app (claude, codex, copilot, agy, opencode; brew, npm, self-updater)
+
+- What happened: the owner asked that the wrapped agent CLIs update from inside WorkMate. All four Homebrew-installed
+  engines were behind on this Mac (claude 2.1.325→2.1.330, codex 0.171→0.172, copilot 1.0.114→1.0.117, opencode
+  2.0.20→2.4.3).
+- Facts found: the way to update follows the program's real path (`Caskroom/<cask>/`, `Cellar/<formula>/`,
+  `lib/node_modules/<pkg>/`). Copilot's cask folder said 1.0.24 while it ran 1.0.114: its own updater decides, so
+  `copilot update` (and `agy update`) go first. `brew info --json=v2 <names>` gives the newest version of casks and
+  formulae at once, after `brew update` (about 30 s); `brew outdated` alone misses up-to-date names. agy has no
+  check-only command, so its updater just runs once a day. WorkBuddy's CLI ships inside its app.
+- Rule now: `src/engine-updates.js` is the one owner (check, update one, daily pass). Never while a task or a
+  background sub-agent uses the engine (retry in about an hour); one update at a time; a run waits while its engine
+  updates. On by default (Settings: "Keep the engines up to date"); Accounts shows behind / up to date / Update now.
+- Check: `test/engine-updates.test.js` (fake engines print a version from a file; injected brew runner). Removing the
+  in-use guard makes 2 of its tests fail (verified). `scripts/ui-check-accounts.mjs` asserts the rendered lines.
+- Risk kept: an automatic update can move an engine past `TESTED_VERSIONS`; the run's "newer than checked" notice
+  says so. `wb2.test.js` "a summarized task…" now fails most full runs (ms timestamps collide), still on main too: owed.

@@ -88,3 +88,11 @@ The rounds before this rewrite (2026-11-09 … 2026-11-16) are in `knowledge/rou
   authority; `scripts/ui-check-background-own.mjs`. Design: `knowledge/subagent-window-design.md` D3.
 - Not possible headless: Codex, Copilot, Antigravity, CodeBuddy (one process per turn); cards and windows work.
 - Owed: wb2 flaky test under load; per-child stop for OpenCode; spend question from a background child stops it.
+
+## 2026-12-01: first launch after a restart, and engine updates from the app
+
+- WorkMate opens on the first try after a Mac restart: MCP connectors start in the background and in parallel; the
+  shell waits up to 60 s (commit 55f1e10). Proof owed: the owner's next restart.
+- Engines update from inside the app (`src/engine-updates.js`): Accounts shows what is behind with Update now and
+  Check now; once a day the idle ones update by themselves (Settings switch, on by default). Owed: first real daily
+  pass in the owner's app (watch `engine_update` lines in `~/.workmate/logs/daemon-*.jsonl`).

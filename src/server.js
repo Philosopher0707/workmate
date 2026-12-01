@@ -24,6 +24,7 @@ import { checkModel } from "./llm.js";
 import { modelHealth } from "./models.js";
 import { usageSummary } from "./usage.js";
 import { detectEngines } from "./engines.js";
+import { checkEngineUpdates, lastEngineCheck, updateEngine, autoUpdateEngines, engineUpdating } from "./engine-updates.js";
 import { setBackgroundSink, backgroundTasks, hasBackground, stopBackground, stopBackgroundSub } from "./background.js";
 import { keepSubagent } from "./subagents.js";
 import { bridgeRequest, setBridgeUrl, clearBridgeUrl } from "./bridge.js";
@@ -338,11 +339,29 @@ export async function startServer({ workspace, config, port = 4317, host = "127.
     return r;
   };
   let lastModelCheck = 0;
+  // An engine is in use while a task (or a sub-agent kept working in the background) runs on it.
+  const engineInUse = (engine) => [...app.busy, ...backgroundTasks()].some((sid) => (getSession(sid)?.engine || "workmate") === engine);
+  // Once a day, engines that are behind are updated when no task uses them (Settings can turn this off).
+  let lastEngineUpdate = 0;
+  let engineUpdateRunning = false;
+  const engineUpdatesDaily = async () => {
+    if (engineUpdateRunning || !app.features().engineAutoUpdate || Date.now() - lastEngineUpdate < 24 * 3600000) return;
+    engineUpdateRunning = true;
+    try {
+      const { done, waiting } = await autoUpdateEngines(app.config, { inUse: engineInUse });
+      // An engine a task was using is tried again in about an hour, not tomorrow.
+      lastEngineUpdate = waiting.length ? Date.now() - 23 * 3600000 : Date.now();
+      const lines = done.map((u) => `• ${u.label}: ${u.message}`);
+      if (lines.length) notify({ title: done.every((u) => u.ok) ? "Engines updated" : "Engine update problem", body: lines.join("\n"), level: done.every((u) => u.ok) ? "info" : "warn" });
+    } catch (err) { logEvent("warn", "engine_update_error", { message: err.message }); }
+    finally { engineUpdateRunning = false; }
+  };
   const auditDue = () => !fs.existsSync(auditFile());
   const daily = () => {
     if (auditDue()) audit();
     if (briefDue(app.config.briefTime) && Date.now() - awakeSince >= WAKE_SETTLE_MS) { markBriefSent(); notify(morningBrief()); }
     if (Date.now() - lastModelCheck > 24 * 3600000) { lastModelCheck = Date.now(); checkModelNow(); }
+    if (Date.now() - awakeSince >= WAKE_SETTLE_MS) engineUpdatesDaily();
   };
   const timer = scheduler ? setInterval(() => { tick(); daily(); }, SCHEDULER_TICK_MS) : null;
   if (scheduler) setTimeout(daily, 5000).unref();
@@ -410,6 +429,16 @@ export async function startServer({ workspace, config, port = 4317, host = "127.
           const r = await openSignIn(id, app.config);
           logEvent("info", "account_signin_opened", { account: id, opened: r.opened });
           return json(res, 200, r);
+        }
+      }
+
+      // Engine updates (src/engine-updates.js): what is behind, and update one now. Never while a task uses it.
+      if (area === "engine-updates") {
+        if (req.method === "GET" && !id) return json(res, 200, { ...lastEngineCheck(), updating: engineUpdating(), auto: app.features().engineAutoUpdate });
+        if (req.method === "POST" && id === "check") return json(res, 200, { ...(await checkEngineUpdates(app.config, { force: true })), updating: engineUpdating(), auto: app.features().engineAutoUpdate });
+        if (req.method === "POST" && id && /^[a-z]+$/.test(id)) {
+          const r = await updateEngine(id, app.config, { inUse: engineInUse });
+          return json(res, 200, r); // the body says whether it worked (ok, busy, message)
         }
       }
 
