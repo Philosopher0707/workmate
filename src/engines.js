@@ -685,6 +685,10 @@ export async function runEngineTurn({ engine, session, text: prompt, mode = "age
   // A read-only turn is held by the OS sandbox the process was started in: a process started without it is not reused
   // for one (its sub-agents are ended, said on their cards), and the turn starts its own sandboxed process.
   if (host && host.stream && host.perm !== claudePerm) { host.shutdown("stopped", `${label}'s background sub-agents were ended: this turn is in ${mode === "agent" ? "Agent" : mode === "plan" ? "Plan" : "Ask"} mode, and their process was started in another.`); host = null; }
+  // The process was started with one model and effort: a task switched to another starts a fresh process, or the next
+  // turn would quietly run on the old model (2026-12-02).
+  const choiceKey = `${config[`${engine}Model`] || ""}|${config[`${engine}Effort`] || ""}`;
+  if (host && host.choiceKey !== undefined && host.choiceKey !== choiceKey) { host.shutdown("stopped", `${label}'s background sub-agents were ended: this task now uses another model or effort, and their process was started with the old one.`); host = null; }
   if (host && host.enforce !== enforce) { host.shutdown("stopped", `${label}'s background sub-agents were ended: this turn must be read-only, and their process was not started that way.`); host = null; }
   const reused = Boolean(host);
   if (reused) host.resume();
@@ -711,9 +715,9 @@ export async function runEngineTurn({ engine, session, text: prompt, mode = "age
   // server, the engine's per-action questions become approval cards (or follow the run's one approval), and a resumed
   // conversation is loaded by id. When the turn's answer arrives, input is closed and the process ends.
   let acp = null;
-  if (acpMode && !host) { host = engineHost({ engine, account: account?.id || null, label }); host.child = child; host.bridge = bridge; host.enforce = enforce; }
+  if (acpMode && !host) { host = engineHost({ engine, account: account?.id || null, label }); host.child = child; host.bridge = bridge; host.enforce = enforce; host.choiceKey = choiceKey; }
   // Claude Code with someone present: one process can take later turns, so it can be kept for background sub-agents.
-  if (engine === "claude" && keepable && !host && keepStdinOpen && approve) { host = engineHost({ engine, account: account?.id || null, label }); Object.assign(host, { child, bridge, enforce, stream: true, perm: claudePerm }); }
+  if (engine === "claude" && keepable && !host && keepStdinOpen && approve) { host = engineHost({ engine, account: account?.id || null, label }); Object.assign(host, { child, bridge, enforce, stream: true, perm: claudePerm, choiceKey }); }
   // Claude Code's sub-agent cards live with the process, so a card started in one turn is followed in the next.
   if (host?.stream) { host.subs(); st.subtrack = host.subSt.subtrack; st.agentSubs = host.agentSubs; }
   // This turn's view of the process: the cards' events and records go to this run.

@@ -259,3 +259,20 @@ test("OpenCode background sub-agent: the turn ends with the input free, the card
   assert.ok(Date.now() - t0 < 20000);
   await until(() => !backgroundTasks().includes(s.id), 8000); // nothing left in the background: the process is ended
 });
+
+test("a kept OpenCode process is not reused once the task switches model: the next turn starts a fresh one", async () => {
+  const { setBackgroundSink } = await import("../src/background.js");
+  const bg = [];
+  setBackgroundSink({ event: (id, e) => bg.push({ id, e }), keep: () => {} });
+  const oc = { ...config, opencodeBin: path.join(FIX, "fake-agy.cjs") };
+  const s = Object.assign(createSession(dirs.workspace), { engine: "opencode" });
+  assert.equal(await runTurn({ session: s, text: "REPLAY:opencode-2.0.20-acp-subagent-background.jsonl", mode: "agent", config: oc, emit: () => {}, approve: async () => true, ask: async () => "" }), "completed");
+  const firstPid = rec().pid;
+  const until = async (f, ms = 5000) => { const end = Date.now() + ms; while (Date.now() < end) { if (f()) return; await new Promise((r) => setTimeout(r, 20)); } throw new Error("timeout"); };
+  await until(() => bg.some(({ e }) => e.type === "subagent" && e.status === "completed"));
+  s.modelChoice = { opencode: { model: "other/model", effort: "" } };
+  const ev2 = [];
+  assert.equal(await runTurn({ session: s, text: "hello", mode: "agent", config: oc, emit: (e) => ev2.push(e), approve: async () => true, ask: async () => "" }), "completed");
+  assert.notEqual(rec().pid, firstPid, "a new process for the new model");
+  assert.ok(bg.some(({ e }) => /another model or effort/.test(e.message || e.reason || JSON.stringify(e))) || ev2.some((e) => /another model or effort/.test(e.message || "")), "the switch is said");
+});
