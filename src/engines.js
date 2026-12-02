@@ -205,7 +205,7 @@ export function versionStatus(id, text) {
 }
 
 const versionCache = new Map(); // cmd|mtime -> version text
-export const forgetEngineVersions = () => versionCache.clear(); // tests
+export const forgetEngineVersions = () => { versionCache.clear(); detectKnown.clear(); }; // tests, and after an engine update
 /** The engine program's version (asked once per installed binary). */
 async function engineVersion(run) {
   let key = run.cmd;
@@ -217,23 +217,57 @@ async function engineVersion(run) {
 }
 
 let detected = { at: 0, list: [] };
-/** Installed engines with their versions (cached a minute). */
-export async function detectEngines(config = {}, { fresh = false } = {}) {
-  if (!fresh && Date.now() - detected.at < 60000) return detected.list;
-  const list = [];
-  for (const [id, e] of Object.entries(ENGINES)) {
+const detectKnown = new Map(); // binary|mtime -> { version, problem }: a binary that did not change is not started again
+/**
+ * Installed engines with their versions (cached a minute). The engines are asked at once, and a program whose file did
+ * not change since it last answered is not started again: /api/state waits on this, and asking six programs one after
+ * another took about 2 s on a busy Mac (2026-12-02), so every page refresh stalled once a minute.
+ */
+export async function detectEngines(config = {}, { fresh = false, maxAge = 60000 } = {}) {
+  if (!fresh && Date.now() - detected.at < maxAge) return detected.list;
+  const list = await Promise.all(Object.entries(ENGINES).map(async ([id, e]) => {
     const run = resolveCommand(id, config);
     const bin = run?.cmd;
-    let version = null;
-    let problem = null;
-    if (run) version = await new Promise((r) => execFile(run.cmd, [...run.prefix, "--version"], { timeout: 20000, env: { ...childEnv(), ...run.env } }, (err, out) => {
-      if (err && (err.signal === "SIGKILL" || err.code === 137)) problem = "macOS refused to start it (security policy); a restart of the Mac usually clears this";
-      r(err ? null : String(out).trim().split("\n")[0].slice(0, 80) || "installed");
-    }));
-    list.push({ id, label: e.label, available: Boolean(bin && version), path: run ? [run.cmd, ...run.prefix].join(" ") : null, version, contract: version ? versionStatus(id, version).status : null, experimental: Boolean(e.experimental), problem: bin ? problem : "not installed" });
-  }
+    let key = null;
+    if (run) { try { key = `${run.cmd}|${run.prefix.join(" ")}|${fs.statSync(run.prefix[0] || run.cmd).mtimeMs}`; } catch { /* no stat: ask every time */ } }
+    let got = !fresh && key ? detectKnown.get(key) : null;
+    if (run && !got) {
+      got = await new Promise((r) => execFile(run.cmd, [...run.prefix, "--version"], { timeout: 20000, env: { ...childEnv(), ...run.env } }, (err, out) => {
+        const problem = err && (err.signal === "SIGKILL" || err.code === 137) ? "macOS refused to start it (security policy); a restart of the Mac usually clears this" : null;
+        r({ version: err ? null : String(out).trim().split("\n")[0].slice(0, 80) || "installed", problem });
+      }));
+      if (key && got.version) detectKnown.set(key, got); // a failure is asked again next time
+    }
+    const version = got?.version || null;
+    return { id, label: e.label, available: Boolean(bin && version), path: run ? [run.cmd, ...run.prefix].join(" ") : null, version, contract: version ? versionStatus(id, version).status : null, experimental: Boolean(e.experimental), problem: bin ? got?.problem || null : "not installed" };
+  }));
   detected = { at: Date.now(), list };
   return list;
+}
+
+/**
+ * The model and effort Codex really ran a thread on. `codex exec --json` does not say; its own session record
+ * (<CODEX_HOME>/sessions/YYYY/MM/DD/rollout-…-<thread id>.jsonl) has a turn_context line per turn with both. Only that
+ * line is read; the newest three day folders are searched. Returns { model, effort } or null.
+ */
+export function codexThreadModel(home, threadId, now = Date.now()) {
+  if (!home || !/^[0-9a-f-]{8,64}$/i.test(String(threadId || ""))) return null;
+  for (let d = 0; d < 3; d++) {
+    const t = new Date(now - d * 86400000);
+    const dir = path.join(home, "sessions", String(t.getFullYear()), String(t.getMonth() + 1).padStart(2, "0"), String(t.getDate()).padStart(2, "0"));
+    let name;
+    try { name = fs.readdirSync(dir).find((f) => f.endsWith(`-${threadId}.jsonl`)); } catch { continue; }
+    if (!name) continue;
+    let text = "";
+    try { const file = path.join(dir, name); const st = fs.lstatSync(file); if (!st.isFile() || st.size > 32 * 1024 * 1024) return null; text = fs.readFileSync(file, "utf8"); } catch { return null; }
+    let found = null;
+    for (const line of text.split("\n")) {
+      if (!line.includes('"turn_context"')) continue;
+      try { const p = JSON.parse(line).payload; if (p?.model) found = { model: String(p.model).slice(0, 200), effort: p.effort ? String(p.effort).slice(0, 40) : "" }; } catch { /* a line cut short */ }
+    }
+    return found;
+  }
+  return null;
 }
 
 /** The engine's environment: the user's, minus WorkMate's own secrets and Electron's switch. */
@@ -899,6 +933,10 @@ export async function runEngineTurn({ engine, session, text: prompt, mode = "age
   if (st.final) session.messages.push({ role: "assistant", content: st.final });
   // upto: how much of the conversation this engine has seen, so its next turn gets only what came after.
   if (st.sessionId) session.engineSession = { engine, account: account?.id || null, id: st.sessionId, upto: session.messages.length };
+  if (engine === "codex" && st.sessionId && !st.model) {
+    const ran = codexThreadModel((accountEnv.CODEX_HOME || run.env?.CODEX_HOME || process.env.CODEX_HOME || path.join(os.homedir(), ".codex")), st.sessionId);
+    if (ran) { st.model = ran.model; emit({ type: "diagnostic", kind: "engine_model", engine, model: ran.model, effort: ran.effort || undefined }); }
+  }
   // A write still open (the engine stopped mid-tool) is read as it was left; the kernel then settles the changes.
   for (const id of [...(st.writes?.keys() || [])]) writeEnded(st, id);
   if (signal?.aborted) { persist(); return "aborted"; }

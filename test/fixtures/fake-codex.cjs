@@ -10,7 +10,15 @@ const resume = args[1] === "resume" ? args[2] : null;
 const prompt = args[args.length - 1];
 fs.writeFileSync("fake-codex-call.json", JSON.stringify({ args, stdinIsClosed: true, CODEX_HOME: process.env.CODEX_HOME ?? null }));
 if (/UNREADABLE/.test(prompt)) { out({ kind: "message_v9", body: "hi" }); process.exit(0); } // a future output format
-out({ type: "thread.started", thread_id: resume || "thread-abc" });
+const threadId = resume || (process.env.FAKE_CODEX_ROLLOUT ? "019a2b3c-4d5e-7f60-8a9b-0c1d2e3f4a5b" : "thread-abc");
+if (process.env.FAKE_CODEX_ROLLOUT && process.env.CODEX_HOME) { // codex's own session record, as 0.172.0 writes it
+  const t = new Date(), p2 = (n) => String(n).padStart(2, "0");
+  const dir = path.join(process.env.CODEX_HOME, "sessions", String(t.getFullYear()), p2(t.getMonth() + 1), p2(t.getDate()));
+  fs.mkdirSync(dir, { recursive: true });
+  const mm = args.includes("-m") ? args[args.indexOf("-m") + 1] : "gpt-default-fake";
+  fs.writeFileSync(path.join(dir, `rollout-2026-12-02T10-00-00-${threadId}.jsonl`), [{ type: "session_meta", payload: { id: threadId } }, { type: "turn_context", payload: { model: mm, effort: "medium" } }].map((x) => JSON.stringify(x)).join("\n") + "\n");
+}
+out({ type: "thread.started", thread_id: threadId });
 out({ type: "turn.started" });
 const m = args.includes("-m") ? args[args.indexOf("-m") + 1] : "";
 if (m === "gpt-refused" && !process.env.FAKE_CODEX_ACCEPT) { out({ type: "error", message: `{"detail":"The '${m}' model is not supported when using Codex with a ChatGPT account."}` }); out({ type: "turn.failed", error: { message: `The '${m}' model is not supported when using Codex with a ChatGPT account.` } }); process.exit(1); }

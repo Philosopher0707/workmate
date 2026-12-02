@@ -127,6 +127,10 @@ export function explainError(id, message, { where, settings = "Settings", emptyI
   if (/not supported when using .* (ChatGPT|account)|model.*not (supported|available)/i.test(m)) return `${label} cannot use that model on your account: ${m.slice(0, 200)} Set another model for ${label} in ${settings}.`;
   // 5. A Cloudflare challenge is the provider's network edge refusing this connection, not a missing sign-in.
   if (/attention required|cloudflare|just a moment|cf-ray/i.test(m)) return `${label} was blocked by its provider's network protection (Cloudflare), not a sign-in problem. Usually temporary: try again in a few minutes, or turn off a VPN or proxy. ${m.slice(0, 160)}`;
+  // 5b. The connection to the provider failed on the way (seen 2026-12-02 with a VPN's threat protection running: Codex
+  // "502 Bad Gateway: The local router could not complete the request: timed out connecting to 2606:…", Claude Code
+  // "Connection dropped (ECONNRESET)"). Not a sign-in or account problem.
+  if (/ECONNRESET|ETIMEDOUT|ENETUNREACH|EHOSTUNREACH|ECONNREFUSED|502 Bad Gateway|local router|timed out connecting|connection (dropped|reset|refused)|stream disconnected/i.test(m)) return `${label} could not reach its provider: the network connection failed on the way (not a sign-in or account problem). A VPN, proxy or security app on this Mac can cause this; try again, or pause it and retry. ${m.slice(0, 200)}`;
   // 6. OpenCode signs in per provider: this names the model's provider, not OpenCode itself.
   if (id === "opencode" && /provider authentication required/i.test(m)) {
     const model = m.match(/\(model ([^)]+)\)/)?.[1];

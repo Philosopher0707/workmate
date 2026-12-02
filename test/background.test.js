@@ -56,10 +56,10 @@ test("background sub-agents: the turn ends at once, the person talks meanwhile, 
   const feed = live();
   try {
     const s = await (await call("/api/sessions", { method: "POST" })).json();
-    const t0 = Date.now();
     const first = await read(await call(`/api/sessions/${s.id}/messages`, { method: "POST", body: JSON.stringify({ text: "research", mode: "agent" }) }));
     assert.equal(first.at(-1).reason, "completed");
-    assert.ok(Date.now() - t0 < 2000, "the turn did not wait for the slow sub-agent");
+    // Order, not wall time (a "< 2000 ms" check failed under load, 2026-12-02): had the turn waited, the slow one's end would be in it.
+    assert.ok(!first.some((e) => e.type === "subagent" && e.description === "slow" && e.status === "completed"), "the turn did not wait for the slow sub-agent");
     assert.deepEqual(first.filter((e) => e.type === "subagent").map((e) => [e.description, e.status, e.background]), [["slow", "queued", true], ["fast", "queued", true]]);
     assert.ok((await (await call("/api/state")).json()).background.includes(s.id), "the task is listed as working in the background");
 

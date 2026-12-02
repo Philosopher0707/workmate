@@ -471,3 +471,24 @@ test("Claude Code background: a message after its own follow-up shows that follo
     assert.deepEqual(backgroundTasks().filter((id) => id === s.id), []);
   } finally { delete process.env.FAKE_BG_MS; }
 });
+
+test("engines are asked for their version at once, and an unchanged program is not started again", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "wm-detect-"));
+  const count = path.join(dir, "count");
+  const bin = path.join(dir, "slow-engine");
+  fs.writeFileSync(bin, `#!/usr/bin/env node\nconst fs = require("fs"); fs.appendFileSync(${JSON.stringify(count)}, "start " + Date.now() + "\\n");\nsetTimeout(() => { fs.appendFileSync(${JSON.stringify(count)}, "end " + Date.now() + "\\n"); console.log("9.9.9"); }, 1500);\n`, { mode: 0o755 });
+  const cfg = { claudeBin: bin, codexBin: bin, copilotBin: bin, opencodeBin: bin };
+  const list = await detectEngines(cfg, { fresh: true });
+  const marks = fs.readFileSync(count, "utf8").split("\n").filter(Boolean).map((l) => l.split(" "));
+  const starts = marks.filter((m) => m[0] === "start").map((m) => +m[1]), ends = marks.filter((m) => m[0] === "end").map((m) => +m[1]);
+  assert.ok(starts.length >= 4 && Math.max(...starts) < Math.min(...ends), "every engine was asked before the first one answered (asked at once, not one after another)");
+  assert.equal(list.find((e) => e.id === "codex").version, "9.9.9");
+  const asked = fs.readFileSync(count, "utf8").split("\n").filter((l) => l.startsWith("start")).length;
+  const { forgetEngineVersions } = await import("../src/engines.js");
+  await detectEngines(cfg, { maxAge: 0 }); // the minute is over, the program did not change
+  assert.equal(fs.readFileSync(count, "utf8").split("\n").filter((l) => l.startsWith("start")).length, asked, "an unchanged program is not started again");
+  await detectEngines(cfg, { fresh: true });
+  assert.equal(fs.readFileSync(count, "utf8").split("\n").filter((l) => l.startsWith("start")).length, asked * 2, "fresh (after an update) always asks");
+  forgetEngineVersions();
+  fs.rmSync(dir, { recursive: true, force: true });
+});

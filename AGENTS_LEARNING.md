@@ -876,3 +876,23 @@ remove the file a test checks before it runs.
 - Rule now: no empty or null enum values in any tool schema ("default" clears the effort instead). Check:
   automation-engine.test.js "no tool offers an empty choice" walks every built-in and dev tool (fails on the old schema,
   verified). Owed: the model matrix should also run one turn through the daemon with tools mounted.
+
+## 2026-12-02 · tasks at once on different models: kept process, engine detection, Codex model, network errors
+
+- What happened: owner asked that two tasks running at once on different models both work. Live check through the
+  running app (scripts/concurrent-check.mjs; tools mounted, closing the item owed above): Claude sonnet + Claude haiku +
+  Antigravity + Codex + WorkMate at the same moment all completed on their own model, no answer leaked into another
+  task. Found on the way: (1) a kept Claude Code/OpenCode process was reused after the task switched model, so the next
+  turn ran on the old --model; (2) /api/state waited on six `--version` calls one after another every minute (≈2 s on a
+  busy Mac), stalling the page; (3) Codex never said which model it ran (exec --json does not); (4) Codex "502 Bad
+  Gateway: The local router could not complete the request: timed out connecting to 2606:…" and Claude "ECONNRESET"
+  were shown raw. A NordVPN threat-protection extension was running (inferred source of the "local router", not proved).
+- Cause: the kept host recorded account, permission mode and sandbox, not model/effort; detection was serial and
+  uncached; Codex's model lives only in its own session record (turn_context in sessions/…/rollout-…-<thread>.jsonl).
+- Rule now: a kept engine process records everything it was started with that a task can change (choiceKey); engine
+  detection runs in parallel and reuses an unchanged binary's answer; Codex's model is read from its turn_context line;
+  network failures get their own plain explanation (engine_facts rule 5b). Checks: acp.test.js "not reused once the
+  task switches model", engines.test.js "asked at once" (ordering, not timing: the first, timing-based version was
+  flaky under load), model-choice.test.js "Codex's real model", engine_facts.test.mjs rule 5b; all red on the old code.
+- Timing asserts are flaky on this Mac under load (background.test.js failed twice in full runs, most likely its "< 2000 ms" check (the assertion text was not captured); passes
+  alone); assert order or count, not wall time. Check: background.test.js now asserts the slow card did not end inside the turn.

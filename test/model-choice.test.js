@@ -63,3 +63,25 @@ test("Copilot's models come from `copilot help config` (its ACP session lists on
   assert.deepEqual(copilotConfigModels(text), ["claude-sonnet-5.5", "gpt-5.6-sol"]);
   assert.deepEqual(copilotConfigModels("nothing here"), []);
 });
+
+test("Codex's real model is read from its own session record and reported like the other engines'", async () => {
+  const fs = await import("node:fs");
+  const os = await import("node:os");
+  const { codexThreadModel } = await import("../src/engines.js");
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "wm-codexhome-"));
+  const old = { h: process.env.CODEX_HOME, r: process.env.FAKE_CODEX_ROLLOUT };
+  process.env.CODEX_HOME = home; process.env.FAKE_CODEX_ROLLOUT = "1";
+  try {
+    const s = Object.assign(createSession(dirs.workspace), { engine: "codex", modelChoice: { codex: { model: "gpt-6-luna", effort: "" } } });
+    const ev = [];
+    assert.equal(await runTurn({ session: s, text: "hi", mode: "plan", config, emit: (e) => ev.push(e) }), "completed");
+    const rep = ev.find((e) => e.type === "diagnostic" && e.kind === "engine_model");
+    assert.deepEqual([rep?.engine, rep?.model, rep?.effort], ["codex", "gpt-6-luna", "medium"]);
+    assert.equal(codexThreadModel(home, "../../etc"), null, "a thread id that is not one is not looked up");
+    assert.equal(codexThreadModel(home, "0000aaaa-0000"), null, "no record, no claim");
+  } finally {
+    if (old.h === undefined) delete process.env.CODEX_HOME; else process.env.CODEX_HOME = old.h;
+    if (old.r === undefined) delete process.env.FAKE_CODEX_ROLLOUT; else process.env.FAKE_CODEX_ROLLOUT = old.r;
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
