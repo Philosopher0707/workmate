@@ -1,0 +1,5 @@
+# Fast check, run before every commit by ~/SKILLS/scripts/precommit_gate.py
+# (~/SKILLS/PROJECT_RULES.md rule A4). Keep it under 5 minutes (about 50 s).
+# Live checks (live-smoke, concurrent-check, audit:security) stay manual before a deploy.
+set -e
+npm test --silent
