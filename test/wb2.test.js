@@ -84,7 +84,9 @@ test("a summarized task still shows the user every prompt, and each run's journa
   s.activity = [1, 2, 3, 4, 5].map((n) => runAt(2 * (n - 1), 1000 + n));
   await go([{ content: SUMMARY }], { text: "/compact", session: s });
   for (let n = 6; n <= 8; n++) { s.activity.push(runAt(s.messages.length, Date.parse(s.compactions[0].at) + n)); s.messages.push({ role: "user", content: `question ${n}` }, { role: "assistant", content: `answer ${n} ` + "x".repeat(3000) }); }
-  await new Promise((r) => setTimeout(r, 5));
+  // Runs 6-8 are stamped up to 8 ms after the first summary; the second summary must come later than
+  // all of them. A fixed 5 ms pause was not enough on a warm runner (measured gap 8 ms, 2026-12-02).
+  while (Date.now() <= Date.parse(s.compactions[0].at) + 8) await new Promise((r) => setTimeout(r, 1));
   await go([{ content: SUMMARY }], { text: "/compact", session: s });
   s.activity.push(runAt(s.messages.length, Date.parse(s.compactions[1].at) + 1));
   s.messages.push({ role: "user", content: "question 9" }, { role: "assistant", content: "answer 9" });
