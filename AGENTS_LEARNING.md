@@ -908,3 +908,18 @@ remove the file a test checks before it runs.
   RED under two mutations (always-busy, off-by-one bound); concurrent-check through the client on the running app:
   5/5 OK; WorkMate's loader reads §1.3a and its skill tool reads the new reference (checked in-process).
 - Rule now: no hand-made revert/retry loops; use and refine these one copies.
+
+## 2026-12-02 · A task's model changed when the default changed (Settings), and the page showed the new one
+
+- What happened: owner opened a new task while another ran, picked an OpenRouter model, and the task already running
+  showed the new model name (its account stayed). Evidence: the daemon log has "hello buddy" turns on
+  baidu/ernie-5.5-flash-preview until 07:43:36Z and on nvidia/nemotron-3-ultra-550b from 07:43:51Z; ~/.workmate/.env was
+  written at 07:43:47Z (only Settings → Save writes it); the task had no modelChoice of its own.
+- Cause: a task with no choice of its own read the default (config.model, <engine>Model/Effort, the default account)
+  on every run, and the page showed the current default for it. So a default changed for one task silently moved every
+  task without its own choice, mid-conversation, and the label followed.
+- Rule now: a task pins the model, effort and account its first run resolved (catalog.js pinChoice, called by both
+  drivers' prepare); Settings holds the defaults for NEW tasks (labelled so). WorkMate's own turns record the model
+  they really called (session.engineModel from the turn event), and the model button shows "→ ran X" when that
+  differs from the choice. Check: model-choice.test.js "keeps the model and account it started with" (red on the old
+  code via mutation_probe --red). Tasks that never ran since keep floating until their next run, which pins them.

@@ -238,6 +238,28 @@ export function withChoice(config, engine, choice) {
 }
 
 /**
+ * Pin what a task runs on (owner, 2026-12-02: a new task's model showed up in a task already running; "jo chale wo
+ * dikhna bhi chahiye"). A task that has not chosen its own model, effort or account takes the ones this run resolved
+ * (the defaults of the moment) and keeps them: changing the defaults in Settings afterwards changes new tasks only, and
+ * what the task shows is what it runs. An engine left to its own default model (nothing set anywhere) is not pinned;
+ * the model the engine reports is shown instead. Returns true when the task changed (the caller saves it).
+ */
+export function pinChoice(session, engine, config, accountId = null) {
+  if (!session || session.ephemeral) return false;
+  const key = engine || "workmate";
+  const model = key === "workmate" ? config?.model : config?.[`${key}Model`];
+  const effort = key === "workmate" ? config?.reasoningEffort : config?.[`${key}Effort`];
+  const cur = { ...(session.modelChoice?.[key] || {}) };
+  let changed = false;
+  if (!cur.model && model) { cur.model = String(model); changed = true; }
+  if (!cur.effort && effort) { cur.effort = String(effort); changed = true; }
+  if (changed) session.modelChoice = { ...(session.modelChoice || {}), [key]: cur };
+  // accountId is the account this run really uses (accountFor): none set, another engine's, or one since removed → pinned to it.
+  if (accountId && session.account !== accountId) { session.account = accountId; changed = true; }
+  return changed;
+}
+
+/**
  * Make a run's effort one the engine takes (owner, 2026-12-01: "the other agent engines conform to it"). A level the
  * engine's catalog does not list for the model becomes the nearest level it does list (ties go to the lower, cheaper
  * one), and the run is told. ACP engines do this themselves at the session (acp.js); this covers the command-line

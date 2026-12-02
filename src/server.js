@@ -171,6 +171,8 @@ export async function startServer({ workspace, config, port = 4317, host = "127.
         modelProblem = { model: evt.from, reason: evt.reason === "restricted" ? `${evt.from} is limited by the provider to other apps` : `${evt.from} is no longer offered`, suggestions: String(app.config.fallbackModels || "").split(/[\s,]+/).filter(Boolean) };
         logEvent("error", "model_unavailable", { message: `${modelProblem.reason}; tasks continue on ${evt.to}. Pick another model in Settings.` });
         logEvent("warn", evt.kind, { session: session.id, title: session.title, ...evt, type: undefined, kind: undefined });
+      } else if (evt.type === "turn" && evt.model && (!session.engine || session.engine === "workmate")) {
+        session.engineModel = { engine: "workmate", model: String(evt.model), at: new Date().toISOString() }; // what WorkMate's own turn really called
       } else if (evt.type === "diagnostic" && evt.kind === "engine_model") {
         session.engineModel = { engine: evt.engine, model: evt.model, at: new Date().toISOString() }; // shown with the task; not a warning
       } else if (evt.type === "diagnostic") {

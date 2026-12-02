@@ -85,3 +85,34 @@ test("Codex's real model is read from its own session record and reported like t
     fs.rmSync(home, { recursive: true, force: true });
   }
 });
+
+test("a task keeps the model and account it started with: changing the default in Settings changes new tasks only", async () => {
+  const { stubModel } = await import("./helpers.js");
+  const { startServer } = await import("../src/server.js");
+  const { connectDaemon } = await import("../scripts/lib/daemon-client.mjs");
+  const stub = await stubModel(() => ({ content: "ok" }));
+  const srv = await startServer({ workspace: dirs.workspace, config: { ...testConfig(stub.apiBase), model: "first/model-a" }, port: 0, scheduler: false, mcp: false, channels: false });
+  try {
+    const d = await connectDaemon({ url: srv.url, token: srv.token });
+    const a = await d.createTask({ title: "A" });
+    assert.equal((await d.send(a.id, "hi", { mode: "ask" })).outcome, "completed");
+    const pinned = await d.getTask(a.id);
+    assert.equal(pinned.modelChoice?.workmate?.model, "first/model-a", "the default of the moment is pinned to the task");
+    assert.ok(pinned.account, "and the account it used");
+    assert.equal(pinned.engineModel?.model, "first/model-a", "what WorkMate's turn really called is kept with the task");
+    // The default changes (Settings → Save), the way the owner did it on 2026-12-02.
+    const r = await d.call("/api/settings", { method: "POST", body: JSON.stringify({ model: "second/model-b" }) });
+    assert.equal(r.status, 200);
+    const b = await d.createTask({ title: "B" });
+    const n0 = stub.requests.length;
+    assert.equal((await d.send(b.id, "hi", { mode: "ask" })).outcome, "completed");
+    assert.equal(stub.requests[n0].body.model, "second/model-b", "a new task takes the new default");
+    const n1 = stub.requests.length;
+    assert.equal((await d.send(a.id, "again", { mode: "ask" })).outcome, "completed");
+    assert.equal(stub.requests[n1].body.model, "first/model-a", "the older task still runs on its own model");
+    assert.equal((await d.getTask(a.id)).modelChoice.workmate.model, "first/model-a");
+  } finally {
+    await (await connectDaemon({ url: srv.url, token: srv.token })).call("/api/settings", { method: "POST", body: JSON.stringify({ model: "" }) }).catch(() => {});
+    srv.close?.(); stub.close?.();
+  }
+});

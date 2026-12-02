@@ -114,6 +114,7 @@ dialog.sheet::backdrop { background: rgba(0,0,0,.35); }
 #modelBtn .t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #modelBtn .eff { color: var(--muted); white-space: nowrap; }
 #modelBtn.custom { border-color: color-mix(in srgb, var(--accent) 55%, var(--line)); }
+#modelBtn.drift .t { color: var(--bad); }
 .bars { display: inline-flex; align-items: flex-end; gap: 1.5px; height: 11px; }
 .bars i { width: 3px; border-radius: 1px; background: var(--line); }
 .bars i:nth-child(1) { height: 4px; } .bars i:nth-child(2) { height: 7px; } .bars i:nth-child(3) { height: 11px; }
@@ -324,7 +325,8 @@ body.subview { display: block; height: 100vh; overflow: hidden; }
     <h3 style="margin-top:0">Settings</h3>
     <fieldset><legend>Model</legend>
       <label>OpenRouter API key <span id="keyState" class="small"></span></label><input name="apiKey" type="password" autocomplete="off" placeholder="leave empty to keep the current key">
-      <label>Model</label><input name="model" placeholder="openai/gpt-4o-mini">
+      <label>Default model for new tasks</label><input name="model" placeholder="openai/gpt-4o-mini">
+      <p class="small">A task keeps the model, effort and account it started with; these defaults (here and for each engine below) apply to tasks started after you save. Change one task with its model button.</p>
       <label>Image model</label><input name="imageModel" placeholder="google/gemini-2.5-flash-image">
       <label>API base URL (any OpenAI-compatible endpoint)</label><input name="apiBase">
       <div class="row"><span style="flex:1"><label>Claude Code model (empty: its default)</label><input name="claudeModel" placeholder="e.g. claude-sonnet-5-5"></span><span style="flex:1"><label>Codex model (empty: its default)</label><input name="codexModel" placeholder="e.g. gpt-6-luna"></span></div>
@@ -1031,7 +1033,13 @@ function renderModelBtn() {
   const c = catalogs.get(`${e}|${currentAccount()?.id || ""}`);
   const id = ch.model || settingsModel(e) || c?.defaultModel || "";
   const name = (c?.models || []).find((m) => m.id === id)?.name || id;
-  b.querySelector(".t").textContent = ch.model ? name : id ? name : "Default model";
+  // What the last run really called, when it was not the chosen one (a backup after a refusal, an alias resolved):
+  // shown on the button itself, not only in its tooltip (owner, 2026-12-02: "jo chale wo dikhna bhi chahiye").
+  const ran = state.session?.engineModel?.engine === e ? String(state.session.engineModel.model || "") : "";
+  const same = (a, b) => { a = String(a || "").toLowerCase(); b = String(b || "").toLowerCase(); return !a || !b || a === b || a.includes(b) || b.includes(a); };
+  const ranName = ran ? (c?.models || []).find((m) => m.id === ran)?.name || ran : "";
+  b.querySelector(".t").textContent = (ch.model ? name : id ? name : ran ? ranName : "Default model") + (ran && id && !same(ran, id) ? ` → ran ${ranName}` : "");
+  b.classList.toggle("drift", Boolean(ran && id && !same(ran, id)));
   b.querySelector(".eff").textContent = ch.effort ? `· ${EFFORT_NAME[ch.effort] || ch.effort}` : "";
   const lv = effortLevel(ch.effort);
   b.querySelectorAll(".bars i").forEach((i, n) => i.classList.toggle("on", n < (lv || 0)));
