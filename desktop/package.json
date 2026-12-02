@@ -1,7 +1,7 @@
 {
   "name": "workmate-desktop",
   "productName": "WorkMate",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "WorkMate desktop shell: a window, tray and menu around the WorkMate agent daemon.",
   "main": "main.cjs",
   "private": true,
