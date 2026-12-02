@@ -929,3 +929,16 @@ remove the file a test checks before it runs.
   Fixed: refresh and openSession call renderEngines (both buttons). Check: test/ui-task-model.test.js in a real
   browser (red on the old page via mutation_probe --red). Rule: a per-task control is re-rendered from the task on
   every task switch; check a UI fix by reading the rendered element, not the API.
+
+## 2026-12-02 · main was red: a test's invented timestamps raced the real clock (wb2 summarized task, flaky order)
+
+- What happened: `npm test` failed on main in `wb2.test.js` "a summarized task still shows the user every prompt"
+  (run 8 mapped to no prompt). It failed 5/5 in the full file and passed 5/5 alone. Pairing it with each earlier test
+  found the trigger: the `/style` test, which shares no state with it.
+- Cause: the test stamps runs 6-8 at "first summary + 6..8 ms" but paused only 5 ms before the second summary. After
+  `/style` warmed the runner, the measured gap between the summaries was 8 ms (19 ms alone), so run 8 was not before
+  the second summary. A test bug, not a product bug.
+- Rule now: a test that invents timestamps relative to a real clock waits until the clock has passed them (or injects
+  the clock); never a fixed short sleep. Check: the fixed test passes 3/3 in the full file and paired with `/style`;
+  the old one failed 5/5. `mutation_probe --red` reported the old file as passing once, consistent with a timing bug,
+  so the red proof here is the direct 5/5 run.
