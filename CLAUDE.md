@@ -16,6 +16,11 @@
   kills fresh ad-hoc bundles here); prove changes with `npm test`, then `node scripts/live-smoke.mjs` on the real
   model when the change touches the loop or tools; check real use with `node scripts/session-audit.mjs` and
   `~/.workmate/logs/`. Never print `~/.workmate/.env`.
+- Several tasks at once on different engines/models: `node scripts/concurrent-check.mjs claude:sonnet claude:haiku
+  codex:gpt-6-luna workmate:` against the running app (after every deploy that touches engines, models or sessions).
+  New live checks build on `scripts/lib/daemon-client.mjs`. Process: `~/SKILLS/coding-agent-engines/references/concurrent-models.md`.
+  Red-check a fix: `python3 ~/SKILLS/testing-and-verification/scripts/mutation_probe.py --red <files> -- npx node --test <test>`.
+  Deploy while tasks run: `python3 ~/SKILLS/engineering-workflow/scripts/retry_while_busy.py -- scripts/deploy-local.sh`.
 - Knowledge base (search before repeating an experiment, update after each milestone):
   `AGENTS_LEARNING.md` (lessons with evidence), `CONTEXT.md` (current state, next steps), `knowledge/`
   (`history-2026-11.md` is the dated record).

@@ -168,6 +168,16 @@ async function run() {
     }
     return;
   }
+  // A live-check turn ("Reply with exactly <word>"): reports the model it was started with, answers the word, slowly
+  // enough that tasks started together overlap.
+  const word = /Reply with exactly (\S+?)(?: and nothing else)?\.?$/m.exec(prompt || "")?.[1];
+  if (word) {
+    out({ type: "system", subtype: "init", session_id: sid, model: opt("--model") ? `claude-${opt("--model")}-fake` : "claude-sonnet-5-5", permissionMode: perm });
+    await new Promise((r) => setTimeout(r, 300));
+    out({ type: "assistant", message: { content: [{ type: "text", text: word }] }, session_id: sid });
+    out({ type: "result", subtype: "success", is_error: false, result: word, session_id: sid });
+    return;
+  }
   out({ type: "system", subtype: "init", session_id: sid, model: "claude-sonnet-5-5", permissionMode: perm });
   out({ type: "assistant", message: { content: [{ type: "tool_use", id: "tu1", name: "Read", input: { file_path: "note.txt" } }] }, session_id: sid });
   out({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: "tu1", content: "1\thello" }] }, session_id: sid });

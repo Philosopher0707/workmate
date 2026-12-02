@@ -896,3 +896,15 @@ remove the file a test checks before it runs.
   flaky under load), model-choice.test.js "Codex's real model", engine_facts.test.mjs rule 5b; all red on the old code.
 - Timing asserts are flaky on this Mac under load (background.test.js failed twice in full runs, most likely its "< 2000 ms" check (the assertion text was not captured); passes
   alone); assert order or count, not wall time. Check: background.test.js now asserts the slow card did not end inside the turn.
+
+## 2026-12-02 · The live-verification process made reusable (red check, bounded deploy, concurrent live check)
+
+- What happened: owner asked to turn the day's process into reusable scripts that every agent, WorkMate included,
+  knows. Built: `mutation_probe.py --red` (whole-file swap to a git revision, never stash; replaces hand-made
+  `git diff > patch; git checkout; test; git apply`), `retry_while_busy.py` (replaces hand-written deploy loops),
+  `scripts/lib/daemon-client.mjs` (replaces ad-hoc fetch/SSE code in live checks), and
+  `~/SKILLS/coding-agent-engines/references/concurrent-models.md` (the process). Rule in WORKFLOW.md §1.3a.
+- Evidence: `--red` on today's kept-process fix vs 9d616f8 → RED, working tree/index/stash unchanged; retry tests
+  RED under two mutations (always-busy, off-by-one bound); concurrent-check through the client on the running app:
+  5/5 OK; WorkMate's loader reads §1.3a and its skill tool reads the new reference (checked in-process).
+- Rule now: no hand-made revert/retry loops; use and refine these one copies.
