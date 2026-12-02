@@ -923,3 +923,9 @@ remove the file a test checks before it runs.
   they really called (session.engineModel from the turn event), and the model button shows "→ ran X" when that
   differs from the choice. Check: model-choice.test.js "keeps the model and account it started with" (red on the old
   code via mutation_probe --red). Tasks that never ran since keep floating until their next run, which pins them.
+- Second cause, found by rendering the deployed page in headless Chrome (not by the API check, which looked right):
+  opening a task re-rendered the engine/account button (refresh → renderRunOn) but never the model button, so it kept
+  the model last shown, e.g. the one just picked in a new task. That is exactly "model changed, account did not".
+  Fixed: refresh and openSession call renderEngines (both buttons). Check: test/ui-task-model.test.js in a real
+  browser (red on the old page via mutation_probe --red). Rule: a per-task control is re-rendered from the task on
+  every task switch; check a UI fix by reading the rendered element, not the API.
