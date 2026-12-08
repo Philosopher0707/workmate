@@ -5,7 +5,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { tempDirs, stubModel, testConfig } from "./helpers.js";
 import { startServer } from "../src/server.js";
-import { diffOps } from "../src/checkpoints.js";
+import { diffOps, createRecorder, listChanges } from "../src/checkpoints.js";
+import { userDir } from "../src/config.js";
 
 const dirs = tempDirs();
 after(() => dirs.cleanup());
@@ -78,4 +79,25 @@ test("a task that changes nothing records nothing; the diff helper is a real LCS
   });
   const ops = diffOps(["a", "b", "c", "d"], ["a", "c", "d", "e"]).map((o) => o.t + o.line).join(",");
   assert.equal(ops, " a,-b, c, d,+e");
+});
+
+test("a run records the engine that did the work; a run with no engine has no engine key", () => {
+  const sid = "engine-run";
+  const file = path.join(userDir(), "checkpoints", `${sid}.json`);
+  fs.writeFileSync(W("engine.txt"), "old\n");
+  const withEngine = createRecorder({ sessionId: sid, workspace: dirs.workspace, prompt: "p", engine: "codex" });
+  withEngine.before(W("engine.txt"));
+  fs.writeFileSync(W("engine.txt"), "new\n");
+  withEngine.after(W("engine.txt"), "write_file");
+  withEngine.finish();
+  const noEngine = createRecorder({ sessionId: sid, workspace: dirs.workspace, prompt: "p" });
+  noEngine.before(W("engine.txt"));
+  fs.writeFileSync(W("engine.txt"), "newer\n");
+  noEngine.after(W("engine.txt"), "write_file");
+  noEngine.finish();
+  const [a, b] = JSON.parse(fs.readFileSync(file, "utf8"));
+  assert.equal(a.engine, "codex", "the stored run names the engine");
+  assert.equal(Object.hasOwn(b, "engine"), false, "a run with no engine has no engine key");
+  assert.equal(listChanges(sid)[0].engine, "codex", "the listed summary carries the engine too");
+  assert.equal(Object.hasOwn(listChanges(sid)[1], "engine"), false);
 });
