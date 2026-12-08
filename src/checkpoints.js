@@ -42,7 +42,7 @@ function snapshot(abs) {
 const keep = (abs, known) => (known === undefined ? snapshot(abs) : known === null ? null : known.length > MAX_FILE ? "big" : putBlob(known));
 
 /** Records one run's file changes. */
-export function createRecorder({ sessionId, workspace, prompt = "" }) {
+export function createRecorder({ sessionId, workspace, prompt = "", engine = "" }) {
   const files = new Map(); // rel -> { before, after, tool, exact }
   const commands = [];
   const root = fs.realpathSync(workspace);
@@ -76,7 +76,7 @@ export function createRecorder({ sessionId, workspace, prompt = "" }) {
     finish({ unwatched = null, more = 0 } = {}) {
       const changed = [...files].filter(([, f]) => f.after !== undefined && f.after !== f.before);
       if (!changed.length && !commands.length) return null;
-      const run = { id: crypto.randomBytes(4).toString("hex"), at: new Date().toISOString(), prompt: String(prompt).slice(0, 120), workspace: root, files: Object.fromEntries(changed.map(([p, f]) => [p, { before: f.before, after: f.after, tool: f.tool }])), commands, undone: {}, ...(unwatched ? { unwatched } : {}), ...(more ? { more } : {}) };
+      const run = { id: crypto.randomBytes(4).toString("hex"), at: new Date().toISOString(), prompt: String(prompt).slice(0, 120), ...(typeof engine === "string" && engine ? { engine } : {}), workspace: root, files: Object.fromEntries(changed.map(([p, f]) => [p, { before: f.before, after: f.after, tool: f.tool }])), commands, undone: {}, ...(unwatched ? { unwatched } : {}), ...(more ? { more } : {}) };
       const list = readJsonFile(listFile(sessionId), []);
       list.push(run);
       writeJsonFile(listFile(sessionId), list.slice(-KEEP_RUNS));
@@ -102,7 +102,7 @@ function counts(before, after) {
 
 function summarize(run) {
   return {
-    id: run.id, at: run.at, prompt: run.prompt, commands: run.commands, watched: !run.unwatched, ...(run.unwatched ? { unwatched: run.unwatched } : {}), ...(run.more ? { more: run.more } : {}),
+    id: run.id, at: run.at, prompt: run.prompt, ...(run.engine ? { engine: run.engine } : {}), commands: run.commands, watched: !run.unwatched, ...(run.unwatched ? { unwatched: run.unwatched } : {}), ...(run.more ? { more: run.more } : {}),
     files: Object.entries(run.files).map(([p, f]) => ({
       path: p, tool: f.tool, undone: Boolean(run.undone[p]),
       status: f.before === null ? "created" : f.after === null ? "deleted" : "modified",

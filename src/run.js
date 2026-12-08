@@ -78,7 +78,7 @@ export async function runTask(o, driverFor) {
 
     // What this run changes in the workspace (any tool, any command, any engine) is recorded so it can be reviewed and undone.
     const workspace = session.workspace;
-    const recorder = workspace ? createRecorder({ sessionId: session.id, workspace, prompt: text }) : null;
+    const recorder = workspace ? createRecorder({ sessionId: session.id, workspace, prompt: text, engine: session.engine || "workmate" }) : null;
     const base = recorder ? await takeBaseline(workspace, { config }) : null;
     let changesDone = false;
     const finishChanges = async () => {
