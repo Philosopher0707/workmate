@@ -22,7 +22,7 @@ How WorkBuddy itself is built, as found with REA, and how WorkMate maps to it:
 | Approvals | a waiting approval stays pinned above the composer with the command or the diff; **Y** allows, **A** always allows that tool in the task, **N** denies (not while you are typing); *Allow everything* takes a click |
 | Seeing what it does | a status bar (what it is doing now, turn, time, tokens, cost); every step says who allowed it; **sub-agent cards** with each one's live steps, Stop, and the report it returned; an **Activity** panel (every model call, step, approval, WorkMate decision); **What it sees** (the exact prompt, memory and tools sent); "always allowed" chips you can take back |
 | Hands-on | **browser use** (its own Chrome window and profile), **computer use** on macOS (screen, mouse, keyboard; off by default) |
-| Output | task list, `present_files` deliverables, `image_gen` through an image-capable model |
+| Output | task list (also from an engine's own list: Claude Code's TodoWrite, Codex's plan, Antigravity's steps, OpenCode's todos; kept with the task; its ✕ closes it until the list changes), `present_files` deliverables, `image_gen` through an image-capable model |
 | Asking | `ask_user` questions with option buttons |
 | Memory | `MEMORY.md` + daily logs, per project and per user, injected into every prompt |
 | Skills | built-in `deep-research`, `data-analysis`, `html-slides`, `skill-creator`; install more with a security audit |

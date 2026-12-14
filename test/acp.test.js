@@ -276,3 +276,11 @@ test("a kept OpenCode process is not reused once the task switches model: the ne
   assert.notEqual(rec().pid, firstPid, "a new process for the new model");
   assert.ok(bg.some(({ e }) => /another model or effort/.test(e.message || e.reason || JSON.stringify(e))) || ev2.some((e) => /another model or effort/.test(e.message || "")), "the switch is said");
 });
+
+test("Antigravity's own step list (update_steps) becomes WorkMate's task list, and is kept with the task", async () => {
+  const { s, events, outcome } = await go("STEPS please");
+  assert.equal(outcome, "completed");
+  const t = events.filter((e) => e.type === "todos").at(-1);
+  assert.deepEqual(t?.todos, [{ content: "Load the skill", status: "completed" }, { content: "Research", status: "in_progress" }, { content: "Write the report", status: "pending" }]);
+  assert.deepEqual(getSession(s.id).todos, t.todos, "a reload shows the same list");
+});

@@ -189,7 +189,10 @@ dialog.sheet::backdrop { background: rgba(0,0,0,.35); }
 .pop button.opt:disabled { color: var(--muted); cursor: default; }
 .pop button.opt .s { margin-left: auto; font-size: 11px; color: var(--muted); }
 .pop .foot { border-top: 1px solid var(--line); margin-top: 6px; padding-top: 6px; }
-#todos .todo-head { display: flex; align-items: center; gap: 8px; width: 100%; border: 0; background: none; padding: 0; text-align: left; color: var(--ink); font-size: 13px; }
+#todos .todo-top { display: flex; align-items: center; gap: 4px; }
+#todos .todo-close { flex: none; width: 24px; height: 24px; display: inline-grid; place-items: center; border: 0; background: none; color: var(--muted); border-radius: 6px; padding: 0; }
+#todos .todo-close:hover { background: var(--code); color: var(--ink); }
+#todos .todo-head { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; width: 100%; border: 0; background: none; padding: 0; text-align: left; color: var(--ink); font-size: 13px; }
 #todos .todo-head .now { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
 #todos .todo-head .chev { color: var(--muted); transition: transform .2s ease; }
 #todos.collapsed .todo-head .chev { transform: rotate(180deg); }
@@ -329,6 +332,7 @@ body.subview { display: block; height: 100vh; overflow: hidden; }
   <symbol id="i-msg" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></symbol>
   <symbol id="i-brain" viewBox="0 0 24 24"><path d="M12 5a3 3 0 0 0-5.6-1.5A3 3 0 0 0 4 8a3 3 0 0 0 0 6 3 3 0 0 0 3 4 3 3 0 0 0 5 1zM12 5a3 3 0 0 1 5.6-1.5A3 3 0 0 1 20 8a3 3 0 0 1 0 6 3 3 0 0 1-3 4 3 3 0 0 1-5 1z"/></symbol>
   <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 3 2 20h20zM12 10v4M12 17h.01"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
   <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></symbol>
   <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></symbol>
   <symbol id="i-box" viewBox="0 0 24 24"><path d="M21 8 12 3 3 8v8l9 5 9-5zM3 8l9 5 9-5M12 13v8"/></symbol>
@@ -929,17 +933,25 @@ $("#runbar").addEventListener("click", (e) => { const k = e.target.dataset?.rb; 
 $("#log").addEventListener("click", (e) => { const m = e.target.dataset?.activity; if (m !== undefined && e.target.closest(".runsum")) openActivity(m); });
 // The agent's task list above the message box. It folds down to one line (progress and the step in progress);
 // the choice is remembered.
+// A task list closed with its ✕ stays closed for that task until the list changes (a new item or a new status).
+const todosSig = (todos) => JSON.stringify(todos.map((t) => [t.content, t.status]));
 function renderTodos(todos) {
   const el = $("#todos");
-  if (!todos || !todos.length) { el.style.display = "none"; return; }
+  const sid = state.session?.id || "";
+  if (!todos || !todos.length || (prefs.todosClosed || {})[sid] === todosSig(todos)) { el.style.display = "none"; return; }
   el.style.display = "block";
   const icon = { pending: "○", in_progress: "◐", completed: "●" };
   const done = todos.filter((t) => t.status === "completed").length;
   const now = todos.find((t) => t.status === "in_progress") || todos.find((t) => t.status === "pending");
   const collapsed = Boolean(prefs.todosCollapsed);
   el.classList.toggle("collapsed", collapsed);
-  el.innerHTML = `<button class="todo-head" aria-expanded="${!collapsed}" title="${collapsed ? "Show" : "Hide"} the task list"><strong>Task list ${done}/${todos.length}</strong><span class="now">${done === todos.length ? "all done" : now ? `${icon[now.status]} ${esc(now.content)}` : ""}</span><span class="chev">▾</span></button>
+  el.innerHTML = `<div class="todo-top"><button class="todo-head" aria-expanded="${!collapsed}" title="${collapsed ? "Show" : "Hide"} the task list"><strong>Task list ${done}/${todos.length}</strong><span class="now">${done === todos.length ? "all done" : now ? `${icon[now.status]} ${esc(now.content)}` : ""}</span><span class="chev">▾</span></button><button class="todo-close" aria-label="Close the task list" title="Close the task list (it comes back when the list changes)">${ico("x")}</button></div>
     <div class="todo-list">${todos.map((t) => `<div class="${t.status}">${icon[t.status] || "○"} ${esc(t.content)}</div>`).join("")}</div>`;
+  el.querySelector(".todo-close").onclick = () => {
+    const closed = Object.entries(prefs.todosClosed || {}).filter(([k]) => k !== sid).slice(-49); // bounded: the last 50 tasks
+    prefs.todosClosed = Object.fromEntries([...closed, [sid, todosSig(todos)]]); savePrefs();
+    el.style.display = "none";
+  };
   el.querySelector(".todo-head").onclick = () => {
     prefs.todosCollapsed = !prefs.todosCollapsed; savePrefs();
     el.classList.toggle("collapsed", prefs.todosCollapsed);

@@ -38,6 +38,10 @@ if (args[0] === "acp") {
       if (allowed) fs.writeFileSync(file, "acp\n");
       update(sid, { sessionUpdate: "tool_call_update", toolCallId: "call_w1", status: allowed ? "completed" : "failed", content: [{ type: "content", content: { type: "text", text: allowed ? "written" : "rejected" } }] });
       say(sid, allowed ? "Wrote acp-wrote.txt." : "I was not allowed to write.");
+    } else if (/STEPS/.test(text)) { // agy 1.5 keeps its task list with an update_steps call (seen 345 times in real runs, 2026-12-14)
+      update(sid, { sessionUpdate: "tool_call", toolCallId: "call_s1", name: "update_steps", title: "update_steps", kind: "other", status: "in_progress", rawInput: { steps: [{ status: "done", title: "Load the skill" }, { status: "in_progress", title: "Research" }, { status: "pending", title: "Write the report" }] } });
+      update(sid, { sessionUpdate: "tool_call_update", toolCallId: "call_s1", status: "completed", content: [{ type: "content", content: { type: "text", text: "done" } }] });
+      say(sid, "Working through the steps.");
     } else if (/WMTOOLS/.test(text)) {
       const srv = rec.new.mcpServers.find((x) => x.name === "workmate");
       const env = Object.fromEntries((srv.env || []).map((e) => [e.name, e.value]));

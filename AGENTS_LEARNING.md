@@ -993,3 +993,18 @@ remove the file a test checks before it runs.
   turning the sidebar into a drawer.
 - Rule now: layout rules for one region target its id (`#side`), not an element type that other regions share.
   [checked: scripts/ui-check-narrow.mjs "the Activity panel still opens in a narrow window"]
+
+## 2026-12-14 · Task list: engines' lists were never kept or (Antigravity) never read; a finished list could not be closed
+
+- What happened: the owner said a task list cannot be closed when the work is done, and engines make none. The owner's
+  real run logs (`~/.workmate/sessions/*.events.ndjson`) showed 0 task lists in 255 Antigravity, 242 OpenCode and 11
+  Claude Code runs. Causes: Antigravity 1.5 keeps its list with an `update_steps` tool call (345 calls), which WorkMate
+  showed only as a step; and an engine's `todos` event was shown live but never stored on the session (only WorkMate's
+  own `todo_write` set `session.todos`), so a reload lost it. The list's head only collapsed it; nothing closed it.
+- Rule now: every engine event passes `engineEmit`, which turns a known list-carrying tool (`todosFromEngineTool`:
+  update_steps, todowrite) into a task list and stores every task list on the session. The list has a ✕ that keeps it
+  closed for that task until the list changes. Read the owner's run logs before guessing what an engine sends.
+  [checked: test/acp.test.js "Antigravity's own step list (update_steps) becomes WorkMate's task list", test/engines.test.js "Claude Code engine: its tools, text and task list reach the UI", scripts/ui-check-todos.mjs]
+- Also: `ui-check-accounts` failed again under load after the 1 s retry; each try now scrolls the button into view
+  again (the sheet can re-render after the first scroll) and a failure prints both rectangles.
+  [checked: scripts/ui-check-accounts.mjs]
