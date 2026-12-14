@@ -24,7 +24,7 @@ button.link { border: 0; background: none; color: var(--accent); padding: 0; fon
 button:disabled { opacity: .5; cursor: default; }
 aside { width: 270px; border-right: 1px solid var(--line); padding: 16px 12px; display: flex; flex-direction: column; gap: 14px; overflow-y: auto; flex-shrink: 0; }
 aside h1 { font-size: 17px; margin: 0 4px; display: flex; justify-content: space-between; align-items: center; }
-aside h2 { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 0 4px 4px; display: flex; justify-content: space-between; }
+aside h2, .wspanes h2 { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 0 4px 4px; display: flex; justify-content: space-between; }
 .item { padding: 6px 8px; border-radius: 6px; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .item:hover, .item.active { background: var(--code); }
 .sess { display: flex; align-items: center; gap: 4px; position: relative; }
@@ -39,6 +39,21 @@ aside h2 { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; co
 #sessionSearch { width: 100%; box-sizing: border-box; font: inherit; font-size: 13px; padding: 5px 8px; margin-bottom: 6px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--ink); }
 #toast { position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); background: var(--ink); color: var(--bg); padding: 8px 14px; border-radius: 10px; font-size: 13px; display: none; gap: 12px; align-items: center; z-index: 20; }
 #toast button { background: none; border: 0; color: var(--accent); font-weight: 600; padding: 0; }
+.sidefoot { margin-top: auto; border-top: 1px solid var(--line); padding-top: 10px; display: grid; gap: 4px; }
+.sideline, .wsbtn { display: flex; align-items: center; gap: 8px; width: 100%; text-align: left; border: 0; background: transparent; color: var(--muted); padding: 6px 8px; border-radius: 8px; font: inherit; font-size: 12.5px; cursor: pointer; min-width: 0; }
+.sideline .t, .wsbtn .s { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.sideline:hover, .wsbtn:hover { background: var(--code); color: var(--ink); }
+.wsbtn { color: var(--ink); } .wsbtn > span { display: grid; min-width: 0; } .wsbtn .n { font-weight: 600; font-size: 13px; } .wsbtn .s { color: var(--muted); font-size: 12px; }
+.sideline.bad { color: var(--bad); } .tmark.ok { background: var(--ok); } .tmark.bad { background: var(--bad); } .tmark.warnm { background: var(--plan); }
+.grp { font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); padding: 10px 8px 3px; }
+.wsdlg { width: min(820px, 94vw); }
+.wsgrid { display: grid; grid-template-columns: 190px 1fr; min-height: 380px; max-height: 70vh; }
+.wsnav { background: var(--code); border-right: 1px solid var(--line); padding: 10px 8px; display: grid; gap: 2px; align-content: start; }
+.wsnav button { display: flex; align-items: center; gap: 8px; border: 0; background: transparent; color: var(--muted); padding: 7px 8px; border-radius: 7px; font: inherit; font-size: 13px; text-align: left; cursor: pointer; }
+.wsnav button[aria-selected="true"] { background: var(--panel); color: var(--ink); box-shadow: 0 0 0 1px var(--line); }
+.wsnav .n { margin-left: auto; font-size: 11px; font-family: ui-monospace, Menlo, monospace; }
+.wspanes { padding: 14px 16px; overflow-y: auto; } .wspanes section:not(.on) { display: none; }
+@media (max-width: 560px) { .wsgrid { grid-template-columns: 1fr; } .wsnav { grid-auto-flow: column; overflow-x: auto; border-right: 0; border-bottom: 1px solid var(--line); } }
 .row-item { display: flex; justify-content: space-between; align-items: center; gap: 6px; padding: 3px 8px; font-size: 12.5px; }
 .row-item span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .small { font-size: 12px; color: var(--muted); }
@@ -293,6 +308,12 @@ body.subview { display: block; height: 100vh; overflow: hidden; }
   <symbol id="i-pin" viewBox="0 0 24 24"><path d="M12 17v5M9 3h6l-1 6 4 4H6l4-4z"/></symbol>
   <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 4v16l13-8z"/></symbol>
   <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+  <symbol id="i-sparkle" viewBox="0 0 24 24"><path d="M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5 18 18M6 18l2.5-2.5M15.5 8.5 18 6"/></symbol>
+  <symbol id="i-plug" viewBox="0 0 24 24"><path d="M9 2v6M15 2v6M6 8h12v4a6 6 0 0 1-12 0zM12 18v4"/></symbol>
+  <symbol id="i-msg" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></symbol>
+  <symbol id="i-brain" viewBox="0 0 24 24"><path d="M12 5a3 3 0 0 0-5.6-1.5A3 3 0 0 0 4 8a3 3 0 0 0 0 6 3 3 0 0 0 3 4 3 3 0 0 0 5 1zM12 5a3 3 0 0 1 5.6-1.5A3 3 0 0 1 20 8a3 3 0 0 1 0 6 3 3 0 0 1-3 4 3 3 0 0 1-5 1z"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 3 2 20h20zM12 10v4M12 17h.01"/></symbol>
   <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3 4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6z"/></symbol>
   <symbol id="i-send" viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7"/></symbol>
   <symbol id="i-stop" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor" stroke="none"/></symbol>
@@ -301,12 +322,11 @@ body.subview { display: block; height: 100vh; overflow: hidden; }
   <h1>WorkMate <span><button class="link" id="openAccounts" title="Accounts: which sign-in each engine uses"><svg class="ico" aria-hidden="true"><use href="#i-user"/></svg> Accounts</button> &nbsp;<button class="link" id="openSettings" title="Settings"><svg class="ico" aria-hidden="true"><use href="#i-gear"/></svg> Settings</button></span></h1>
   <button class="primary" id="newTask"><svg class="ico" aria-hidden="true"><use href="#i-plus"/></svg> New task</button>
   <section><h2>Tasks <button class="link" id="toggleRuns" title="Show or hide runs of automations"></button></h2><input id="sessionSearch" type="search" placeholder="Search tasks" autocomplete="off"><div id="sessions"></div></section>
-  <section><h2>Automations <button class="link" id="addAuto">add</button></h2><div id="autos"></div></section>
-  <section><h2>Connectors</h2><div id="mcp"></div></section>
-  <section><h2>Skills</h2><div id="skills"></div></section>
-  <section><h2>Channels</h2><div id="channels" class="small"></div></section>
-  <section><h2>Memory</h2><div id="memory"></div></section>
-  <section><h2>Problems <button class="link" id="briefNow" title="Send the morning brief now">brief now</button></h2><div id="problems" class="small"></div></section>
+  <div class="sidefoot">
+    <button class="sideline" id="autoLine" data-ws-tab="automations"><svg class="ico" aria-hidden="true"><use href="#i-clock"/></svg><span class="t">Automations</span></button>
+    <button class="wsbtn" id="openWorkspace" data-ws-tab="skills" title="Skills, connectors, channels, memory and automations of this workspace"><svg class="ico" aria-hidden="true"><use href="#i-folder"/></svg><span><span class="n" id="wsName">Workspace</span><span class="s" id="wsSummary"></span></span></button>
+    <button class="sideline" id="healthLine" data-ws-tab="problems"><span class="tmark ok"></span><span class="t">All clear</span></button>
+  </div>
 </aside>
 <main>
   <div id="banner"></div>
@@ -410,6 +430,27 @@ body.subview { display: block; height: 100vh; overflow: hidden; }
   </form>
 </dialog>
 
+<dialog id="wsDialog" class="sheet wsdlg" aria-labelledby="wsTitle">
+  <div class="sheet-head"><div><h3 id="wsTitle">Workspace</h3><div class="small">What WorkMate can use in this folder. Accounts and spend limits are in Settings.</div></div><button id="wsClose" aria-label="Close">✕</button></div>
+  <div class="wsgrid">
+    <nav class="wsnav" role="tablist" aria-label="Workspace sections">
+      <button role="tab" data-tab="skills"><svg class="ico" aria-hidden="true"><use href="#i-sparkle"/></svg>Skills<span class="n" data-count="skills"></span></button>
+      <button role="tab" data-tab="connectors"><svg class="ico" aria-hidden="true"><use href="#i-plug"/></svg>Connectors<span class="n" data-count="connectors"></span></button>
+      <button role="tab" data-tab="channels"><svg class="ico" aria-hidden="true"><use href="#i-msg"/></svg>Channels<span class="n" data-count="channels"></span></button>
+      <button role="tab" data-tab="memory"><svg class="ico" aria-hidden="true"><use href="#i-brain"/></svg>Memory<span class="n" data-count="memory"></span></button>
+      <button role="tab" data-tab="automations"><svg class="ico" aria-hidden="true"><use href="#i-clock"/></svg>Automations<span class="n" data-count="automations"></span></button>
+      <button role="tab" data-tab="problems"><svg class="ico" aria-hidden="true"><use href="#i-alert"/></svg>Problems<span class="n" data-count="problems"></span></button>
+    </nav>
+    <div class="wspanes">
+      <section role="tabpanel" data-pane="skills"><h2>Skills</h2><div id="skills"></div></section>
+      <section role="tabpanel" data-pane="connectors"><h2>Connectors</h2><div id="mcp"></div></section>
+      <section role="tabpanel" data-pane="channels"><h2>Channels</h2><div id="channels" class="small"></div></section>
+      <section role="tabpanel" data-pane="memory"><h2>Memory</h2><div id="memory"></div></section>
+      <section role="tabpanel" data-pane="automations"><h2>Automations <button class="link" id="addAuto">add</button></h2><div id="autos"></div></section>
+      <section role="tabpanel" data-pane="problems"><h2>Problems <button class="link" id="briefNow" title="Send the morning brief now">brief now</button></h2><div id="problems" class="small"></div></section>
+    </div>
+  </div>
+</dialog>
 <dialog id="accountsDialog" class="sheet" aria-labelledby="accTitle">
   <div class="sheet-head"><div><h3 id="accTitle">Accounts</h3><div class="small">Each engine signs in with its own account. Choose one per task under <b>Run on</b>; the default is used otherwise.</div></div><button id="accClose" aria-label="Close">✕</button></div>
   <div class="sheet-body" id="accountsBody"></div>
@@ -972,12 +1013,15 @@ async function refresh() {
   $("#mcp").innerHTML = st.mcp.map((m) => `<div class="row-item" title="${esc(m.target)}${m.error ? "\n" + esc(m.error) : ""}"><span>${m.connected ? "●" : m.error ? '<span class="error">✗</span>' : "○"} ${esc(m.name)} <span class="small">${m.connected ? m.tools + " tools" : m.trusted ? (m.error ? "failed" : "off") : "not trusted"}</span></span>${m.trusted ? `<button class="link" data-untrust="${esc(m.name)}">untrust</button>` : `<button class="link" data-trust="${esc(m.name)}">Trust</button>`}</div>`).join("") || '<div class="small" style="padding:0 8px">none; ask WorkMate to add one</div>';
   $("#skills").innerHTML = st.skills.map((s) => `<div class="row-item" title="${esc(s.description)}"><span>${s.enabled ? "●" : "○"} ${esc(s.name)} <span class="small">${s.level}</span></span><button class="link" data-skill="${esc(s.name)}" data-on="${s.enabled ? 0 : 1}">${s.enabled ? "disable" : "enable"}</button></div>`).join("");
   const ch = st.settings.channels || {};
+  renderWorkspaceSummary(st);
   $("#channels").innerHTML = ["telegram", "slack"].map((n) => `<div style="padding:0 8px">${n === "telegram" ? "Telegram" : "Slack"}: ${esc(ch[n]?.status || "off")}</div>`).join("");
   getJson("/api/problems?limit=8").then(({ problems }) => {
+    renderHealth(problems);
     const kinds = { run_error: "error", automation_end: "automation", model_retry: "retry", scheduler_error: "scheduler", automation_retry_scheduled: "retry later", audit: "audit" };
     $("#problems").innerHTML = problems.map((p) => `<div class="item" title="${esc([p.title, p.message, p.error, p.sample, p.finding].filter(Boolean).join("\n"))}"><span class="${p.level === "error" ? "error" : ""}">${p.level === "error" ? "✗" : "⚠"}</span> ${new Date(p.at).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })} · ${esc(kinds[p.kind] || p.kind)}${p.title ? ` · ${esc(p.title.slice(0, 40))}` : ""}<div class="small">${esc(String(p.message || p.finding || p.sample || p.error || (p.outcome ? "outcome: " + p.outcome : "")).slice(0, 140))}</div></div>`).join("") || '<div style="padding:0 8px">none in the last 3 days</div>';
   }).catch(() => {});
   const files = (await getJson("/api/memory/files").catch(() => ({ files: [] }))).files;
+  state.memoryCount = files.length; renderWorkspaceSummary(st);
   $("#memory").innerHTML = files.slice(0, 40).map((m) => `<div class="item small" data-mem-scope="${m.scope}" data-mem-name="${esc(m.name)}" title="${m.loaded ? "reaches the prompt now" : "not loaded into prompts"}${m.overLimit ? "; too long: the end is cut off" : ""}">${m.overLimit ? "⚠ " : ""}${m.scope} · ${esc(m.name)}${m.loaded ? "" : ' <span class="small">(older)</span>'}</div>`).join("") || '<div class="small" style="padding:0 8px">empty</div>';
 }
 
@@ -1311,6 +1355,38 @@ $("#accountsBody").addEventListener("submit", async (e) => {
 $("#openAccounts").onclick = openAccounts;
 $("#accClose").onclick = () => $("#accountsDialog").close();
 
+// ---- Workspace sheet (design 2026-12-14): skills, connectors, channels, memory, automations, problems ----
+function openWorkspace(tab = "skills") {
+  for (const b of document.querySelectorAll("#wsDialog .wsnav [data-tab]")) b.setAttribute("aria-selected", String(b.dataset.tab === tab));
+  for (const p of document.querySelectorAll("#wsDialog [data-pane]")) p.classList.toggle("on", p.dataset.pane === tab);
+  const d = $("#wsDialog"); if (!d.open) d.showModal();
+}
+function renderWorkspaceSummary(st) {
+  const name = String(st.workspace || "").split("/").filter(Boolean).pop() || "/";
+  const on = st.skills.filter((s) => s.enabled).length, conn = st.mcp.filter((m) => m.connected).length;
+  const mem = state.memoryCount ?? 0, ch = st.settings.channels || {};
+  const chOn = ["telegram", "slack"].filter((n) => ch[n]?.status && ch[n].status !== "off").length;
+  $("#wsName").textContent = name; $("#openWorkspace").title = `${st.workspace}: skills, connectors, channels, memory and automations`;
+  $("#wsTitle").textContent = `Workspace · ${name}`;
+  $("#wsSummary").textContent = `${on} skill${on === 1 ? "" : "s"} · ${conn} connector${conn === 1 ? "" : "s"}`; // memory: its own tab (the line must fit 270 px)
+  const count = (k, v) => { const e = document.querySelector(`#wsDialog [data-count="${k}"]`); if (e) e.textContent = v; };
+  count("skills", on); count("connectors", st.mcp.length); count("channels", chOn ? `${chOn} on` : "off"); count("memory", mem); count("automations", st.automations.length);
+  const autos = st.automations.filter((a) => a.enabled), next = autos.map((a) => a.nextRunAt).filter(Boolean).sort()[0];
+  $("#autoLine .t").textContent = st.automations.length
+    ? `${st.automations.length} automation${st.automations.length === 1 ? "" : "s"}${next ? ` · next ${new Date(next).toLocaleString([], { weekday: "short", hour: "2-digit", minute: "2-digit" })}` : ""}`
+    : "No automations";
+}
+function renderHealth(problems) {
+  const n = problems.length, errors = problems.filter((p) => p.level === "error").length, line = $("#healthLine");
+  line.querySelector(".tmark").className = `tmark ${n ? (errors ? "bad" : "warnm") : "ok"}`;
+  line.querySelector(".t").textContent = n ? `${n >= 8 ? "8+" : n} problem${n === 1 ? "" : "s"} recently` : "All clear";
+  line.classList.toggle("bad", errors > 0);
+  const c = document.querySelector('#wsDialog [data-count="problems"]'); if (c) c.textContent = n ? (n >= 8 ? "8+" : n) : "";
+}
+document.querySelectorAll("[data-ws-tab]").forEach((b) => { b.onclick = () => openWorkspace(b.dataset.wsTab); });
+$("#wsDialog .wsnav").onclick = (e) => { const t = e.target.closest("[data-tab]"); if (t) openWorkspace(t.dataset.tab); };
+$("#wsClose").onclick = () => $("#wsDialog").close();
+
 // ---- Task list: search, pin, rename, export, delete (with undo), scheduled runs shown or hidden ----
 const prefs = (() => { try { return JSON.parse(localStorage.getItem("wm-prefs") || "{}"); } catch { return {}; } })();
 const savePrefs = () => { try { localStorage.setItem("wm-prefs", JSON.stringify(prefs)); } catch { /* private window */ } };
@@ -1325,9 +1401,16 @@ function renderSessions() {
   const visible = st.sessions.filter((s) => (!q || String(s.title).toLowerCase().includes(q)) && (prefs.showRuns || q || !s.automation || s.pinned || st.running.includes(s.id) || state.session?.id === s.id));
   $("#toggleRuns").textContent = runs ? (prefs.showRuns ? `hide ${runs} scheduled runs` : `show ${runs} scheduled runs`) : "";
   rerendering = true;
-  $("#sessions").innerHTML = visible.slice(0, 200).map((s) => `<div class="item sess ${state.session?.id === s.id ? "active" : ""}" data-id="${s.id}" title="${esc(s.title)}">${renaming === s.id
+  const row = (s) => `<div class="item sess ${state.session?.id === s.id ? "active" : ""}" data-id="${s.id}" title="${esc(s.title)}">${renaming === s.id
     ? `<input data-rename="${s.id}" value="${esc(s.title)}" maxlength="120">`
-    : `<span class="t">${s.pinned ? `<span title="Pinned">${ico("pin")}</span> ` : ""}${(st.waiting || []).includes(s.id) ? '<span class="tmark wait waitmark" title="Waiting for you: an approval or a question"></span>' : st.running.includes(s.id) ? '<span class="tmark run" title="Running"></span>' : st.background?.includes(s.id) ? '<span class="tmark bg" title="Sub-agents are still working in the background; you can keep talking to it"></span>' : ""}${esc(s.title)}${s.workspace && s.workspace !== st.workspace ? `<span class="ftag" title="Started in ${esc(s.workspace)}${s.automation ? " (a scheduled run keeps its folder)" : "; sending a message moves it to the current folder"}">${esc(s.workspace.split("/").filter(Boolean).pop() || "/")}</span>` : ""}</span><button class="dots" data-menu="${s.id}" aria-label="Task actions">⋯</button>`}</div>`).join("")
+    : `<span class="t">${s.pinned ? `<span title="Pinned">${ico("pin")}</span> ` : ""}${(st.waiting || []).includes(s.id) ? '<span class="tmark wait waitmark" title="Waiting for you: an approval or a question"></span>' : st.running.includes(s.id) ? '<span class="tmark run" title="Running"></span>' : st.background?.includes(s.id) ? '<span class="tmark bg" title="Sub-agents are still working in the background; you can keep talking to it"></span>' : ""}${esc(s.title)}${s.workspace && s.workspace !== st.workspace ? `<span class="ftag" title="Started in ${esc(s.workspace)}${s.automation ? " (a scheduled run keeps its folder)" : "; sending a message moves it to the current folder"}">${esc(s.workspace.split("/").filter(Boolean).pop() || "/")}</span>` : ""}</span><button class="dots" data-menu="${s.id}" aria-label="Task actions">⋯</button>`}</div>`;
+  // Grouped by what the task needs from you (design 2026-12-14); the order inside a group stays the server's.
+  const today = new Date().toDateString();
+  const groupOf = (s) => (st.waiting || []).includes(s.id) ? "Needs you" : st.running.includes(s.id) || st.background?.includes(s.id) ? "Running"
+    : s.pinned ? "Pinned" : new Date(s.updatedAt).toDateString() === today ? "Today" : "Earlier";
+  const order = ["Needs you", "Running", "Pinned", "Today", "Earlier"], groups = new Map(order.map((g) => [g, []]));
+  for (const s of visible.slice(0, 200)) groups.get(groupOf(s)).push(s);
+  $("#sessions").innerHTML = order.filter((g) => groups.get(g).length).map((g) => `<div class="grp" data-group="${g}">${g}</div>${groups.get(g).map(row).join("")}`).join("")
     || `<div class="small" style="padding:0 8px">${q ? "no matching tasks" : "none yet"}</div>`;
   rerendering = false;
   const inp = $("#sessions [data-rename]");
