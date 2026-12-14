@@ -973,3 +973,15 @@ remove the file a test checks before it runs.
   ("4 skills · 0 connectors · memory empty") was cut off at the sidebar's 270 px; only the screenshot showed it.
 - Rule now: when moving UI, move the elements with their ids instead of rewriting their renderers; a sidebar line
   is checked for overflow (`scrollWidth <= clientWidth`). [checked: scripts/ui-check-sidebar.mjs]
+
+## 2026-12-14 · UI upgrade slice 4: the glyph-matching checks broke again; a flaky clickability check
+
+- What happened: replacing the last emoji with SVG icons broke three more browser checks (`ui-check-subagents`,
+  `ui-check-memory`, `ui-check-background-own`), the same failure as slice 1. Also `ui-check-accounts` failed one run
+  in five: it measured a button once while the sheet's form was still laying out, and the point hit the dialog.
+- Rule now: a static test fails when any `ui-check-*` or `audit-*` script contains an emoji, so a check must assert
+  on an element (`use[href="#i-mail"]`) or class. Clickability is measured until the layout holds still (10 tries,
+  1 s); a button that stays covered still fails.
+  [checked: test/ui-tokens-icons.test.js "browser checks assert on elements, not on emoji", scripts/ui-check-accounts.mjs]
+- Also: a pending approval is a sticky card with Y/A/N keys; it unpins when the run ends or its task stops waiting
+  (answered in another window or on Telegram). [checked: scripts/ui-check-approval-keys.mjs]

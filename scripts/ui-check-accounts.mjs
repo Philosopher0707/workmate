@@ -24,10 +24,17 @@ const click = async (sel) => {
   await ev(`document.querySelector(${JSON.stringify(sel)})?.scrollIntoView({ block: "center", behavior: "instant" })`); await sleep(50); await sleep(80);
   // Scrolled into view first, as a person would (the sheet scrolls once it holds more engines).
   await ev(`document.querySelector(${JSON.stringify(sel)})?.scrollIntoView({ block: "center", behavior: "instant" })`); await sleep(50);
-  const r = JSON.parse(await ev(`JSON.stringify(document.querySelector(${JSON.stringify(sel)})?.getBoundingClientRect() || null)`));
-  if (!r) throw new Error("missing " + sel);
-  const x = r.x + r.width / 2, y = r.y + r.height / 2;
-  if (!(await ev(`document.querySelector(${JSON.stringify(sel)}).contains(document.elementFromPoint(${x}, ${y}))`))) throw new Error("not clickable " + sel + " covered by " + await ev(`(() => { const e = document.elementFromPoint(${x}, ${y}); return e ? e.outerHTML.slice(0, 160) : "nothing"; })()`) + " at " + Math.round(x) + "," + Math.round(y));
+  // Measured until the layout holds still (bounded: 10 tries, 1 s); a button that stays covered still fails.
+  // 2026-12-14: one run in five measured while the sheet's form was still laying out and saw the dialog itself.
+  let r, x, y, clickable = false;
+  for (let i = 0; i < 10 && !clickable; i++) {
+    if (i) await sleep(100);
+    r = JSON.parse(await ev(`JSON.stringify(document.querySelector(${JSON.stringify(sel)})?.getBoundingClientRect() || null)`));
+    if (!r) throw new Error("missing " + sel);
+    x = r.x + r.width / 2; y = r.y + r.height / 2;
+    clickable = await ev(`document.querySelector(${JSON.stringify(sel)}).contains(document.elementFromPoint(${x}, ${y}))`);
+  }
+  if (!clickable) throw new Error("not clickable " + sel + " covered by " + await ev(`(() => { const e = document.elementFromPoint(${x}, ${y}); return e ? e.outerHTML.slice(0, 160) : "nothing"; })()`) + " at " + Math.round(x) + "," + Math.round(y));
   for (const type of ["mouseMoved", "mousePressed", "mouseReleased"]) await b.send("Input.dispatchMouseEvent", { type, x, y, button: "left", clickCount: type === "mouseMoved" ? 0 : 1 });
 };
 const type = async (text) => b.send("Input.insertText", { text });

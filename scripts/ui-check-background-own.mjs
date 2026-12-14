@@ -51,14 +51,14 @@ try {
   await until(`document.querySelectorAll('.runsum').length === 2`);
   check("a message meanwhile is answered", await b.evaluate(`[...document.querySelectorAll('.msg.assistant')].at(-1).textContent.includes('391')`), true);
   await until(`document.querySelectorAll('.runsum').length === 3`, 20000);
-  check("the follow-up turn appears by itself, marked as WorkMate's", await b.evaluate(`[...document.querySelectorAll('.wmnote')].some((x) => x.textContent.includes('📬'))`), true);
+  check("the follow-up turn appears by itself, marked as WorkMate's", await b.evaluate(`!!document.querySelector('.wmnote use[href="#i-mail"]')`), true);
   check("the main agent answers with their reports", await b.evaluate(`[...document.querySelectorAll('.msg.assistant')].at(-1).textContent.includes('sky is green and the answer is 42')`), true);
   await untilIn(w)(`document.querySelector('.sstat').textContent === 'done'`, 10000);
   check("the window got the report", await w.evaluate(`document.querySelector('.sreport .msg').textContent.includes('slow report: the sky is green')`), true);
   await b.evaluate(`refresh()`); await sleep(400);
   check("nothing left in the background: the mark is gone", await b.evaluate(`!!document.querySelector('#sessions .tmark.bg')`), false);
   await b.navigate(srv.url); await sleep(800); await b.evaluate(`openSession(${JSON.stringify(s.id)})`); await sleep(800);
-  check("after a reload: the note, both cards done, the answer", await b.evaluate(`[[...document.querySelectorAll('.wmnote')].some((x) => x.textContent.includes('📬')), [...document.querySelectorAll('.srow .sstat')].map((x) => x.textContent), [...document.querySelectorAll('.msg.assistant')].at(-1).textContent.includes('42')]`), [true, ["done", "done"], true]);
+  check("after a reload: the note, both cards done, the answer", await b.evaluate(`[!!document.querySelector('.wmnote use[href="#i-mail"]'), [...document.querySelectorAll('.srow .sstat')].map((x) => x.textContent), [...document.querySelectorAll('.msg.assistant')].at(-1).textContent.includes('42')]`), [true, ["done", "done"], true]);
 } catch (err) { ok = false; console.log("FAIL", err.message); }
 finally { await w?.close(); await b.close(); await srv.close(); await stub.close(); fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); }
 process.exit(ok ? 0 : 1);

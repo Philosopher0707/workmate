@@ -18,7 +18,8 @@ let ok = true;
 const check = (name, got, want) => { const pass = JSON.stringify(got) === JSON.stringify(want); ok &&= pass; console.log(pass ? "ok  " : "FAIL", name, pass ? "" : JSON.stringify(got)); };
 try {
   await b.navigate(srv.url); await sleep(1800);
-  check("list", await b.evaluate(`[...document.querySelectorAll('#memory .item')].map(e => e.textContent.trim())`), ["⚠ project · MEMORY.md", "project · 2020-01-01.md (older)"]);
+  check("list", await b.evaluate(`[...document.querySelectorAll('#memory .item')].map(e => e.textContent.trim())`), ["project · MEMORY.md", "project · 2020-01-01.md (older)"]);
+  check("the over-long file carries the warning icon", await b.evaluate(`[...document.querySelectorAll('#memory .item')].map(e => !!e.querySelector('use[href="#i-alert"]'))`), [true, false]);
   await b.evaluate(`document.querySelector('#memory [data-mem-name="MEMORY.md"]').click()`); await sleep(600);
   check("over-limit note", /Only the first 8000 reach every prompt: the rest is cut off/.test(await b.evaluate(`document.querySelector('#memNote').textContent`)), true);
   await b.evaluate(`document.querySelector('#memEditBtn').click(); document.querySelector('#memEdit').value = 'Short and sharp.'; document.querySelector('#memSave').click()`); await sleep(800);

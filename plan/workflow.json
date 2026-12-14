@@ -1666,9 +1666,11 @@
         "approval card docked above composer, keyboard keys"
       ],
       "done_when": "keyboard-only approval in a real browser; live-smoke and session-audit clean; ratchet list down to ⏰",
-      "status": "todo",
+      "status": "done",
       "log": [
-        "2026-12-14 owner: 'ok go ahead' on the design (knowledge/design-2026-12-14/workmate-redesign.html); checkpoint tag checkpoint/2026-12-14/main-before-ui-upgrade"
+        "2026-12-14 owner: 'ok go ahead' on the design (knowledge/design-2026-12-14/workmate-redesign.html); checkpoint tag checkpoint/2026-12-14/main-before-ui-upgrade",
+        "2026-12-14 start",
+        "2026-12-14 done"
       ]
     },
     {
