@@ -964,3 +964,12 @@ remove the file a test checks before it runs.
   The test config's labels are shorter than any real one.
 - Rule now: a layout check sets the labels to real-length text before measuring, and the row does not wrap: the
   engine/model group shrinks with an ellipsis instead. [checked: scripts/ui-check-composer.mjs]
+
+## 2026-12-14 · UI upgrade slice 3: moving controls into a sheet without breaking the code that fills them
+
+- What happened: skills, connectors, channels, memory, automations and problems moved from the sidebar into a
+  Workspace sheet. Every element kept its id (`#skills`, `#mcp`, `#memory`, `#autos`, `#addAuto`, `#briefNow`), so the
+  code that fills and handles them and the older checks (`ui-check-memory`) needed no change. The first summary line
+  ("4 skills · 0 connectors · memory empty") was cut off at the sidebar's 270 px; only the screenshot showed it.
+- Rule now: when moving UI, move the elements with their ids instead of rewriting their renderers; a sidebar line
+  is checked for overflow (`scrollWidth <= clientWidth`). [checked: scripts/ui-check-sidebar.mjs]
