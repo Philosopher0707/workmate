@@ -1608,9 +1608,10 @@
         "inline SVG favicon"
       ],
       "done_when": "test/ui-tokens-icons.test.js and scripts/ui-check-icons.mjs pass; deployed",
-      "status": "in_progress",
+      "status": "done",
       "log": [
-        "2026-12-14 owner: 'ok go ahead' on the design (knowledge/design-2026-12-14/workmate-redesign.html); checkpoint tag checkpoint/2026-12-14/main-before-ui-upgrade"
+        "2026-12-14 owner: 'ok go ahead' on the design (knowledge/design-2026-12-14/workmate-redesign.html); checkpoint tag checkpoint/2026-12-14/main-before-ui-upgrade",
+        "2026-12-14 done"
       ]
     },
     {
@@ -1626,9 +1627,11 @@
         "Send becomes Stop in place"
       ],
       "done_when": "new scripts/ui-check-composer.mjs: each mode's hint, keyboard-only tab order; ratchet list shrinks",
-      "status": "todo",
+      "status": "done",
       "log": [
-        "2026-12-14 owner: 'ok go ahead' on the design (knowledge/design-2026-12-14/workmate-redesign.html); checkpoint tag checkpoint/2026-12-14/main-before-ui-upgrade"
+        "2026-12-14 owner: 'ok go ahead' on the design (knowledge/design-2026-12-14/workmate-redesign.html); checkpoint tag checkpoint/2026-12-14/main-before-ui-upgrade",
+        "2026-12-14 start",
+        "2026-12-14 done"
       ]
     },
     {

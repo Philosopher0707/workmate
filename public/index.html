@@ -47,7 +47,7 @@ aside h2 { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; co
 .tmark { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; vertical-align: 1px; }
 .tmark.run { background: var(--accent); animation: pulse 1.2s ease-in-out infinite; } .tmark.wait { background: var(--plan); } .tmark.bg { border: 2px solid var(--accent); width: 9px; height: 9px; }
 .ftag { font-size: 10px; color: var(--muted); border: 1px solid var(--line, #8884); border-radius: 8px; padding: 0 5px; margin-left: 6px; white-space: nowrap; }
-#scope { font-size: 12px; color: var(--muted); align-self: center; max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#scope { flex: none; font-size: 12px; color: var(--ink); font-weight: 600; max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: inline-flex; align-items: center; gap: 4px; }
 main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
 #topbar { display: flex; justify-content: space-between; align-items: center; padding: 8px 16px; border-bottom: 1px solid var(--line); font-size: 12.5px; color: var(--muted); gap: 8px; }
 #logwrap { flex: 1; min-height: 0; position: relative; display: flex; flex-direction: column; }
@@ -113,13 +113,13 @@ dialog.sheet::backdrop { background: rgba(0,0,0,.35); }
 .addform input { flex: 1 1 160px; font: inherit; font-size: 13px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--ink); }
 .ecard .note { padding: 0 14px 12px; font-size: 12px; color: var(--muted); }
 /* Run on: the composer's engine and account picker */
-#runOn { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; padding: 5px 10px; border-radius: 999px; margin-left: 8px; max-width: 280px; }
+#runOn { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; padding: 5px 10px; border-radius: 999px; max-width: 200px; }
 #runOn .t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* Model & effort: the composer's picker (models and effort levels read from the engine, src/catalog.js) */
-#modelBtn { display: inline-flex; align-items: center; gap: 7px; font-size: 12.5px; padding: 5px 10px; border-radius: 999px; margin-left: 6px; max-width: 300px; }
+#modelBtn { display: inline-flex; align-items: center; gap: 7px; font-size: 12.5px; padding: 5px 10px; border-radius: 999px; max-width: 230px; }
 #modelBtn .t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #modelBtn .eff { color: var(--muted); white-space: nowrap; }
-#modelBtn.custom { border-color: color-mix(in srgb, var(--accent) 55%, var(--line)); }
+#modelBtn.custom { color: var(--accent); }
 #modelBtn.drift .t { color: var(--bad); }
 .bars { display: inline-flex; align-items: flex-end; gap: 1.5px; height: 11px; }
 .bars i { width: 3px; border-radius: 1px; background: var(--line); }
@@ -185,7 +185,24 @@ textarea { width: 100%; border: 0; outline: 0; resize: none; background: transpa
 .row { display: flex; align-items: center; gap: 8px; justify-content: space-between; }
 .modes { display: flex; gap: 2px; background: var(--code); border-radius: 8px; padding: 2px; }
 .modes button { border: 0; background: transparent; padding: 4px 10px; }
-#approval { padding: 3px 6px; border-radius: 8px; } #approval[data-m="auto"] { border-color: var(--plan); } #approval[data-m="auto_edit"] { border-color: var(--ok); }
+.permchip { display: inline-flex; align-items: center; gap: 5px; padding: 0 4px 0 9px; border: 1px solid var(--line); border-radius: 8px; color: var(--muted); background: var(--panel); cursor: pointer; }
+.permchip:focus-within { outline: 2px solid var(--accent); outline-offset: 1px; }
+.permchip.m-auto { border-color: var(--plan); color: var(--plan); } .permchip.m-auto_edit { border-color: var(--ok); color: var(--ok); }
+#approval { appearance: none; -webkit-appearance: none; border: 0; background: transparent; color: var(--ink); font: inherit; font-size: 12.5px; padding: 5px 16px 5px 0; outline: 0; cursor: pointer;
+  background-image: linear-gradient(45deg, transparent 50%, currentColor 50%), linear-gradient(135deg, currentColor 50%, transparent 50%); background-position: calc(100% - 7px) 50%, calc(100% - 3px) 50%; background-size: 4px 4px; background-repeat: no-repeat; }
+.composer > .row { flex-wrap: nowrap; } .composer > .row > .modes, .composer > .row > .permchip, .sendbox { flex: none; }
+.who { display: inline-flex; align-items: stretch; border: 1px solid var(--line); border-radius: 999px; overflow: hidden; background: var(--panel); min-width: 0; flex: 0 1 auto; }
+.who > button { border: 0; border-radius: 0; margin: 0; background: transparent; min-width: 0; flex: 0 1 auto; }
+.who > button + button { border-left: 1px solid var(--line); }
+.who > button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.sendbox { display: inline-flex; gap: 6px; }
+#send, #stop { width: 34px; height: 34px; padding: 0; border-radius: 9px; display: inline-grid; place-items: center; }
+#stop { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+#send .ico, #stop .ico { width: 16px; height: 16px; }
+.modehint { font-size: 12px; color: var(--muted); padding: 2px 6px 0; display: flex; gap: 8px; align-items: baseline; min-width: 0; } .modehint #modehint { min-width: 0; }
+.modehint b { color: var(--ink); font-weight: 600; } .modehint .k { font-family: ui-monospace, Menlo, monospace; font-size: 11px; border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; margin-left: 2px; }
+.composer.mode-plan { border-color: color-mix(in srgb, var(--plan) 55%, var(--line)); } .composer.mode-plan .modehint b { color: var(--plan); }
+.modes button.on[data-mode="plan"] { color: var(--plan); }
 .modes button.on { background: var(--panel); box-shadow: 0 1px 2px rgba(0,0,0,.12); }
 #banner { padding: 8px 16px; background: var(--warn-bg); border-bottom: 1px solid var(--line); display: none; }
 .empty { color: var(--muted); text-align: center; margin-top: 14vh; }
@@ -276,6 +293,9 @@ body.subview { display: block; height: 100vh; overflow: hidden; }
   <symbol id="i-pin" viewBox="0 0 24 24"><path d="M12 17v5M9 3h6l-1 6 4 4H6l4-4z"/></symbol>
   <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 4v16l13-8z"/></symbol>
   <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3 4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6z"/></symbol>
+  <symbol id="i-send" viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7"/></symbol>
+  <symbol id="i-stop" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor" stroke="none"/></symbol>
 </svg>
 <aside>
   <h1>WorkMate <span><button class="link" id="openAccounts" title="Accounts: which sign-in each engine uses"><svg class="ico" aria-hidden="true"><use href="#i-user"/></svg> Accounts</button> &nbsp;<button class="link" id="openSettings" title="Settings"><svg class="ico" aria-hidden="true"><use href="#i-gear"/></svg> Settings</button></span></h1>
@@ -297,18 +317,18 @@ body.subview { display: block; height: 100vh; overflow: hidden; }
   <footer>
     <div class="composer">
       <div id="cmdhint" class="small" style="display:none;padding:2px 4px"></div>
-      <textarea id="input" placeholder="Describe a task… (Enter to send, Shift+Enter for a new line)"></textarea>
+      <textarea id="input" placeholder="Describe a task… (Enter to send, Shift+Enter for a new line)" aria-describedby="modehint"></textarea>
       <div class="row">
         <div class="modes" id="modes">
           <button data-mode="agent" class="on" title="You say, I do">Agent</button>
           <button data-mode="plan" title="Think first, do second">Plan</button>
           <button data-mode="ask" title="Talk only, hands off">Ask</button>
         </div>
-        <select id="approval" title="Permissions for this task: what runs without asking"><option value="ask">🔒 Ask every time</option><option value="auto_edit">✎ Auto-edit</option><option value="auto">⚡ Auto-approve</option></select>
-        <span id="scope"></span>
-        <button id="runOn" title="Run on: the engine and account this task uses"><span class="dot"></span><span class="t">WorkMate</span><span>▾</span></button><button id="modelBtn" title="Model and reasoning effort for this task" aria-haspopup="dialog"><span class="bars" aria-hidden="true"><i></i><i></i><i></i></span><span class="t">Default model</span><span class="eff"></span><span>▾</span></button>
-        <div><button id="stop" style="display:none">Stop</button> <button class="primary" id="send">Send</button></div>
+        <label class="permchip" title="Permissions for this task: what runs without asking"><svg class="ico" aria-hidden="true"><use href="#i-shield"/></svg><select id="approval" aria-label="Permissions for this task"><option value="ask">Asks before changes</option><option value="auto_edit">Auto-edit</option><option value="auto">Auto-approve</option></select></label>
+        <div class="who" role="group" aria-label="Who does the task: engine and model"><button id="runOn" title="Run on: the engine and account this task uses"><span class="dot"></span><span class="t">WorkMate</span><span>▾</span></button><button id="modelBtn" title="Model and reasoning effort for this task" aria-haspopup="dialog"><span class="bars" aria-hidden="true"><i></i><i></i><i></i></span><span class="t">Default model</span><span class="eff"></span><span>▾</span></button></div>
+        <div class="sendbox"><button id="stop" style="display:none" title="Stop this task" aria-label="Stop"><svg class="ico" aria-hidden="true"><use href="#i-stop"/></svg></button><button class="primary" id="send" title="Send (Enter)" aria-label="Send"><svg class="ico" aria-hidden="true"><use href="#i-send"/></svg></button></div>
       </div>
+      <div class="modehint"><span id="scope"></span><span id="modehint"></span></div>
     </div>
   </footer>
 </main>
@@ -727,6 +747,8 @@ function renderApproval(s) {
   const sel = $("#approval"); if (!sel) return;
   const m = s?.approvalMode || state.pendingApproval || state.approvalDefault || "ask";
   sel.value = m; sel.dataset.m = m;
+  const chip = sel.closest(".permchip"); if (chip) chip.className = `permchip m-${m}`;
+  renderModeHint();
 }
 async function setApproval(m) {
   if (state.session) state.session = { ...state.session, ...(await patchSession(state.session.id, { approvalMode: m })) };
@@ -937,7 +959,7 @@ async function refresh() {
   const st = state.st = await getJson("/api/state");
   const resting = (st.models || []).filter((m) => m.resting);
   const active = (st.models || []).find((m) => !m.resting)?.model || st.model;
-  { const sc = $("#scope"); if (sc) { const f = String(state.session?.title || "").startsWith("⏰") && state.session.workspace ? state.session.workspace : st.workspace; sc.innerHTML = `${ico("folder")} ${esc(f.split("/").filter(Boolean).pop() || "/")}`; sc.title = `Files are written only inside ${f}`; } }
+  { const sc = $("#scope"); if (sc) { const f = String(state.session?.title || "").startsWith("⏰") && state.session.workspace ? state.session.workspace : st.workspace; sc.innerHTML = `${ico("folder")} ${esc(f.split("/").filter(Boolean).pop() || "/")}`; sc.title = `Files are written only inside ${f}`; } renderModeHint(); }
   $("#meta").innerHTML = `${ico("folder")} ${esc(st.workspace.split("/").filter(Boolean).pop() || "/")} · ${esc(active)}${active !== st.model ? ` (backup; ${esc(st.model)} is resting)` : ""}`;
   $("#meta").title = `Workspace: ${st.workspace}\n` + (st.models || []).map((m) => `${m.resting ? "⏸" : "●"} ${m.model}${m.resting ? ` — ${m.kind} until ${new Date(m.until).toLocaleTimeString()}` : ""}`).join("\n");
   const b = $("#banner");
@@ -1668,8 +1690,21 @@ function showQuestion(e) {
   inp.focus();
 }
 
-function setBusy(b) { state.busy = b; $("#send").disabled = b; $("#stop").style.display = b ? "inline-block" : "none"; }
-function setMode(m) { state.mode = m; document.querySelectorAll("#modes button").forEach((b) => b.classList.toggle("on", b.dataset.mode === m)); }
+function setBusy(b) { state.busy = b; $("#send").disabled = b; $("#send").style.display = b ? "none" : ""; $("#stop").style.display = b ? "inline-grid" : "none"; }
+function setMode(m) { state.mode = m; document.querySelectorAll("#modes button").forEach((b) => { b.classList.toggle("on", b.dataset.mode === m); b.setAttribute("aria-pressed", String(b.dataset.mode === m)); }); renderModeHint(); }
+// The line under the composer says, in words, what the chosen mode and permission will do (design 2026-12-14).
+function renderModeHint() {
+  const el = $("#modehint"); if (!el) return;
+  const mode = state.mode || "agent", perm = $("#approval")?.value || "ask";
+  const ws = "this folder"; // the folder is named just before this line (#scope), with the full path in its tooltip
+  const what = mode === "plan" ? "<b>Plan</b> reads and proposes a plan; nothing changes until you run it."
+    : mode === "ask" ? "<b>Ask</b> only talks and reads; it changes nothing."
+    : perm === "auto" ? `<b>Agent</b> works in ${ws} without asking; controlling the Mac, spending money and changing WorkMate still ask.`
+    : perm === "auto_edit" ? `<b>Agent</b> edits files and runs sandboxed commands in ${ws} without asking; anything else asks.`
+    : `<b>Agent</b> can read and change files in ${ws}, and asks before each change.`;
+  el.innerHTML = `${what} <span class="k">/</span> commands`;
+  document.querySelector(".composer")?.classList.toggle("mode-plan", mode === "plan");
+}
 
 // What runs used, as text (shown with textContent: model and automation names come from outside).
 function usageText(u) {
@@ -1727,6 +1762,7 @@ $("#input").addEventListener("input", () => {
 $("#cmdhint").addEventListener("click", (e) => { const n = e.target.dataset?.cmd; if (n) { $("#input").value = `/${n} `; $("#cmdhint").style.display = "none"; $("#input").focus(); } });
 $("#input").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); } });
 $("#modes").onclick = (e) => e.target.dataset.mode && setMode(e.target.dataset.mode);
+setMode(state.mode || "agent");
 $("#approval").onchange = async (e) => {
   const m = e.target.value;
   try { await setApproval(m); toast({ ask: "This task asks before every change", auto_edit: "Auto-edit: file edits and sandboxed shell commands run without asking", auto: "Auto-approve: only controlling the Mac, spending money and changing WorkMate still ask" }[m]); }
