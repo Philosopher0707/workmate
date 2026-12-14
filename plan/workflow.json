@@ -1596,6 +1596,91 @@
         "2026-11-16 start",
         "2026-11-16 done"
       ]
+    },
+    {
+      "id": "ui-s1-tokens-icons",
+      "title": "UI upgrade 1: colour tokens, SVG icons, tab icon",
+      "deps": [],
+      "gate": "merge",
+      "steps": [
+        "--plan/--ask/soft tokens both themes, AA contrast",
+        "SVG sprite replaces chrome emoji",
+        "inline SVG favicon"
+      ],
+      "done_when": "test/ui-tokens-icons.test.js and scripts/ui-check-icons.mjs pass; deployed",
+      "status": "in_progress",
+      "log": [
+        "2026-12-14 owner: 'ok go ahead' on the design (knowledge/design-2026-12-14/workmate-redesign.html); checkpoint tag checkpoint/2026-12-14/main-before-ui-upgrade"
+      ]
+    },
+    {
+      "id": "ui-s2-composer",
+      "title": "UI upgrade 2: one-row composer, engine+model picker, mode hint line",
+      "deps": [
+        "ui-s1-tokens-icons"
+      ],
+      "gate": "merge",
+      "steps": [
+        "toolbar row; permission chip replaces native select (removes 🔒 ✎ ⚡)",
+        "hint line per mode; Plan tints the border",
+        "Send becomes Stop in place"
+      ],
+      "done_when": "new scripts/ui-check-composer.mjs: each mode's hint, keyboard-only tab order; ratchet list shrinks",
+      "status": "todo",
+      "log": [
+        "2026-12-14 owner: 'ok go ahead' on the design (knowledge/design-2026-12-14/workmate-redesign.html); checkpoint tag checkpoint/2026-12-14/main-before-ui-upgrade"
+      ]
+    },
+    {
+      "id": "ui-s3-sidebar-sheet",
+      "title": "UI upgrade 3: sidebar groups tasks by state; Workspace sheet",
+      "deps": [
+        "ui-s2-composer"
+      ],
+      "gate": "merge",
+      "steps": [
+        "Running / Needs you / Today / Earlier",
+        "skills, connectors, channels, memory, automations move to a sheet",
+        "health line replaces Problems section"
+      ],
+      "done_when": "existing skill/connector/memory ui-checks pass against the sheet; running task under Running",
+      "status": "todo",
+      "log": [
+        "2026-12-14 owner: 'ok go ahead' on the design (knowledge/design-2026-12-14/workmate-redesign.html); checkpoint tag checkpoint/2026-12-14/main-before-ui-upgrade"
+      ]
+    },
+    {
+      "id": "ui-s4-run-view",
+      "title": "UI upgrade 4: step timeline with who-allowed column; docked approval with Y/A/N",
+      "deps": [
+        "ui-s3-sidebar-sheet"
+      ],
+      "gate": "merge",
+      "steps": [
+        "timeline steps, SVG icons replace activity glyphs",
+        "approval card docked above composer, keyboard keys"
+      ],
+      "done_when": "keyboard-only approval in a real browser; live-smoke and session-audit clean; ratchet list down to ⏰",
+      "status": "todo",
+      "log": [
+        "2026-12-14 owner: 'ok go ahead' on the design (knowledge/design-2026-12-14/workmate-redesign.html); checkpoint tag checkpoint/2026-12-14/main-before-ui-upgrade"
+      ]
+    },
+    {
+      "id": "ui-s5-narrow",
+      "title": "UI upgrade 5: sidebar drawer under 720 px",
+      "deps": [
+        "ui-s4-run-view"
+      ],
+      "gate": "merge",
+      "steps": [
+        "menu button opens the sidebar as a drawer"
+      ],
+      "done_when": "browser check at 390 and 700 px: drawer opens, no sideways scroll",
+      "status": "todo",
+      "log": [
+        "2026-12-14 owner: 'ok go ahead' on the design (knowledge/design-2026-12-14/workmate-redesign.html); checkpoint tag checkpoint/2026-12-14/main-before-ui-upgrade"
+      ]
     }
   ],
   "goal_history": [

@@ -40,7 +40,7 @@ try {
   await until(`[...document.querySelectorAll('.srow .sstat')].some((x) => x.textContent === 'working')`);
   check("the turn ended with the input free while the slow sub-agent works", await b.evaluate(`[state.busy, [...document.querySelectorAll('.srow .sdesc')].map((x) => x.textContent)]`), [false, ["slow", "fast"]]);
   await b.evaluate(`refresh()`); await sleep(400);
-  check("sidebar marks the task as working in the background", await b.evaluate(`/◑/.test(document.querySelector('#sessions').textContent)`), true);
+  check("sidebar marks the task as working in the background", await b.evaluate(`!!document.querySelector('#sessions .tmark.bg')`), true);
   const slow = await b.evaluate(`[...document.querySelectorAll('.srow')].find((r) => r.querySelector('.sdesc').textContent === 'slow').dataset.sub`);
   w = new BrowserSession({ headless: true, profileDir: path.join(root, "profile-w") });
   await w.navigate(`${base}/?task=${encodeURIComponent(s.id)}&sub=${encodeURIComponent(slow)}`);
@@ -56,7 +56,7 @@ try {
   await untilIn(w)(`document.querySelector('.sstat').textContent === 'done'`, 10000);
   check("the window got the report", await w.evaluate(`document.querySelector('.sreport .msg').textContent.includes('slow report: the sky is green')`), true);
   await b.evaluate(`refresh()`); await sleep(400);
-  check("nothing left in the background: the mark is gone", await b.evaluate(`/◑/.test(document.querySelector('#sessions').textContent)`), false);
+  check("nothing left in the background: the mark is gone", await b.evaluate(`!!document.querySelector('#sessions .tmark.bg')`), false);
   await b.navigate(srv.url); await sleep(800); await b.evaluate(`openSession(${JSON.stringify(s.id)})`); await sleep(800);
   check("after a reload: the note, both cards done, the answer", await b.evaluate(`[[...document.querySelectorAll('.wmnote')].some((x) => x.textContent.includes('📬')), [...document.querySelectorAll('.srow .sstat')].map((x) => x.textContent), [...document.querySelectorAll('.msg.assistant')].at(-1).textContent.includes('42')]`), [true, ["done", "done"], true]);
 } catch (err) { ok = false; console.log("FAIL", err.message); }

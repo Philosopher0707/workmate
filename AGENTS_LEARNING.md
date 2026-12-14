@@ -942,3 +942,17 @@ remove the file a test checks before it runs.
   the clock); never a fixed short sleep. Check: the fixed test passes 3/3 in the full file and paired with `/style`;
   the old one failed 5/5. `mutation_probe --red` reported the old file as passing once, consistent with a timing bug,
   so the red proof here is the direct 5/5 run.
+
+## 2026-12-14 · UI upgrade slice 1: a preview server updated the real engine CLIs; old checks matched glyphs
+
+- What happened: to screenshot the page for the UI design, I ran `workmate serve` with a throwaway `HOME`. Five
+  seconds later its daily job ran engine self-updates against the real installed CLIs (Antigravity "already newest",
+  Copilot update failed on download; Copilot is 1.0.125 now). A separate profile does not isolate the machine's binaries.
+  Also: `--no-scheduler` did not exist, and an unknown `--flag` is read as an option taking the next argument, so it
+  would have been silently ignored.
+- Also: the new contrast test found two old colours below WCAG AA as text on the page ground: accent #2f6fde (4.40:1)
+  and ok #1f8a4c (4.08:1); now #2a66d0 and #18733f. Three browser checks matched emoji (📁, ◑) in `textContent`, so
+  swapping a glyph for an SVG icon or a styled dot broke them without changing behaviour.
+- Rule now: a preview or screenshot server runs with `--no-scheduler` (with `--no-mcp --no-channels`). Browser checks
+  assert on an element or class (`.tmark.bg`, `use[href="#i-folder"]`), not on a decorative glyph.
+  [checked: test/serve-flags.test.js, test/ui-tokens-icons.test.js, scripts/ui-check-icons.mjs]

@@ -4,14 +4,17 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>WorkMate</title>
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%232f6fde'/%3E%3Cpath d='M7.5 10l3.6 12L16 13.5l4.9 8.5L24.5 10' fill='none' stroke='white' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
 <style>
 :root {
   --bg: #f7f7f5; --panel: #ffffff; --ink: #1d1d1b; --muted: #6b6b66; --line: #e4e4df;
-  --accent: #2f6fde; --accent-ink: #fff; --ok: #1f8a4c; --bad: #c0392b; --warn-bg: #fff6e0; --code: #f1f1ee; --q-bg: #eaf1ff;
+  --accent: #2a66d0; --accent-ink: #fff; --ok: #18733f; --bad: #c0392b; --warn-bg: #fff6e0; --code: #f1f1ee; --q-bg: #eaf1ff;
+  --plan: #985707; --plan-soft: #fbf0de; --ask: #5b6472; --ask-soft: #eceef1; --accent-soft: #e8effd; --ok-soft: #e3f3e9; --bad-soft: #fbe6e3;
 }
 @media (prefers-color-scheme: dark) {
   :root { --bg: #161615; --panel: #1f1f1d; --ink: #ecece8; --muted: #9a9a94; --line: #33332f;
-    --accent: #6c9cff; --accent-ink: #0d0d0c; --ok: #4cc27f; --bad: #ff7a6b; --warn-bg: #3a3220; --code: #2a2a27; --q-bg: #1f2a40; }
+    --accent: #6c9cff; --accent-ink: #0d0d0c; --ok: #4cc27f; --bad: #ff7a6b; --warn-bg: #3a3220; --code: #2a2a27; --q-bg: #1f2a40;
+    --plan: #e7ac55; --plan-soft: #3a2d18; --ask: #a9b2c0; --ask-soft: #2a2d33; --accent-soft: #1e2a42; --ok-soft: #173325; --bad-soft: #3d1f1b; }
 }
 * { box-sizing: border-box; }
 body { margin: 0; font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; background: var(--bg); color: var(--ink); height: 100vh; display: flex; overflow: hidden; }
@@ -39,7 +42,10 @@ aside h2 { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; co
 .row-item { display: flex; justify-content: space-between; align-items: center; gap: 6px; padding: 3px 8px; font-size: 12.5px; }
 .row-item span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .small { font-size: 12px; color: var(--muted); }
-.waitmark { color: #d68a00; }
+.waitmark { color: var(--plan); }
+.ico { width: 1.1em; height: 1.1em; vertical-align: -0.2em; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+.tmark { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; vertical-align: 1px; }
+.tmark.run { background: var(--accent); animation: pulse 1.2s ease-in-out infinite; } .tmark.wait { background: var(--plan); } .tmark.bg { border: 2px solid var(--accent); width: 9px; height: 9px; }
 .ftag { font-size: 10px; color: var(--muted); border: 1px solid var(--line, #8884); border-radius: 8px; padding: 0 5px; margin-left: 6px; white-space: nowrap; }
 #scope { font-size: 12px; color: var(--muted); align-self: center; max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
@@ -94,14 +100,14 @@ dialog.sheet::backdrop { background: rgba(0,0,0,.35); }
 .acct { display: grid; grid-template-columns: 14px 1fr auto; gap: 4px 10px; align-items: center; padding: 10px 14px; border-top: 1px solid var(--line); }
 .acct:first-child { border-top: 0; }
 .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--muted); justify-self: center; }
-.dot.ok { background: var(--ok); } .dot.signed_out, .dot.limit { background: #d68a00; } .dot.blocked, .dot.error { background: var(--bad); } .dot.unknown { background: var(--muted); }
+.dot.ok { background: var(--ok); } .dot.signed_out, .dot.limit { background: var(--plan); } .dot.blocked, .dot.error { background: var(--bad); } .dot.unknown { background: var(--muted); }
 .acct .who { min-width: 0; } .acct .who .lbl { font-weight: 600; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
 .acct .who .sub { font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .acct .acts { display: flex; gap: 6px; align-items: center; }
 .acct .acts button { font-size: 12px; padding: 4px 10px; }
 .meter { grid-column: 2 / 4; height: 6px; border-radius: 999px; background: var(--code); overflow: hidden; }
 .meter > i { display: block; height: 100%; background: var(--accent); border-radius: 999px; }
-.meter.warn > i { background: #d68a00; } .meter.full > i { background: var(--bad); }
+.meter.warn > i { background: var(--plan); } .meter.full > i { background: var(--bad); }
 .addform { display: none; gap: 8px; padding: 10px 14px 14px; border-top: 1px dashed var(--line); flex-wrap: wrap; align-items: center; }
 .addform.open { display: flex; }
 .addform input { flex: 1 1 160px; font: inherit; font-size: 13px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--ink); }
@@ -179,7 +185,7 @@ textarea { width: 100%; border: 0; outline: 0; resize: none; background: transpa
 .row { display: flex; align-items: center; gap: 8px; justify-content: space-between; }
 .modes { display: flex; gap: 2px; background: var(--code); border-radius: 8px; padding: 2px; }
 .modes button { border: 0; background: transparent; padding: 4px 10px; }
-#approval { padding: 3px 6px; border-radius: 8px; } #approval[data-m="auto"] { border-color: #d68a00; } #approval[data-m="auto_edit"] { border-color: var(--ok); }
+#approval { padding: 3px 6px; border-radius: 8px; } #approval[data-m="auto"] { border-color: var(--plan); } #approval[data-m="auto_edit"] { border-color: var(--ok); }
 .modes button.on { background: var(--panel); box-shadow: 0 1px 2px rgba(0,0,0,.12); }
 #banner { padding: 8px 16px; background: var(--warn-bg); border-bottom: 1px solid var(--line); display: none; }
 .empty { color: var(--muted); text-align: center; margin-top: 14vh; }
@@ -203,17 +209,17 @@ pre.mem { white-space: pre-wrap; background: var(--code); padding: 10px; border-
 #runbar { display: none; align-items: center; gap: 10px; margin: 0 max(16px, calc(50% - 380px)) 6px; padding: 6px 12px; border: 1px solid var(--line); border-radius: 999px; background: var(--panel); font-size: 12.5px; color: var(--muted); }
 #runbar.on { display: flex; }
 #runbar .ph { color: var(--ink); flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-#runbar.wait { border-color: #d68a00; } #runbar.wait .ph { color: #b26b00; font-weight: 600; }
+#runbar.wait { border-color: var(--plan); } #runbar.wait .ph { color: var(--plan); font-weight: 600; }
 .spin { width: 10px; height: 10px; border-radius: 50%; border: 2px solid var(--accent); border-right-color: transparent; animation: spin .9s linear infinite; flex-shrink: 0; }
-#runbar.wait .spin { border-color: #d68a00; border-right-color: transparent; animation-duration: 2.4s; }
+#runbar.wait .spin { border-color: var(--plan); border-right-color: transparent; animation-duration: 2.4s; }
 @keyframes spin { to { transform: rotate(360deg); } }
-@media (prefers-reduced-motion: reduce) { .spin, .sdot.st-running { animation: none !important; } }
+@media (prefers-reduced-motion: reduce) { .spin, .sdot.st-running, .tmark.run { animation: none !important; } }
 .tool .st { display: inline-block; width: 1.1em; text-align: center; }
 .tool .st.run { color: var(--accent); } .tool .st.ok { color: var(--ok); } .tool .st.bad { color: var(--bad); }
 .tool .what code { font-size: 12px; }
 .tool .ms { color: var(--muted); font-size: 11.5px; margin-left: 4px; }
 .chip { font-size: 10.5px; border: 1px solid var(--line); border-radius: 999px; padding: 0 6px; margin-left: 4px; white-space: nowrap; color: var(--muted); }
-.chip.you { color: var(--accent); } .chip.always, .chip.rule { color: #b26b00; } .chip.declined, .chip.refused, .chip.nosandbox { color: var(--bad); }
+.chip.you { color: var(--accent); } .chip.always, .chip.rule { color: var(--plan); } .chip.declined, .chip.refused, .chip.nosandbox { color: var(--bad); }
 .tool .lbl { font-size: 11px; color: var(--muted); margin-top: 4px; }
 .thinking { font-size: 12.5px; color: var(--muted); margin: 4px 0; } .thinking pre { white-space: pre-wrap; font-size: 12px; max-height: 200px; overflow: auto; }
 .subcard { background: var(--panel); }
@@ -227,7 +233,7 @@ body.subview { display: block; height: 100vh; overflow: hidden; }
 .sdot { width: 9px; height: 9px; border-radius: 50%; flex-shrink: 0; background: var(--muted); }
 .sdot.st-queued { background: transparent; border: 2px solid var(--muted); width: 10px; height: 10px; }
 .sdot.st-running { background: var(--accent); animation: pulse 1.2s ease-in-out infinite; }
-.sdot.st-completed { background: var(--ok); } .sdot.st-error { background: var(--bad); } .sdot.st-stopped, .sdot.st-turn_limit, .sdot.st-stuck { background: #d68a00; }
+.sdot.st-completed { background: var(--ok); } .sdot.st-error { background: var(--bad); } .sdot.st-stopped, .sdot.st-turn_limit, .sdot.st-stuck { background: var(--plan); }
 @keyframes pulse { 50% { opacity: .35; } }
 .shead .sdesc { font-weight: 600; } .shead .sstat { font-size: 12px; color: var(--muted); }
 .shead .snow { flex: 1 1 200px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 12px; }
@@ -238,7 +244,7 @@ body.subview { display: block; height: 100vh; overflow: hidden; }
 .wmnote { font-size: 12.5px; color: var(--muted); border: 1px dashed var(--line); border-radius: 10px; padding: 6px 10px; margin: 6px 0 12px; }
 .wmnote pre { white-space: pre-wrap; font-size: 12px; max-height: 260px; overflow: auto; }
 .runsum { font-size: 12px; color: var(--muted); margin: -6px 0 16px; display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
-.runsum .bad { color: var(--bad); } .runsum .warn { color: #b26b00; }
+.runsum .bad { color: var(--bad); } .runsum .warn { color: var(--plan); }
 #activity { width: 360px; border-left: 1px solid var(--line); display: none; flex-direction: column; flex-shrink: 0; background: var(--bg); }
 #activity.open { display: flex; }
 #activity .ahead { padding: 10px 12px; border-bottom: 1px solid var(--line); display: flex; flex-direction: column; gap: 6px; }
@@ -263,9 +269,17 @@ body.subview { display: block; height: 100vh; overflow: hidden; }
 </style>
 </head>
 <body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+  <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></symbol>
+  <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M2 12h3M19 12h3M4.9 19.1 7 17M17 7l2.1-2.1"/></symbol>
+  <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></symbol>
+  <symbol id="i-pin" viewBox="0 0 24 24"><path d="M12 17v5M9 3h6l-1 6 4 4H6l4-4z"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 4v16l13-8z"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+</svg>
 <aside>
-  <h1>WorkMate <span><button class="link" id="openAccounts" title="Accounts: which sign-in each engine uses">◉ Accounts</button> &nbsp;<button class="link" id="openSettings" title="Settings">⚙︎ Settings</button></span></h1>
-  <button class="primary" id="newTask">+ New task</button>
+  <h1>WorkMate <span><button class="link" id="openAccounts" title="Accounts: which sign-in each engine uses"><svg class="ico" aria-hidden="true"><use href="#i-user"/></svg> Accounts</button> &nbsp;<button class="link" id="openSettings" title="Settings"><svg class="ico" aria-hidden="true"><use href="#i-gear"/></svg> Settings</button></span></h1>
+  <button class="primary" id="newTask"><svg class="ico" aria-hidden="true"><use href="#i-plus"/></svg> New task</button>
   <section><h2>Tasks <button class="link" id="toggleRuns" title="Show or hide runs of automations"></button></h2><input id="sessionSearch" type="search" placeholder="Search tasks" autocomplete="off"><div id="sessions"></div></section>
   <section><h2>Automations <button class="link" id="addAuto">add</button></h2><div id="autos"></div></section>
   <section><h2>Connectors</h2><div id="mcp"></div></section>
@@ -409,6 +423,7 @@ function leaveRun() {
   if (state.busy) { setBusy(false); runbarStop(); }
 }
 
+function ico(name) { return `<svg class="ico" aria-hidden="true"><use href="#i-${name}"/></svg>`; }
 function esc(s) { return String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }
 // Small markdown renderer over escaped text: code blocks, tables, inline code, bold, headings, lists, links.
 function md(src) {
@@ -922,9 +937,9 @@ async function refresh() {
   const st = state.st = await getJson("/api/state");
   const resting = (st.models || []).filter((m) => m.resting);
   const active = (st.models || []).find((m) => !m.resting)?.model || st.model;
-  { const sc = $("#scope"); if (sc) { const f = String(state.session?.title || "").startsWith("⏰") && state.session.workspace ? state.session.workspace : st.workspace; sc.textContent = `📁 ${f.split("/").filter(Boolean).pop() || "/"}`; sc.title = `Files are written only inside ${f}`; } }
-  $("#meta").textContent = `📁 ${st.workspace} · ${active}${active !== st.model ? ` (backup; ${st.model} is resting)` : ""}`;
-  $("#meta").title = (st.models || []).map((m) => `${m.resting ? "⏸" : "●"} ${m.model}${m.resting ? ` — ${m.kind} until ${new Date(m.until).toLocaleTimeString()}` : ""}`).join("\n");
+  { const sc = $("#scope"); if (sc) { const f = String(state.session?.title || "").startsWith("⏰") && state.session.workspace ? state.session.workspace : st.workspace; sc.innerHTML = `${ico("folder")} ${esc(f.split("/").filter(Boolean).pop() || "/")}`; sc.title = `Files are written only inside ${f}`; } }
+  $("#meta").innerHTML = `${ico("folder")} ${esc(st.workspace.split("/").filter(Boolean).pop() || "/")} · ${esc(active)}${active !== st.model ? ` (backup; ${esc(st.model)} is resting)` : ""}`;
+  $("#meta").title = `Workspace: ${st.workspace}\n` + (st.models || []).map((m) => `${m.resting ? "⏸" : "●"} ${m.model}${m.resting ? ` — ${m.kind} until ${new Date(m.until).toLocaleTimeString()}` : ""}`).join("\n");
   const b = $("#banner");
   if (!st.hasKey) { b.style.display = "block"; b.innerHTML = 'No API key yet. <button class="link" onclick="openSettings()">Open Settings</button> and paste your OpenRouter key.'; }
   else if (st.modelProblem) { b.style.display = "block"; b.innerHTML = `${st.modelProblem.reason ? esc(st.modelProblem.reason) + "." : `The model <b>${esc(st.modelProblem.model)}</b> is not available any more.`} ${(st.models || []).some((m) => !m.resting && m.model !== st.modelProblem.model) ? "Tasks are running on a backup model." : "Tasks will fail."} <button class="link" onclick="openSettings()">Open Settings</button> and pick another.${st.modelProblem.suggestions?.length ? ` Free models with tool use: ${st.modelProblem.suggestions.map(esc).join(", ")}.` : ""}`; }
@@ -987,7 +1002,7 @@ function openRunOn(anchor) {
     const info = engineInfo(e); const list = accs.filter((a) => a.engine === e);
     return `<div class="grp"><span>${esc(ENGINE_META[e].name)}</span><span>${info.available ? "" : esc(info.problem || "not installed")}</span></div>` +
       list.map((a) => `<button class="opt ${e === curE && a.id === curA ? "on" : ""}" role="menuitemradio" data-e="${e}" data-a="${a.id}" ${info.available ? "" : "disabled"}><span class="dot ${a.check?.state || "unknown"}"></span>${esc(a.label)}${a.default ? ` <span class="pill def">default</span>` : ""}<span class="s">${esc(a.check ? STATE_TEXT[a.check.state] || "" : "")}</span></button>`).join("");
-  }).join("") + `<div class="foot"><button class="opt" data-manage>◉ Manage accounts…</button></div>`;
+  }).join("") + `<div class="foot"><button class="opt" data-manage>${ico("user")} Manage accounts…</button></div>`;
   p.addEventListener("click", (ev) => {
     ev.stopPropagation();
     const o = ev.target.closest("button.opt"); if (!o || o.disabled) return;
@@ -1290,7 +1305,7 @@ function renderSessions() {
   rerendering = true;
   $("#sessions").innerHTML = visible.slice(0, 200).map((s) => `<div class="item sess ${state.session?.id === s.id ? "active" : ""}" data-id="${s.id}" title="${esc(s.title)}">${renaming === s.id
     ? `<input data-rename="${s.id}" value="${esc(s.title)}" maxlength="120">`
-    : `<span class="t">${s.pinned ? "📌 " : ""}${(st.waiting || []).includes(s.id) ? '<span class="waitmark" title="Waiting for you: an approval or a question">● </span>' : st.running.includes(s.id) ? "◐ " : st.background?.includes(s.id) ? '<span title="Sub-agents are still working in the background; you can keep talking to it">◑ </span>' : ""}${esc(s.title)}${s.workspace && s.workspace !== st.workspace ? `<span class="ftag" title="Started in ${esc(s.workspace)}${s.automation ? " (a scheduled run keeps its folder)" : "; sending a message moves it to the current folder"}">${esc(s.workspace.split("/").filter(Boolean).pop() || "/")}</span>` : ""}</span><button class="dots" data-menu="${s.id}" aria-label="Task actions">⋯</button>`}</div>`).join("")
+    : `<span class="t">${s.pinned ? `<span title="Pinned">${ico("pin")}</span> ` : ""}${(st.waiting || []).includes(s.id) ? '<span class="tmark wait waitmark" title="Waiting for you: an approval or a question"></span>' : st.running.includes(s.id) ? '<span class="tmark run" title="Running"></span>' : st.background?.includes(s.id) ? '<span class="tmark bg" title="Sub-agents are still working in the background; you can keep talking to it"></span>' : ""}${esc(s.title)}${s.workspace && s.workspace !== st.workspace ? `<span class="ftag" title="Started in ${esc(s.workspace)}${s.automation ? " (a scheduled run keeps its folder)" : "; sending a message moves it to the current folder"}">${esc(s.workspace.split("/").filter(Boolean).pop() || "/")}</span>` : ""}</span><button class="dots" data-menu="${s.id}" aria-label="Task actions">⋯</button>`}</div>`).join("")
     || `<div class="small" style="padding:0 8px">${q ? "no matching tasks" : "none yet"}</div>`;
   rerendering = false;
   const inp = $("#sessions [data-rename]");
@@ -1546,7 +1561,7 @@ async function follow(res, { onUser } = {}) {
 async function finishRun({ mode, completed, reason }) {
   setBusy(false);
   if (completed && mode === "plan") {
-    const el = add(`<div class="actions"><button class="primary">▶ Run this plan</button><span class="small">switches to Agent mode</span></div>`, "card");
+    const el = add(`<div class="actions"><button class="primary">${ico("play")} Run this plan</button><span class="small">switches to Agent mode</span></div>`, "card");
     el.querySelector("button").onclick = () => { el.remove(); setMode("agent"); send("The plan looks good. Carry it out now, step by step.", "agent"); };
   }
   if (desktop && document.hidden && reason !== "not_running") desktop.notify("WorkMate", completed ? "Task finished" : "Task stopped");
