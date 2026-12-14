@@ -643,6 +643,18 @@ export function translate(id, e, st, emit) {
  * The engine driver: runs one turn of a task on an engine. The run kernel (src/run.js) has already added the user's
  * message and records what changes; this returns the outcome and never emits "done" or "changes".
  */
+/** An engine tool call that carries its whole task list, as WorkMate's todos; null for any other call. Antigravity
+ * (agy 1.5, over ACP) keeps its list with update_steps {steps: [{title, status: pending|in_progress|done}]} (345 calls
+ * in the owner's runs by 2026-12-14, none shown); OpenCode's todowrite takes {todos: [{content, status}]}. */
+export function todosFromEngineTool(name, args) {
+  const n = String(name || "").toLowerCase();
+  const list = n === "update_steps" ? args?.steps : n === "todowrite" || n === "todo_write" ? args?.todos : null;
+  if (!Array.isArray(list) || !list.length) return null;
+  const status = (x) => (["completed", "done", "complete"].includes(x) ? "completed" : ["in_progress", "active", "running"].includes(x) ? "in_progress" : "pending");
+  const todos = list.filter((t) => t && typeof t === "object").map((t) => ({ content: String(t.title ?? t.content ?? t.description ?? "").slice(0, 500), status: status(String(t.status || "").toLowerCase()) })).filter((t) => t.content);
+  return todos.length ? todos.slice(0, 100) : null;
+}
+
 export async function runEngineTurn({ engine, session, text: prompt, mode = "agent", config = {}, emit = () => {}, signal, persist = () => {}, account = null, accountEnv = {}, approve = null, ask = null, workmateTools = null, recorder = null, note = null }) {
   const run = resolveCommand(engine, config);
   if (!run) {
@@ -862,6 +874,9 @@ export async function runEngineTurn({ engine, session, text: prompt, mode = "age
   const bridged = new Set();
   const engineEmit = (ev) => {
     if (ev.type === "tool_call" && isBridgeToolName(ev.name)) { bridged.add(ev.id); return; }
+    // An engine's own task list is shown and kept with the task, like WorkMate's todo_write (a reload showed none).
+    if (ev.type === "tool_call") { const todos = todosFromEngineTool(ev.name, ev.args); if (todos) { emit(ev); ev = { type: "todos", todos }; } }
+    if (ev.type === "todos" && Array.isArray(ev.todos)) session.todos = ev.todos;
     if (host && ev.type === "tool_call" && ev.name === "subagent") host.subCalls.push({ id: ev.id, description: String(ev.args?.description || ""), prompt: ev.args?.prompt, agent: ev.args?.agent, background: ev.args?.background === true });
     if ((ev.type === "tool_result" || ev.type === "tool_info") && bridged.has(ev.id)) return;
     emit(ev);

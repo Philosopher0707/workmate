@@ -34,6 +34,7 @@ test("Claude Code engine: its tools, text and task list reach the UI; the next m
   assert.deepEqual(events.filter((e) => e.type === "tool_call").map((e) => e.name), ["Read", "TodoWrite"]);
   assert.equal(events.find((e) => e.type === "tool_result").output, "1\thello");
   assert.deepEqual(events.find((e) => e.type === "todos").todos.map((t) => t.status), ["completed", "in_progress"]);
+  assert.deepEqual(getSession(s.id).todos.map((t) => t.status), ["completed", "in_progress"], "an engine's task list is kept with the task (a reload showed none)");
   assert.match(events.filter((e) => e.type === "text").map((e) => e.delta).join(""), /hello \(default\)/, "Agent mode: Claude asks before acting");
   assert.deepEqual(getSession(s.id).engineSession, { engine: "claude", account: "claude:system", id: "sess-123", upto: 2 });
   const c1 = call("fake-claude-call.json");
