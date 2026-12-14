@@ -1,0 +1,488 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>WorkMate Interface Upgrade</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: a long spec page; each mockup is a real-size app frame inside its own scroll box. */
+:root {
+  --bg: #f6f6f3; --side: #efeee9; --panel: #ffffff; --ink: #1c1c1a; --muted: #6b6a64; --line: #e3e2dc;
+  --accent: #2f6fde; --accent-soft: #e8effd; --on-accent: #ffffff;
+  --plan: #a8650f; --plan-soft: #fbf0de; --ask: #5b6472; --ask-soft: #eceef1;
+  --ok: #1f8a4c; --ok-soft: #e3f3e9; --bad: #c0392b; --bad-soft: #fbe6e3; --code: #f1f0ec;
+  --shadow: 0 1px 2px rgba(28,28,26,.06), 0 6px 20px rgba(28,28,26,.06);
+  --f-ui: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", sans-serif;
+  --f-doc: "IBM Plex Sans", -apple-system, "Segoe UI", sans-serif;
+  --f-mono: "JetBrains Mono", ui-monospace, Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #161615; --side: #1c1c1a; --panel: #232321; --ink: #ecebe6; --muted: #9c9b94; --line: #34332f;
+  --accent: #7aa5ff; --accent-soft: #1e2a42; --on-accent: #0e1220;
+  --plan: #e7ac55; --plan-soft: #3a2d18; --ask: #a9b2c0; --ask-soft: #2a2d33;
+  --ok: #4cc27f; --ok-soft: #173325; --bad: #ff7a6b; --bad-soft: #3d1f1b; --code: #2b2b28;
+  --shadow: 0 1px 2px rgba(0,0,0,.4), 0 8px 24px rgba(0,0,0,.35); color-scheme: dark; } }
+:root[data-theme="dark"] {
+  --bg: #161615; --side: #1c1c1a; --panel: #232321; --ink: #ecebe6; --muted: #9c9b94; --line: #34332f;
+  --accent: #7aa5ff; --accent-soft: #1e2a42; --on-accent: #0e1220;
+  --plan: #e7ac55; --plan-soft: #3a2d18; --ask: #a9b2c0; --ask-soft: #2a2d33;
+  --ok: #4cc27f; --ok-soft: #173325; --bad: #ff7a6b; --bad-soft: #3d1f1b; --code: #2b2b28;
+  --shadow: 0 1px 2px rgba(0,0,0,.4), 0 8px 24px rgba(0,0,0,.35); color-scheme: dark; }
+
+* { box-sizing: border-box; }
+body { background: var(--bg); color: var(--ink); font: 16px/1.6 var(--f-doc); }
+.page { max-width: 1180px; margin: 0 auto; padding-block: 48px 96px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
+  display: grid; gap: 72px; }
+section { display: grid; gap: 20px; min-width: 0; }
+.eyebrow { font: 500 12px/1 var(--f-mono); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+h1 { font: 700 clamp(32px, 5vw, 52px)/1.08 var(--f-doc); letter-spacing: -.02em; margin: 0; text-wrap: balance; }
+h2 { font: 600 28px/1.2 var(--f-doc); letter-spacing: -.01em; margin: 0; text-wrap: balance; }
+h3 { font: 600 18px/1.3 var(--f-doc); margin: 0; }
+p { margin: 0; max-width: 68ch; }
+.lede { font-size: 19px; color: var(--muted); max-width: 62ch; }
+code, .mono { font-family: var(--f-mono); font-size: .86em; }
+code { background: var(--code); padding: 1px 5px; border-radius: 4px; }
+a { color: var(--accent); }
+
+header.hero { display: grid; gap: 18px; }
+.meta { display: flex; flex-wrap: wrap; gap: 8px 20px; font: 13px/1.4 var(--f-mono); color: var(--muted); }
+
+/* findings */
+.findings { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 12px; }
+.finding { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 16px 18px; display: grid; gap: 8px; align-content: start; min-width: 0; }
+.finding .top { display: flex; gap: 10px; align-items: center; }
+.finding h3 { font-size: 16px; }
+.finding p { font-size: 14.5px; color: var(--muted); }
+.sev { font: 500 11px/1 var(--f-mono); padding: 4px 7px; border-radius: 5px; text-transform: uppercase; letter-spacing: .05em; white-space: nowrap; }
+.sev.high { background: var(--bad-soft); color: var(--bad); }
+.sev.med { background: var(--plan-soft); color: var(--plan); }
+.sev.low { background: var(--ask-soft); color: var(--ask); }
+
+.before { border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: var(--panel); }
+.before img { display: block; width: 100%; }
+figure { margin: 0; display: grid; gap: 10px; min-width: 0; }
+figcaption { font-size: 14px; color: var(--muted); }
+
+/* ---------- app mockup ---------- */
+.scroller { overflow-x: auto; border-radius: 12px; }
+.app { width: 1180px; height: 720px; display: grid; grid-template-columns: 256px 1fr; background: var(--bg);
+  border: 1px solid var(--line); border-radius: 12px; overflow: hidden; font: 13.5px/1.45 var(--f-ui); color: var(--ink); box-shadow: var(--shadow); }
+.app.run { grid-template-columns: 256px 1fr; }
+.ico { width: 16px; height: 16px; flex: none; stroke: currentColor; fill: none; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.side { background: var(--side); border-right: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; }
+.side .brand { display: flex; align-items: center; gap: 8px; padding: 14px 14px 10px; font-weight: 650; font-size: 15px; }
+.side .brand .sp { flex: 1; }
+.ibtn { width: 28px; height: 28px; display: grid; place-items: center; border-radius: 7px; color: var(--muted); border: 0; background: none; cursor: pointer; }
+.ibtn:hover { background: var(--line); color: var(--ink); }
+.newtask { margin: 0 12px 10px; display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 8px; background: var(--panel); border: 1px solid var(--line); font-weight: 550; cursor: pointer; }
+.kbd { margin-left: auto; font: 11px/1 var(--f-mono); color: var(--muted); border: 1px solid var(--line); border-radius: 4px; padding: 3px 5px; background: var(--side); }
+.search { margin: 0 12px 6px; display: flex; align-items: center; gap: 8px; padding: 6px 10px; color: var(--muted); border-radius: 8px; }
+.tasks { flex: 1; overflow: hidden; padding: 0 8px; }
+.grp { font: 600 11px/1 var(--f-ui); color: var(--muted); letter-spacing: .06em; text-transform: uppercase; padding: 14px 8px 6px; }
+.trow { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 7px; min-height: 32px; }
+.trow .t { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.trow .tag { font: 11px/1 var(--f-mono); color: var(--muted); }
+.trow.on { background: var(--panel); box-shadow: 0 0 0 1px var(--line); }
+.dot { width: 8px; height: 8px; border-radius: 50%; flex: none; background: var(--line); }
+.dot.run { background: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); animation: pulse 1.6s ease-in-out infinite; }
+.dot.ok { background: var(--ok); } .dot.wait { background: var(--plan); } .dot.err { background: var(--bad); }
+@keyframes pulse { 50% { box-shadow: 0 0 0 5px transparent; } }
+.autorow { margin: 4px 8px; padding: 8px; border-radius: 7px; display: flex; gap: 8px; align-items: center; color: var(--muted); }
+.side .foot { border-top: 1px solid var(--line); padding: 10px 12px; display: grid; gap: 8px; }
+.wsbtn { display: flex; align-items: center; gap: 8px; padding: 7px 8px; border-radius: 8px; cursor: pointer; }
+.wsbtn:hover { background: var(--line); }
+.wsbtn .n { font-weight: 550; }
+.wsbtn .s { color: var(--muted); font-size: 12px; }
+.health { display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--muted); padding: 0 8px; }
+
+.main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.bar { height: 48px; display: flex; align-items: center; gap: 10px; padding: 0 16px; border-bottom: 1px solid var(--line); }
+.chip { display: inline-flex; align-items: center; gap: 6px; padding: 4px 9px; border-radius: 7px; border: 1px solid var(--line); background: var(--panel); font-size: 12.5px; white-space: nowrap; cursor: pointer; }
+.chip.ghost { background: none; border-color: transparent; color: var(--muted); }
+.chip.ghost:hover { background: var(--panel); border-color: var(--line); color: var(--ink); }
+.bar .title { font-weight: 600; font-size: 14px; }
+.bar .sp { flex: 1; }
+.pill { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; padding: 3px 9px; border-radius: 999px; font-variant-numeric: tabular-nums; }
+.pill.run { background: var(--accent-soft); color: var(--accent); }
+.btn { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border-radius: 7px; border: 1px solid var(--line); background: var(--panel); font: 550 13px/1.2 var(--f-ui); color: var(--ink); cursor: pointer; }
+.btn.primary { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
+.btn.danger { color: var(--bad); }
+
+.stage { flex: 1; overflow: hidden; display: flex; flex-direction: column; align-items: center; padding: 0 24px; min-height: 0; }
+.empty { margin-top: 92px; width: 100%; max-width: 720px; display: grid; gap: 18px; }
+.empty h4 { font: 650 24px/1.2 var(--f-ui); margin: 0; letter-spacing: -.01em; }
+.empty .sub { color: var(--muted); }
+.sugg { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.sg { display: grid; grid-template-columns: 28px 1fr; gap: 4px 10px; padding: 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); cursor: pointer; }
+.sg:hover { border-color: var(--accent); }
+.sg .ic { grid-row: span 2; width: 28px; height: 28px; border-radius: 7px; display: grid; place-items: center; background: var(--accent-soft); color: var(--accent); }
+.sg .ic.plan { background: var(--plan-soft); color: var(--plan); }
+.sg .h { font-weight: 550; }
+.sg .m { font-size: 12px; color: var(--muted); }
+
+.composer { width: 100%; max-width: 760px; margin: auto 0 18px; background: var(--panel); border: 1px solid var(--line); border-radius: 14px; box-shadow: var(--shadow); }
+.composer.plan { border-color: color-mix(in srgb, var(--plan) 55%, var(--line)); }
+.composer .ta { padding: 14px 16px 6px; min-height: 64px; color: var(--muted); }
+.composer .ta.filled { color: var(--ink); }
+.tools { display: flex; align-items: center; gap: 6px; padding: 8px 10px 10px; }
+.seg { display: inline-flex; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 2px; }
+.seg span { padding: 3px 10px; border-radius: 6px; font-size: 12.5px; color: var(--muted); cursor: pointer; }
+.seg span.on { background: var(--panel); color: var(--ink); box-shadow: 0 1px 2px rgba(0,0,0,.12); font-weight: 550; }
+.seg span.on.plan { color: var(--plan); }
+.tools .sp { flex: 1; }
+.send { width: 34px; height: 34px; border-radius: 9px; display: grid; place-items: center; background: var(--accent); color: var(--on-accent); border: 0; }
+.send.stop { background: var(--ink); color: var(--bg); }
+.hint { font-size: 12px; color: var(--muted); padding: 0 16px 10px; display: flex; gap: 6px; align-items: center; }
+.hint b { color: var(--ink); font-weight: 550; }
+
+/* run view */
+.thread { width: 100%; max-width: 760px; padding-top: 20px; display: grid; gap: 14px; overflow: hidden; align-content: start; flex: 1; min-height: 0; }
+.msg-user { justify-self: end; max-width: 80%; background: var(--accent-soft); padding: 10px 14px; border-radius: 12px 12px 4px 12px; }
+.answer { line-height: 1.55; }
+.steps { border-left: 2px solid var(--line); margin-left: 7px; padding-left: 16px; display: grid; gap: 2px; }
+.step { position: relative; display: grid; grid-template-columns: 18px 1fr auto auto; gap: 8px; align-items: center; padding: 5px 0; }
+.step::before { content: ""; position: absolute; left: -22px; top: 12px; width: 10px; height: 10px; border-radius: 50%; background: var(--panel); border: 2px solid var(--ok); }
+.step.live::before { border-color: var(--accent); background: var(--accent); }
+.step.wait::before { border-color: var(--plan); background: var(--plan); }
+.step .what b { font-weight: 550; }
+.step .what .mono { color: var(--muted); }
+.who { font: 11px/1 var(--f-mono); color: var(--muted); border: 1px solid var(--line); border-radius: 5px; padding: 3px 6px; white-space: nowrap; }
+.who.you { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 35%, var(--line)); }
+.dur { font: 11.5px/1 var(--f-mono); color: var(--muted); font-variant-numeric: tabular-nums; width: 42px; text-align: right; }
+.sub { border: 1px solid var(--line); border-radius: 10px; background: var(--panel); padding: 10px 12px; display: grid; gap: 6px; }
+.sub .hd { display: flex; align-items: center; gap: 8px; }
+.sub .hd .sp { flex: 1; }
+.sub .ln { font-size: 12.5px; color: var(--muted); font-family: var(--f-mono); }
+
+.approve { width: 100%; max-width: 760px; margin-top: 10px; border: 1px solid color-mix(in srgb, var(--plan) 50%, var(--line)); background: var(--panel); border-radius: 12px; overflow: hidden; box-shadow: var(--shadow); }
+.approve .hd { display: flex; gap: 10px; align-items: center; padding: 10px 14px; background: var(--plan-soft); }
+.approve .hd b { font-weight: 600; }
+.approve .hd .sp { flex: 1; }
+.diff { font: 12px/1.6 var(--f-mono); padding: 8px 14px; background: var(--code); }
+.diff .a { color: var(--ok); } .diff .r { color: var(--bad); }
+.approve .act { display: flex; gap: 8px; padding: 10px 14px; flex-wrap: wrap; align-items: center; }
+.approve .act .sp { flex: 1; }
+.approve .act .k { font: 11px/1 var(--f-mono); opacity: .7; margin-left: 4px; }
+.ctxmeter { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
+.ctxmeter i { display: block; width: 56px; height: 4px; border-radius: 4px; background: var(--line); position: relative; overflow: hidden; }
+.ctxmeter i::after { content: ""; position: absolute; inset: 0 62% 0 0; background: var(--accent); }
+
+/* sheet mockup */
+.sheetwrap { width: 1180px; height: 520px; position: relative; background: var(--bg); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; font: 13.5px/1.45 var(--f-ui); box-shadow: var(--shadow); }
+.sheetwrap::before { content: ""; position: absolute; inset: 0; background: color-mix(in srgb, var(--ink) 18%, transparent); }
+.sheet { position: absolute; left: 50%; top: 40px; transform: translateX(-50%); width: 760px; background: var(--panel); border-radius: 14px; border: 1px solid var(--line); box-shadow: var(--shadow); display: grid; grid-template-columns: 190px 1fr; height: 440px; overflow: hidden; }
+.sheet nav { background: var(--side); border-right: 1px solid var(--line); padding: 14px 8px; display: grid; gap: 2px; align-content: start; }
+.sheet nav .h { font-weight: 650; padding: 0 8px 10px; }
+.sheet nav span { display: flex; gap: 8px; align-items: center; padding: 7px 8px; border-radius: 7px; color: var(--muted); }
+.sheet nav span.on { background: var(--panel); color: var(--ink); box-shadow: 0 0 0 1px var(--line); }
+.sheet nav span .n { margin-left: auto; font: 11px/1 var(--f-mono); }
+.sheet .body { padding: 18px 20px; display: grid; gap: 10px; align-content: start; }
+.sheet .body .top { display: flex; align-items: center; }
+.sheet .body .top h5 { margin: 0; font-size: 16px; flex: 1; }
+.skrow { display: grid; grid-template-columns: 1fr auto; gap: 2px 12px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 9px; align-items: center; }
+.skrow .d { grid-column: 1; font-size: 12.5px; color: var(--muted); }
+.skrow .sw { grid-row: span 2; width: 34px; height: 20px; border-radius: 999px; background: var(--accent); position: relative; }
+.skrow .sw::after { content: ""; position: absolute; right: 2px; top: 2px; width: 16px; height: 16px; border-radius: 50%; background: var(--on-accent); }
+.skrow .sw.off { background: var(--line); } .skrow .sw.off::after { right: auto; left: 2px; background: var(--panel); }
+
+/* tokens */
+.tokens { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 10px; }
+.tok { border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: var(--panel); }
+.tok .sw { height: 56px; border-bottom: 1px solid var(--line); }
+.tok .l { padding: 8px 10px; display: grid; gap: 2px; }
+.tok .l b { font-size: 13.5px; font-weight: 600; }
+.tok .l span { font: 11.5px/1.4 var(--f-mono); color: var(--muted); }
+.typescale { display: grid; gap: 10px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 18px 20px; font-family: var(--f-ui); }
+.ts { display: grid; grid-template-columns: 130px 1fr; gap: 16px; align-items: baseline; }
+.ts .lab { font: 12px/1.3 var(--f-mono); color: var(--muted); }
+
+table { width: 100%; border-collapse: collapse; font-size: 14.5px; }
+th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { font: 500 12px/1.3 var(--f-mono); color: var(--muted); text-transform: uppercase; letter-spacing: .05em; }
+td:first-child { white-space: nowrap; font-weight: 600; }
+.tablewrap { overflow-x: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; }
+
+.two { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 16px 18px; display: grid; gap: 8px; align-content: start; min-width: 0; }
+.card ul { margin: 0; padding-left: 18px; display: grid; gap: 6px; font-size: 14.5px; }
+.note { font-size: 14px; color: var(--muted); }
+@media (max-width: 760px) { .two { grid-template-columns: 1fr; } .ts { grid-template-columns: 1fr; gap: 2px; } }
+@media (prefers-reduced-motion: reduce) { .dot.run { animation: none; } }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+</style>
+</head><body>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></symbol>
+  <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></symbol>
+  <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+  <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></symbol>
+  <symbol id="i-list" viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></symbol>
+  <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3 4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6z"/></symbol>
+  <symbol id="i-cpu" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="2"/><path d="M9 9h6v6H9zM9 2v3M15 2v3M9 19v3M15 19v3M2 9h3M2 15h3M19 9h3M19 15h3"/></symbol>
+  <symbol id="i-arrow-up" viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7"/></symbol>
+  <symbol id="i-square" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor"/></symbol>
+  <symbol id="i-file" viewBox="0 0 24 24"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6"/></symbol>
+  <symbol id="i-pencil" viewBox="0 0 24 24"><path d="M17 3a2.8 2.8 0 0 1 4 4L7.5 20.5 2 22l1.5-5.5z"/></symbol>
+  <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></symbol>
+  <symbol id="i-chart" viewBox="0 0 24 24"><path d="M3 3v18h18"/><path d="m7 15 4-4 3 3 5-6"/></symbol>
+  <symbol id="i-slides" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M12 16v4M8 20h8"/></symbol>
+  <symbol id="i-terminal" viewBox="0 0 24 24"><path d="m4 17 6-6-6-6M12 19h8"/></symbol>
+  <symbol id="i-users" viewBox="0 0 24 24"><circle cx="9" cy="8" r="4"/><path d="M2 21a7 7 0 0 1 14 0M16 4a4 4 0 0 1 0 8M22 21a7 7 0 0 0-4-6.3"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
+  <symbol id="i-chev" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+  <symbol id="i-paperclip" viewBox="0 0 24 24"><path d="m21 11-8.5 8.5a5 5 0 0 1-7-7L14 4a3.5 3.5 0 0 1 5 5l-8.5 8.5a2 2 0 0 1-3-3L15 7"/></symbol>
+  <symbol id="i-plug" viewBox="0 0 24 24"><path d="M9 2v6M15 2v6M6 8h12v4a6 6 0 0 1-12 0zM12 18v4"/></symbol>
+  <symbol id="i-book" viewBox="0 0 24 24"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20V3H6.5A2.5 2.5 0 0 0 4 5.5z"/><path d="M4 19.5A2.5 2.5 0 0 0 6.5 22H20v-5"/></symbol>
+  <symbol id="i-msg" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></symbol>
+  <symbol id="i-brain" viewBox="0 0 24 24"><path d="M9 4a3 3 0 0 0-3 3 3 3 0 0 0-2 5 3 3 0 0 0 2 5 3 3 0 0 0 6 1V5a3 3 0 0 0-3-1zM15 4a3 3 0 0 1 3 3 3 3 0 0 1 2 5 3 3 0 0 1-2 5 3 3 0 0 1-6 1"/></symbol>
+  <symbol id="i-sparkle" viewBox="0 0 24 24"><path d="M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5 18 18M6 18l2.5-2.5M15.5 8.5 18 6"/></symbol>
+</svg>
+
+<div class="page">
+
+<header class="hero">
+  <div class="eyebrow">Design proposal · WorkMate v0.3 → v0.4</div>
+  <h1>WorkMate interface upgrade</h1>
+  <p class="lede">The engine underneath WorkMate is strong. The screen in front of it has grown one feature at a time, and it now shows settings, status and tasks with the same weight. This proposal reorganises the screen around the one thing you do most: give it a task and watch it work.</p>
+  <div class="meta"><span>2026-12-14</span><span>based on main @ e9a6bda</span><span>public/index.html · 1,939 lines</span><span>design data: UI UX Pro Max</span></div>
+</header>
+
+<section>
+  <div class="eyebrow">1 · What the screen looks like today</div>
+  <h2>Today: everything is visible, nothing is in front</h2>
+  <figure>
+    <div class="before"><img src="before.png" alt="Current WorkMate home screen: a sidebar with Tasks, Automations, Connectors, Skills, Channels, Memory and Problems sections, a full file path in the top bar, and a composer with five differently styled controls."></div>
+    <figcaption>Current home screen at 1440 × 900, light theme, fresh profile. Captured from a local run on a throwaway profile.</figcaption>
+  </figure>
+  <div class="findings">
+    <div class="finding"><div class="top"><span class="sev high">High</span><h3>Sidebar is a settings page</h3></div><p>Seven sections share one column: Tasks, Automations, Connectors, Skills (each with a "disable" link), Channels, Memory and Problems. Your task list, the thing you open daily, gets the same weight as Slack being off.</p></div>
+    <div class="finding"><div class="top"><span class="sev high">High</span><h3>No sidebar on a narrow window</h3></div><p>Below 720 px wide, the sidebar is hidden (<code>aside { display: none }</code>) and no button brings it back. A half-screen window loses tasks, settings and accounts.</p></div>
+    <div class="finding"><div class="top"><span class="sev med">Medium</span><h3>Composer controls don't match</h3></div><p>Five controls in four styles: a segmented switch, a native select, an emoji label, two pill menus. Send sits alone on a second row. Engine and model are two menus but you think of them as one choice.</p></div>
+    <div class="finding"><div class="top"><span class="sev med">Medium</span><h3>Mode consequences are hidden</h3></div><p>"Agent does it, Plan proposes first, Ask only talks" is one grey line in the empty state. Once you start typing it is gone, and nothing on the composer says what the chosen mode will do.</p></div>
+    <div class="finding"><div class="top"><span class="sev med">Medium</span><h3>Full path in the top bar</h3></div><p>The top bar prints the whole workspace path (about 90 characters here). The folder name is what you recognise; the path belongs in a tooltip.</p></div>
+    <div class="finding"><div class="top"><span class="sev low">Low</span><h3>Emoji used as icons</h3></div><p>Emoji and symbol characters (folder, lock, ◉, ⚙) stand in for icons on 7 lines of <code>index.html</code>. They render differently by OS, ignore the theme colours and can't be sized with the text.</p></div>
+    <div class="finding"><div class="top"><span class="sev low">Low</span><h3>Buttons that look like links</h3></div><p>Accounts, Settings, add, disable, brief now, What it sees and Activity are all small blue text, so main actions and minor ones look the same, and the small text makes them small to click.</p></div>
+    <div class="finding"><div class="top"><span class="sev low">Low</span><h3>No app icon in the tab</h3></div><p>The page asks for <code>/favicon.ico</code> and gets a 404 (browser console). Small thing, but visible in every browser tab and in the history list.</p></div>
+  </div>
+</section>
+
+<section>
+  <div class="eyebrow">2 · New home</div>
+  <h2>Tasks own the sidebar; the composer says what will happen</h2>
+  <p>The sidebar keeps only tasks, grouped by state (Running, Needs you, Today, Earlier), with automations collapsed to one line. Skills, connectors, channels and memory move into one Workspace sheet, opened from the workspace button at the bottom. Problems become a single health line that turns red when something needs you.</p>
+  <div class="scroller"><div class="app" role="img" aria-label="Mockup of the redesigned WorkMate home screen">
+    <aside class="side">
+      <div class="brand">WorkMate<span class="sp"></span><button class="ibtn" title="Search tasks (⌘K)"><svg class="ico"><use href="#i-search"/></svg></button><button class="ibtn" title="Settings (⌘,)"><svg class="ico"><use href="#i-gear"/></svg></button></div>
+      <div class="newtask"><svg class="ico"><use href="#i-plus"/></svg>New task<span class="kbd">⌘N</span></div>
+      <div class="tasks">
+        <div class="grp">Running</div>
+        <div class="trow"><span class="dot run"></span><span class="t">Summarise Q4 invoices into report.md</span><span class="tag">2m</span></div>
+        <div class="grp">Needs you</div>
+        <div class="trow"><span class="dot wait"></span><span class="t">Plan: migrate notes to the new vault</span><span class="tag">plan</span></div>
+        <div class="grp">Today</div>
+        <div class="trow"><span class="dot ok"></span><span class="t">Research local TTS options for Hindi</span><span class="tag">claude</span></div>
+        <div class="trow"><span class="dot ok"></span><span class="t">Chart CSV trends in sales/</span><span class="tag"></span></div>
+        <div class="trow"><span class="dot err"></span><span class="t">Fix failing tests in data-scientist</span><span class="tag">codex</span></div>
+        <div class="grp">Earlier</div>
+        <div class="trow"><span class="dot ok"></span><span class="t">6-slide deck from meeting notes</span><span class="tag"></span></div>
+        <div class="trow"><span class="dot ok"></span><span class="t">Clean up Downloads folder</span><span class="tag"></span></div>
+        <div class="autorow"><svg class="ico"><use href="#i-clock"/></svg><span>2 automations · next Mon 09:00</span></div>
+      </div>
+      <div class="foot">
+        <div class="wsbtn"><svg class="ico"><use href="#i-folder"/></svg><div><div class="n">ws</div><div class="s">4 skills · 0 connectors · memory empty</div></div></div>
+        <div class="health"><span class="dot ok"></span>All clear · no problems in 3 days</div>
+      </div>
+    </aside>
+    <div class="main">
+      <div class="bar"><span class="chip" title="/private/tmp/…/scratchpad/ws"><svg class="ico"><use href="#i-folder"/></svg>ws</span><span class="sp"></span><span class="chip ghost"><svg class="ico"><use href="#i-eye"/></svg>What it sees</span><span class="chip ghost"><svg class="ico"><use href="#i-list"/></svg>Activity</span></div>
+      <div class="stage">
+        <div class="empty">
+          <h4>What should we get done?</h4>
+          <div class="sub">Pick a start or describe your own. WorkMate asks before it changes anything.</div>
+          <div class="sugg">
+            <div class="sg"><span class="ic"><svg class="ico"><use href="#i-globe"/></svg></span><span class="h">Research options and write a cited report</span><span class="m">Agent · uses web search</span></div>
+            <div class="sg"><span class="ic"><svg class="ico"><use href="#i-chart"/></svg></span><span class="h">Analyse the CSV files here and chart trends</span><span class="m">Agent · data-analysis skill</span></div>
+            <div class="sg"><span class="ic"><svg class="ico"><use href="#i-slides"/></svg></span><span class="h">Make a 6-slide deck from my notes</span><span class="m">Agent · html-slides skill</span></div>
+            <div class="sg"><span class="ic plan"><svg class="ico"><use href="#i-clock"/></svg></span><span class="h">Every Monday at 9, summarise last week</span><span class="m">Creates an automation</span></div>
+          </div>
+        </div>
+        <div class="composer">
+          <div class="ta">Describe a task…</div>
+          <div class="tools">
+            <div class="seg"><span class="on">Agent</span><span>Plan</span><span>Ask</span></div>
+            <span class="chip"><svg class="ico"><use href="#i-shield"/></svg>Asks before changes<svg class="ico"><use href="#i-chev"/></svg></span>
+            <button class="ibtn" title="Attach files"><svg class="ico"><use href="#i-paperclip"/></svg></button>
+            <span class="sp"></span>
+            <span class="chip"><svg class="ico"><use href="#i-cpu"/></svg>WorkMate · gpt-4o-mini<svg class="ico"><use href="#i-chev"/></svg></span>
+            <button class="send" title="Send (Enter)"><svg class="ico"><use href="#i-arrow-up"/></svg></button>
+          </div>
+          <div class="hint"><b>Agent</b> can read and change files in <b>ws</b>, and asks before each change. <span class="kbd">/</span> for commands</div>
+        </div>
+      </div>
+    </div>
+  </div></div>
+  <div class="two">
+    <div class="card"><h3>Composer rules</h3><ul>
+      <li>One row, one chip style. Left side: how it works (mode, permission, attach). Right side: who does it (engine and model, one picker) and Send.</li>
+      <li>A hint line under the input always says what the chosen mode will do, in words. It updates when you switch mode or permission.</li>
+      <li>Plan mode tints the composer border amber, so you can tell at a glance that nothing will be written.</li>
+      <li>Send becomes Stop (same spot, same size) while a task runs.</li>
+    </ul></div>
+    <div class="card"><h3>Sidebar rules</h3><ul>
+      <li>Group by what the task needs from you, not by date alone. "Needs you" sits right under "Running".</li>
+      <li>Status lives in the dot: blue pulsing = running, amber = waiting on you, green = done, red = failed. The dot is never the only signal; the group name says it too.</li>
+      <li>Engine tag on the right (claude, codex) only when it isn't WorkMate's own loop.</li>
+      <li>Under 720 px the sidebar becomes a drawer behind a menu button, instead of disappearing.</li>
+    </ul></div>
+  </div>
+</section>
+
+<section>
+  <div class="eyebrow">3 · Task running</div>
+  <h2>Steps read as a timeline; approvals dock above the composer</h2>
+  <p>Every step shows what it did, on what, who allowed it and how long it took. When WorkMate needs your yes, the request docks right above the composer with the actual diff and keyboard keys, so you never scroll to find it.</p>
+  <div class="scroller"><div class="app run" role="img" aria-label="Mockup of a running WorkMate task with a step timeline and an approval request">
+    <aside class="side">
+      <div class="brand">WorkMate<span class="sp"></span><button class="ibtn"><svg class="ico"><use href="#i-search"/></svg></button><button class="ibtn"><svg class="ico"><use href="#i-gear"/></svg></button></div>
+      <div class="newtask"><svg class="ico"><use href="#i-plus"/></svg>New task<span class="kbd">⌘N</span></div>
+      <div class="tasks">
+        <div class="grp">Running</div>
+        <div class="trow on"><span class="dot wait"></span><span class="t">Summarise Q4 invoices into report.md</span><span class="tag">2m</span></div>
+        <div class="grp">Today</div>
+        <div class="trow"><span class="dot ok"></span><span class="t">Research local TTS options for Hindi</span><span class="tag">claude</span></div>
+        <div class="trow"><span class="dot ok"></span><span class="t">Chart CSV trends in sales/</span><span class="tag"></span></div>
+        <div class="trow"><span class="dot err"></span><span class="t">Fix failing tests in data-scientist</span><span class="tag">codex</span></div>
+      </div>
+      <div class="foot">
+        <div class="wsbtn"><svg class="ico"><use href="#i-folder"/></svg><div><div class="n">finance</div><div class="s">4 skills · 1 connector · 12 memories</div></div></div>
+        <div class="health"><span class="dot ok"></span>All clear</div>
+      </div>
+    </aside>
+    <div class="main">
+      <div class="bar">
+        <span class="title">Summarise Q4 invoices into report.md</span>
+        <span class="pill run"><span class="dot run"></span>Waiting for you · turn 4 · 1m 52s · $0.03</span>
+        <span class="sp"></span>
+        <span class="ctxmeter" title="Context used: 38% of budget">context<i></i></span>
+        <span class="chip ghost"><svg class="ico"><use href="#i-eye"/></svg>What it sees</span>
+        <span class="chip ghost"><svg class="ico"><use href="#i-list"/></svg>Activity</span>
+      </div>
+      <div class="stage">
+        <div class="thread">
+          <div class="msg-user">Read the invoices in q4/ and write report.md with totals per client and anything overdue.</div>
+          <div class="steps">
+            <div class="step"><svg class="ico"><use href="#i-search"/></svg><span class="what"><b>Listed</b> <span class="mono">q4/ · 38 files</span></span><span class="who">auto · read</span><span class="dur">0.1s</span></div>
+            <div class="step"><svg class="ico"><use href="#i-file"/></svg><span class="what"><b>Read</b> <span class="mono">38 PDFs, 214 pages</span></span><span class="who">auto · read</span><span class="dur">41s</span></div>
+            <div class="step"><svg class="ico"><use href="#i-terminal"/></svg><span class="what"><b>Ran</b> <span class="mono">python totals.py</span></span><span class="who you">you · once</span><span class="dur">3.2s</span></div>
+            <div class="step wait"><svg class="ico"><use href="#i-pencil"/></svg><span class="what"><b>Wants to write</b> <span class="mono">report.md</span></span><span class="who">waiting</span><span class="dur">—</span></div>
+          </div>
+          <div class="sub">
+            <div class="hd"><svg class="ico"><use href="#i-users"/></svg><b>Sub-agent: check overdue dates</b><span class="sp"></span><span class="pill" style="background:var(--ok-soft);color:var(--ok)"><svg class="ico" style="width:12px;height:12px"><use href="#i-check"/></svg>done · 6 steps · 18s</span></div>
+            <div class="ln">Returned: 3 invoices overdue (Mehta & Co 41 days, Arora Traders 17 days, Nexa 9 days)</div>
+          </div>
+        </div>
+        <div class="approve" role="group" aria-label="Approval request">
+          <div class="hd"><svg class="ico" style="color:var(--plan)"><use href="#i-pencil"/></svg><b>Create report.md</b><span class="note" style="font-size:12.5px">new file · 46 lines · inside finance</span><span class="sp"></span><span class="chip ghost">Show full diff</span></div>
+          <div class="diff"><div class="a">+ # Q4 invoices: totals by client</div><div class="a">+ | Client | Invoices | Total (₹) | Overdue |</div><div class="a">+ | Mehta &amp; Co | 9 | 4,18,600 | 1 (41 days) |</div></div>
+          <div class="act"><button class="btn primary">Allow once<span class="k">Y</span></button><button class="btn">Always allow writes in finance<span class="k">A</span></button><span class="sp"></span><button class="btn danger">Deny<span class="k">N</span></button></div>
+        </div>
+        <div class="composer" style="margin-top:10px">
+          <div class="ta">Add a note for WorkMate while it works…</div>
+          <div class="tools"><div class="seg"><span class="on">Agent</span><span>Plan</span><span>Ask</span></div><span class="chip"><svg class="ico"><use href="#i-shield"/></svg>Asks before changes<svg class="ico"><use href="#i-chev"/></svg></span><span class="sp"></span><span class="chip"><svg class="ico"><use href="#i-cpu"/></svg>WorkMate · gpt-4o-mini</span><button class="send stop" title="Stop (Esc)"><svg class="ico"><use href="#i-square"/></svg></button></div>
+        </div>
+      </div>
+    </div>
+  </div></div>
+  <div class="two">
+    <div class="card"><h3>Who allowed it, always visible</h3><p class="note">WorkMate already records who allowed each step. The redesign makes it a fixed column: <span class="mono">auto · read</span> for what runs without asking, <span class="mono">you · once</span> or <span class="mono">you · always</span> in green for your approvals, <span class="mono">rule</span> for an "always allow" chip. Clicking a chip takes the permission back.</p></div>
+    <div class="card"><h3>One status line</h3><p class="note">State, turn, time and cost sit in one pill next to the title, with digits that don't jump as they change. The context meter replaces the separate bar and turns amber above 80%, which matches the existing <code>.meter.warn</code> threshold.</p></div>
+  </div>
+</section>
+
+<section>
+  <div class="eyebrow">4 · Workspace sheet</div>
+  <h2>One place for what the agent can use</h2>
+  <p>Skills, connectors, channels and memory are about the workspace, not about a single task. They move to a sheet with a side list and plain switches, opened from the workspace button. Accounts and spend limits stay in Settings.</p>
+  <div class="scroller"><div class="sheetwrap" role="img" aria-label="Mockup of the Workspace sheet showing skills with on/off switches">
+    <div class="sheet">
+      <nav><div class="h">Workspace · ws</div>
+        <span class="on"><svg class="ico"><use href="#i-sparkle"/></svg>Skills<span class="n">4</span></span>
+        <span><svg class="ico"><use href="#i-plug"/></svg>Connectors<span class="n">0</span></span>
+        <span><svg class="ico"><use href="#i-msg"/></svg>Channels<span class="n">off</span></span>
+        <span><svg class="ico"><use href="#i-brain"/></svg>Memory<span class="n">0</span></span>
+        <span><svg class="ico"><use href="#i-clock"/></svg>Automations<span class="n">2</span></span>
+      </nav>
+      <div class="body">
+        <div class="top"><h5>Skills</h5><button class="btn"><svg class="ico"><use href="#i-plus"/></svg>New skill</button></div>
+        <div class="skrow"><b>data-analysis</b><span class="sw"></span><span class="d">Built in · loads pandas-style analysis and charts</span></div>
+        <div class="skrow"><b>deep-research</b><span class="sw"></span><span class="d">Built in · multi-source search with citations</span></div>
+        <div class="skrow"><b>html-slides</b><span class="sw"></span><span class="d">Built in · builds a slide deck as one HTML file</span></div>
+        <div class="skrow"><b>skill-creator</b><span class="sw off"></span><span class="d">Built in · off for this workspace</span></div>
+      </div>
+    </div>
+  </div></div>
+</section>
+
+<section>
+  <div class="eyebrow">5 · Visual system</div>
+  <h2>Keep the warm neutrals, add meaning to colour</h2>
+  <p>WorkMate's current warm-grey ground and blue accent already work in both themes, so they stay. The changes: one amber for "waiting on you / Plan", a slate for Ask, soft tints for each, and an SVG icon set instead of emoji. The swatches below switch with your theme.</p>
+  <div class="tokens">
+    <div class="tok"><div class="sw" style="background:var(--bg)"></div><div class="l"><b>Ground</b><span>--bg · #f6f6f3 / #161615</span></div></div>
+    <div class="tok"><div class="sw" style="background:var(--side)"></div><div class="l"><b>Sidebar</b><span>--side · #efeee9 / #1c1c1a</span></div></div>
+    <div class="tok"><div class="sw" style="background:var(--panel)"></div><div class="l"><b>Panel</b><span>--panel · #ffffff / #232321</span></div></div>
+    <div class="tok"><div class="sw" style="background:var(--accent)"></div><div class="l"><b>Agent · action</b><span>--accent · #2f6fde / #7aa5ff</span></div></div>
+    <div class="tok"><div class="sw" style="background:var(--plan)"></div><div class="l"><b>Plan · needs you</b><span>--plan · #a8650f / #e7ac55</span></div></div>
+    <div class="tok"><div class="sw" style="background:var(--ask)"></div><div class="l"><b>Ask</b><span>--ask · #5b6472 / #a9b2c0</span></div></div>
+    <div class="tok"><div class="sw" style="background:var(--ok)"></div><div class="l"><b>Done · allowed</b><span>--ok · #1f8a4c / #4cc27f</span></div></div>
+    <div class="tok"><div class="sw" style="background:var(--bad)"></div><div class="l"><b>Failed · deny</b><span>--bad · #c0392b / #ff7a6b</span></div></div>
+  </div>
+  <div class="typescale">
+    <div class="ts"><span class="lab">Title · 24 / 650</span><span style="font-size:24px;font-weight:650;letter-spacing:-.01em">What should we get done?</span></div>
+    <div class="ts"><span class="lab">Task title · 14 / 600</span><span style="font-size:14px;font-weight:600">Summarise Q4 invoices into report.md</span></div>
+    <div class="ts"><span class="lab">Body · 13.5 / 400</span><span style="font-size:13.5px">Read the invoices in q4/ and write report.md with totals per client.</span></div>
+    <div class="ts"><span class="lab">Label · 11 / 600 caps</span><span style="font-size:11px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)">Needs you</span></div>
+    <div class="ts"><span class="lab">Mono · 12 JetBrains</span><span style="font:12px var(--f-mono);color:var(--muted)">python totals.py · 3.2s · auto · read</span></div>
+  </div>
+  <p class="note">Type: the Mac system font (SF Pro) for the interface, since WorkMate is a macOS app and SF matches the window chrome. JetBrains Mono for paths, commands, diffs and numbers. Spacing on a 4 px grid; radius 7 px for controls, 10–14 px for cards and the composer.</p>
+</section>
+
+<section>
+  <div class="eyebrow">6 · Building it</div>
+  <h2>Five small slices, each shippable on its own</h2>
+  <p>Each slice is one PR, passes the existing <code>npm test</code> and <code>ui-check-*</code> scripts, gets one new browser check, and ships through <code>scripts/deploy-local.sh</code>. Nothing in the engine, run kernel or event schema changes.</p>
+  <div class="tablewrap"><table>
+    <thead><tr><th>Slice</th><th>What changes</th><th>Check that proves it</th></tr></thead>
+    <tbody>
+      <tr><td>1 · Tokens and icons</td><td>Add amber, slate and soft-tint tokens; inline SVG icon sprite replaces the 7 emoji; app favicon.</td><td>Test fails if <code>index.html</code> contains an emoji icon; favicon returns 200; screenshot in both themes.</td></tr>
+      <tr><td>2 · Composer</td><td>One toolbar row; engine and model in one picker; permission chip; hint line per mode; Send turns into Stop.</td><td>New <code>ui-check-composer.mjs</code>: switch each mode, read the hint, tab through every control with the keyboard.</td></tr>
+      <tr><td>3 · Sidebar and Workspace sheet</td><td>Tasks grouped by state; automations one line; skills, connectors, channels, memory move to the sheet; health line.</td><td>Existing skill toggle and connector checks pointed at the sheet still pass; running task appears under Running.</td></tr>
+      <tr><td>4 · Run view</td><td>Step timeline with the "allowed by" column; approval docked above composer with Y / A / N keys.</td><td>Approval flow driven by keyboard only in a real browser; <code>live-smoke.mjs</code> and <code>session-audit.mjs</code> clean.</td></tr>
+      <tr><td>5 · Narrow window</td><td>Sidebar becomes a drawer behind a menu button under 720 px.</td><td>Browser check at 390 px and 700 px: menu opens the drawer, no sideways scroll.</td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<section>
+  <div class="eyebrow">7 · Where the advice came from</div>
+  <div class="two">
+    <div class="card"><h3>Used from UI UX Pro Max</h3><ul>
+      <li>Design-system generator (<span class="mono">scripts/search.py --design-system</span>): dark-theme guidance for developer tools, Inter or system type, and its pre-delivery checklist (no emoji icons, visible focus, 150–300 ms hover, reduced motion, contrast 4.5:1).</li>
+      <li>Colour dataset (<span class="mono">data/colors.csv</span>, "Developer Tool / IDE"): a "run green" for success, and a muted foreground for secondary text.</li>
+      <li>Typography dataset: JetBrains Mono for code with a plain sans for the interface.</li>
+    </ul></div>
+    <div class="card"><h3>Where I went another way</h3><ul>
+      <li>The generator picked an "App Store landing page" layout. WorkMate is a working app, not a marketing page, so I didn't use that.</li>
+      <li>It suggested dark mode as the default. WorkMate already follows the Mac's theme, which is better for an app used all day, so that stays.</li>
+      <li>It suggested Inter. On a Mac app, the system font matches the window and costs nothing to load.</li>
+      <li>Its orange call-to-action colour is dropped. Amber here means "needs you", and a second warm colour would blur that.</li>
+    </ul></div>
+  </div>
+</section>
+
+</div>
+</body></html>

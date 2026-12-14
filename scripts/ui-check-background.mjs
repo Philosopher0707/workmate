@@ -32,7 +32,7 @@ try {
   check("the turn ended while the sub-agent works: input free, card working", await b.evaluate(`[state.busy, document.querySelector('.srow .sstat').textContent]`), [false, "working"]);
   check("the task says it goes on in the background", await b.evaluate(`/in the background\\. You can keep talking/.test(document.querySelector('#log').textContent)`), true);
   await b.evaluate(`refresh()`); await sleep(400);
-  check("sidebar marks the task as working in the background", await b.evaluate(`/◑/.test(document.querySelector('#sessions').textContent)`), true);
+  check("sidebar marks the task as working in the background", await b.evaluate(`!!document.querySelector('#sessions .tmark.bg')`), true);
   const sub = await b.evaluate(`document.querySelector('.srow').dataset.sub`);
   w = new BrowserSession({ headless: true, profileDir: path.join(root, "profile-w") });
   await w.navigate(`${base}/?task=${encodeURIComponent(s.id)}&sub=${encodeURIComponent(sub)}`);
@@ -46,7 +46,7 @@ try {
   await until(`document.querySelectorAll('.runsum').length === 2`);
   check("the next message is answered with the report", await b.evaluate(`[...document.querySelectorAll('.msg.assistant')].at(-1).textContent.includes('30 bytes')`), true);
   await sleep(6500); await b.evaluate(`refresh()`); await sleep(400);
-  check("nothing left in the background: the mark is gone", await b.evaluate(`/◑/.test(document.querySelector('#sessions').textContent)`), false);
+  check("nothing left in the background: the mark is gone", await b.evaluate(`!!document.querySelector('#sessions .tmark.bg')`), false);
   await b.navigate(srv.url); await sleep(800); await b.evaluate(`openSession(${JSON.stringify(s.id)})`);
   await until(`document.querySelectorAll('.srow').length === 1`);
   check("after a reload the card is there from the kept record", await b.evaluate(`document.querySelector('.srow .sstat').textContent`), "done");

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // WorkMate command line.
-//   workmate serve [--workspace DIR] [--port N] [--no-mcp] [--no-channels] [--open] [--ready-json]
+//   workmate serve [--workspace DIR] [--port N] [--no-mcp] [--no-channels] [--no-scheduler] [--open] [--ready-json]
 //   workmate run "task" [--workspace DIR] [--mode agent|plan|ask] [--yes] [--no-mcp]
 import path from "node:path";
 import readline from "node:readline/promises";
@@ -14,7 +14,7 @@ import { logEvent } from "../src/log.js";
 
 function parseArgs(argv) {
   const out = { _: [] };
-  const flags = { "--no-mcp": ["mcp", false], "--no-channels": ["channels", false], "--yes": ["yes", true], "-y": ["yes", true], "--open": ["open", true], "--ready-json": ["readyJson", true] };
+  const flags = { "--no-mcp": ["mcp", false], "--no-channels": ["channels", false], "--no-scheduler": ["scheduler", false], "--yes": ["yes", true], "-y": ["yes", true], "--open": ["open", true], "--ready-json": ["readyJson", true] };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (flags[a]) out[flags[a][0]] = flags[a][1];
@@ -25,7 +25,7 @@ function parseArgs(argv) {
 }
 
 const USAGE = `usage:
-  workmate serve [--workspace DIR] [--port N] [--no-mcp] [--no-channels] [--open] [--ready-json]
+  workmate serve [--workspace DIR] [--port N] [--no-mcp] [--no-channels] [--no-scheduler] [--open] [--ready-json]
   workmate run "task" [--workspace DIR] [--mode agent|plan|ask] [--yes] [--no-mcp]
 
 environment: OPENROUTER_API_KEY (or WORKMATE_API_KEY), WORKMATE_MODEL, WORKMATE_API_BASE,
@@ -41,13 +41,14 @@ async function main() {
     // A crash leaves a line in the log before the desktop shell restarts the daemon.
     process.on("unhandledRejection", (err) => logEvent("warn", "unhandled_rejection", { message: String(err?.stack || err).slice(0, 1500) }));
     process.on("uncaughtException", (err) => { logEvent("error", "daemon_crash", { message: String(err?.stack || err).slice(0, 1500) }); process.exit(1); });
-    const srv = await startServer({ workspace, config, port: Number(args.port ?? 4317), mcp: args.mcp !== false, channels: args.channels !== false });
+    const srv = await startServer({ workspace, config, port: Number(args.port ?? 4317), mcp: args.mcp !== false, channels: args.channels !== false, scheduler: args.scheduler !== false });
     if (args.readyJson) {
       // Machine-readable handshake for the desktop shell, which owns this process.
       process.stdout.write(JSON.stringify({ ready: true, url: srv.url, port: srv.port, token: srv.token }) + "\n");
     } else {
       console.log(`WorkMate is running at ${srv.url}`);
       console.log(`workspace: ${workspace}\nmodel: ${config.model}${config.apiKey ? "" : "\nwarning: no API key set (OPENROUTER_API_KEY, or Settings in the app)"}`);
+      if (args.scheduler === false) console.log("scheduler: off (no automations, morning brief or engine updates)");
     }
     if (args.open) spawn("open", [srv.url], { stdio: "ignore", detached: true }).unref();
     let stopping = false;

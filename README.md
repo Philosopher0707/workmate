@@ -56,6 +56,7 @@ or, without packaging, `npm run desktop` from the project root. Open **Settings*
 
 ```bash
 node bin/workmate.js serve --workspace ~/some/project --open
+node bin/workmate.js serve --workspace /tmp/x --port 4290 --no-mcp --no-channels --no-scheduler   # a preview: no automations, brief or engine updates
 ```
 
 **One-off from the terminal:**
