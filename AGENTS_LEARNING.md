@@ -985,3 +985,11 @@ remove the file a test checks before it runs.
   [checked: test/ui-tokens-icons.test.js "browser checks assert on elements, not on emoji", scripts/ui-check-accounts.mjs]
 - Also: a pending approval is a sticky card with Y/A/N keys; it unpins when the run ends or its task stops waiting
   (answered in another window or on Telegram). [checked: scripts/ui-check-approval-keys.mjs]
+
+## 2026-12-14 · UI upgrade slice 5: a type selector hid a second element (aside hid the Activity panel)
+
+- What happened: the old narrow-window rule `@media (max-width: 720px) { aside { display: none } }` was meant for the
+  task sidebar, but the Activity panel is an `<aside>` too, so under 720 px Activity could not open either. Found while
+  turning the sidebar into a drawer.
+- Rule now: layout rules for one region target its id (`#side`), not an element type that other regions share.
+  [checked: scripts/ui-check-narrow.mjs "the Activity panel still opens in a narrow window"]

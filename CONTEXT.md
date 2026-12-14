@@ -4,10 +4,12 @@ The rounds before this rewrite (2026-11-09 … 2026-11-16) are in `knowledge/rou
 `knowledge/history-2026-11.md`; lessons with evidence are in `AGENTS_LEARNING.md`; the work plan is
 `plan/workflow.json` (`python3 scripts/workflow.py next`).
 
-## UI upgrade (2026-12-14, in progress)
+## UI upgrade (2026-12-14, all five slices built)
 
 Design: `knowledge/design-2026-12-14/workmate-redesign.html` (open in a browser; also a private claude.ai artifact).
-Five slices as graph nodes `ui-s1-tokens-icons` … `ui-s5-narrow`, one PR each, deployed with `scripts/deploy-local.sh`.
+Five slices as graph nodes `ui-s1-tokens-icons` … `ui-s5-narrow`, PRs #2-#6, deployed with `scripts/deploy-local.sh`.
+Browser checks added: ui-check-icons, -composer, -sidebar, -approval-keys, -narrow. Not built from the design: skill
+switches (still enable/disable links), one merged engine+model picker (grouped instead), suggestion cards with icons.
 Checkpoint before it: tag `checkpoint/2026-12-14/main-before-ui-upgrade`, app code copy in
 `desktop/dist/backup-2026-12-14-pre-ui/`. Emoji ratchet in `test/ui-tokens-icons.test.js` shrinks per slice.
 Preview servers: `serve --no-mcp --no-channels --no-scheduler` (else the daily engine-update job runs).
