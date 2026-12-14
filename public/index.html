@@ -79,7 +79,10 @@ main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
 .tool .ok { color: var(--ok); } .tool .bad { color: var(--bad); }
 .tool pre { white-space: pre-wrap; max-height: 240px; overflow: auto; background: var(--code); padding: 8px; border-radius: 6px; }
 .card { border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px; margin: 8px 0; }
-.approval { background: var(--warn-bg); } .question { background: var(--q-bg); }
+.approval { background: var(--warn-bg); }
+/* A pending approval stays in view at the bottom of the conversation until it is answered (design 2026-12-14). */
+.card.approval.pending { position: sticky; bottom: 0; z-index: 5; border: 1px solid color-mix(in srgb, var(--plan) 55%, var(--line)); box-shadow: 0 6px 24px rgba(0,0,0,.14), 0 24px 0 0 var(--bg); } /* the second shadow covers the log's bottom padding, so text does not show under the card */
+.card.approval button[data-key]::after { content: attr(data-key); margin-left: 7px; font: 11px/1 ui-monospace, Menlo, monospace; opacity: .7; border: 1px solid currentColor; border-radius: 4px; padding: 1px 4px; } .question { background: var(--q-bg); }
 .card pre { white-space: pre-wrap; max-height: 200px; overflow: auto; font-size: 12px; }
 .actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 6px; }
 .files a { display: inline-block; margin: 4px 8px 4px 0; padding: 6px 10px; border: 1px solid var(--line); border-radius: 8px; color: var(--accent); text-decoration: none; background: var(--panel); }
@@ -314,6 +317,19 @@ body.subview { display: block; height: 100vh; overflow: hidden; }
   <symbol id="i-msg" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></symbol>
   <symbol id="i-brain" viewBox="0 0 24 24"><path d="M12 5a3 3 0 0 0-5.6-1.5A3 3 0 0 0 4 8a3 3 0 0 0 0 6 3 3 0 0 0 3 4 3 3 0 0 0 5 1zM12 5a3 3 0 0 1 5.6-1.5A3 3 0 0 1 20 8a3 3 0 0 1 0 6 3 3 0 0 1-3 4 3 3 0 0 1-5 1z"/></symbol>
   <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 3 2 20h20zM12 10v4M12 17h.01"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></symbol>
+  <symbol id="i-box" viewBox="0 0 24 24"><path d="M21 8 12 3 3 8v8l9 5 9-5zM3 8l9 5 9-5M12 13v8"/></symbol>
+  <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></symbol>
+  <symbol id="i-image" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="m21 16-5-5-9 9"/></symbol>
+  <symbol id="i-file" viewBox="0 0 24 24"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6"/></symbol>
+  <symbol id="i-bot" viewBox="0 0 24 24"><rect x="4" y="8" width="16" height="12" rx="3"/><path d="M12 4v4M9 13h.01M15 13h.01M9 17h6"/></symbol>
+  <symbol id="i-thought" viewBox="0 0 24 24"><path d="M7 15a4 4 0 0 1-.6-8A5 5 0 0 1 16 6a4 4 0 0 1 1 8z"/><circle cx="6" cy="19" r="1.5"/></symbol>
+  <symbol id="i-mail" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></symbol>
+  <symbol id="i-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.7M12 17h.01"/></symbol>
+  <symbol id="i-pencil" viewBox="0 0 24 24"><path d="M17 3a2.8 2.8 0 0 1 4 4L7.5 20.5 2 22l1.5-5.5z"/></symbol>
+  <symbol id="i-switch" viewBox="0 0 24 24"><path d="M4 7h13l-3-3M20 17H7l3 3"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 24 24"><path d="M9 5v14M15 5v14"/></symbol>
   <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3 4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6z"/></symbol>
   <symbol id="i-send" viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7"/></symbol>
   <symbol id="i-stop" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor" stroke="none"/></symbol>
@@ -508,8 +524,8 @@ const isPrev = (p) => /\.(html?|svg|png|jpe?g|webp|gif|md|txt|json)$/i.test(p);
 const fileLink = (p) => {
   const u = fileUrl(p);
   const isImg = /\.(png|jpe?g|webp|gif)$/i.test(p);
-  const prevBtn = isPrev(p) ? ` <button class="link preview-btn" data-preview-path="${esc(p)}">👁 preview</button><div class="preview-box"></div>` : "";
-  return `<div class="file-item">${isImg ? `<a href="${u}" target="_blank" rel="noopener">🖼 ${esc(p)}<img src="${u}" alt=""></a>` : `<a href="${u}" target="_blank" rel="noopener">📄 ${esc(p)}</a>`}${prevBtn}</div>`;
+  const prevBtn = isPrev(p) ? ` <button class="link preview-btn" data-preview-path="${esc(p)}">${ico("eye")} preview</button><div class="preview-box"></div>` : "";
+  return `<div class="file-item">${isImg ? `<a href="${u}" target="_blank" rel="noopener">${ico("image")} ${esc(p)}<img src="${u}" alt=""></a>` : `<a href="${u}" target="_blank" rel="noopener">${ico("file")} ${esc(p)}</a>`}${prevBtn}</div>`;
 };
 
 // The log follows new output only while the reader is at the bottom: scrolling up to read stays put while the agent
@@ -641,7 +657,7 @@ function subCard(call, { engine, parallel, host } = {}) {
   if (c) return c;
   const el = document.createElement("div");
   el.className = "card subcard"; el.dataset.call = call;
-  el.innerHTML = `<div class="schead"><strong>🤖 ${engine ? `${esc(engine)}'s sub-agent` : "Sub-agents"}</strong><span class="small sprog"></span></div><div class="srows"></div>${engine ? `<div class="small">${esc(engine)} runs its sub-agents itself: what it reports is shown here; to stop one, stop the whole task.</div>` : ""}`;
+  el.innerHTML = `<div class="schead"><strong>${ico("bot")} ${engine ? `${esc(engine)}'s sub-agent` : "Sub-agents"}</strong><span class="small sprog"></span></div><div class="srows"></div>${engine ? `<div class="small">${esc(engine)} runs its sub-agents itself: what it reports is shown here; to stop one, stop the whole task.</div>` : ""}`;
   const anchor = [...document.querySelectorAll("#log .tool")].find((t) => t.dataset.id === call);
   if (anchor) anchor.after(el); else (host || $("#log")).appendChild(el);
   c = { el, rows: new Map(), engine, parallel };
@@ -718,7 +734,7 @@ function thinkingInto(host, text) {
   const pre = last?.matches("details.thinking") ? last.querySelector("pre") : null;
   if (pre) { if (pre.textContent.length < THINKING_MAX) pre.textContent = (pre.textContent + String(text || "")).slice(0, THINKING_MAX); return; }
   const d = document.createElement("details"); d.className = "thinking";
-  d.innerHTML = `<summary>💭 Thinking</summary><pre></pre>`;
+  d.innerHTML = `<summary>${ico("thought")} Thinking</summary><pre></pre>`;
   d.querySelector("pre").textContent = String(text || "").slice(0, THINKING_MAX);
   host.appendChild(d);
 }
@@ -765,13 +781,13 @@ function wmKind(m) {
 function wmNote(m, kind) {
   const text = Array.isArray(m.content) ? m.content.filter((p) => p.type === "text").map((p) => p.text).join("\n") : String(m.content || "");
   if (kind === "command") return add(`${esc(m.meta.typed)}<details class="small" style="margin-top:4px"><summary>expanded by WorkMate into this prompt</summary><pre style="white-space:pre-wrap">${esc(text)}</pre></details>`, "msg user");
-  const head = { claim_check: `🔎 WorkMate checked the answer: it named ${m.meta?.files ? `<code>${esc(m.meta.files)}</code>` : "files"}, which did not exist here, and asked the assistant to fix that.`, compaction: `📦 WorkMate summarized ${m.meta?.replaced ? `${esc(m.meta.replaced)} earlier messages` : "the earlier conversation"} to save room; the originals are archived${m.meta?.archive ? ` (${esc(m.meta.archive)})` : ""}.`, background_reports: "📬 Sub-agents working in the background finished; WorkMate passed their reports to the assistant.", observation: `🖼 WorkMate passed ${Array.isArray(m.content) ? m.content.filter((p) => p.type === "image_url").length : 0} screenshot(s) from a tool to the assistant.`, playbook_step: "▶ Playbook step, sent by WorkMate:" }[kind] || "⚙ Sent by WorkMate:";
+  const head = { claim_check: `${ico("search")} WorkMate checked the answer: it named ${m.meta?.files ? `<code>${esc(m.meta.files)}</code>` : "files"}, which did not exist here, and asked the assistant to fix that.`, compaction: `${ico("box")} WorkMate summarized ${m.meta?.replaced ? `${esc(m.meta.replaced)} earlier messages` : "the earlier conversation"} to save room; the originals are archived${m.meta?.archive ? ` (${esc(m.meta.archive)})` : ""}.`, background_reports: ico("mail") + " Sub-agents working in the background finished; WorkMate passed their reports to the assistant.", observation: `${ico("image")} WorkMate passed ${Array.isArray(m.content) ? m.content.filter((p) => p.type === "image_url").length : 0} screenshot(s) from a tool to the assistant.`, playbook_step: ico("play") + " Playbook step, sent by WorkMate:" }[kind] || `${ico("gear")} Sent by WorkMate:`;
   return add(`${head}<details><summary>Show what the assistant was sent</summary><pre>${esc(text)}</pre></details>`, "wmnote");
 }
 
 // One line under each run: how it ended, how long, how many calls and steps, tokens and cost.
 function runSummary(x, { host } = {}) {
-  const how = { completed: ["✓", "Finished", ""], error: ["✗", "Ended with an error", "bad"], aborted: ["■", "Stopped", "warn"], turn_limit: ["⏱", "Stopped at the turn limit", "warn"], stuck: ["↻", "Stopped: a step kept failing the same way", "warn"], interrupted: ["⚠", "Interrupted: WorkMate stopped while this ran", "bad"] }[x.reason] || ["•", esc(x.reason || "Ended"), ""];
+  const how = { completed: ["✓", "Finished", ""], error: ["✗", "Ended with an error", "bad"], aborted: ["■", "Stopped", "warn"], turn_limit: [ico("clock"), "Stopped at the turn limit", "warn"], stuck: ["↻", "Stopped: a step kept failing the same way", "warn"], interrupted: [ico("alert"), "Interrupted: WorkMate stopped while this ran", "bad"] }[x.reason] || ["•", esc(x.reason || "Ended"), ""];
   const tokens = num(x.input) + num(x.output) || num(x.tokens);
   x = { ...x, turns: num(x.turns), tools: num(x.tools), notes: num(x.notes) };
   const el = document.createElement("div");
@@ -823,17 +839,17 @@ const ACT_FILTERS = { all: () => true, decisions: (x) => ["approval", "question"
 function actLine(x) {
   const t = `<span class="t">${esc(new Date(x.at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" }))}</span>`;
   const tok = (a) => (a.input !== undefined ? ` · ${ktok(a.input)} in, ${ktok(a.output || 0)} out` : "");
-  if (x.k === "turn") return `${t}🧠 Model call ${esc(x.n)}${x.max ? ` of ${esc(x.max)}` : ""} · ${esc(x.model || "")}${x.served && x.served !== x.model ? ` (served as ${esc(x.served)})` : ""}${x.provider ? ` by ${esc(x.provider)}` : ""}${tok(x)}${x.cost !== undefined ? ` · ${money(x.cost)}` : ""}${x.ctx ? ` · carried ${ktok(x.ctx.chars)} of ${ktok(x.ctx.budget)} characters${x.ctx.omitted ? `, ${esc(x.ctx.omitted)} old output(s) left out` : ""}${x.ctx.memory?.length ? `, memory: ${esc(x.ctx.memory.join(", "))}` : ""}` : ""}${x.last ? " · asked for a final answer (last turn)" : ""}`;
+  if (x.k === "turn") return `${t}${ico("brain")} Model call ${esc(x.n)}${x.max ? ` of ${esc(x.max)}` : ""} · ${esc(x.model || "")}${x.served && x.served !== x.model ? ` (served as ${esc(x.served)})` : ""}${x.provider ? ` by ${esc(x.provider)}` : ""}${tok(x)}${x.cost !== undefined ? ` · ${money(x.cost)}` : ""}${x.ctx ? ` · carried ${ktok(x.ctx.chars)} of ${ktok(x.ctx.budget)} characters${x.ctx.omitted ? `, ${esc(x.ctx.omitted)} old output(s) left out` : ""}${x.ctx.memory?.length ? `, memory: ${esc(x.ctx.memory.join(", "))}` : ""}` : ""}${x.last ? " · asked for a final answer (last turn)" : ""}`;
   if (x.k === "tool") return `${t}${x.ok === false ? "✗" : x.ok ? "✓" : "◐"} ${describeTool(x.name, summaryArgs(x.args))}${gateChip(x.gate)}${infoChips(x)}${x.ms !== undefined ? ` <span class="small">${secs(x.ms)}</span>` : ""}${x.error ? `<div class="small">${esc(x.error)}</div>` : ""}`;
-  if (x.k === "approval") return `${t}🔐 Asked ${x.by === "rule" ? "the automation's permission list" : "you"} to allow <b>${esc(x.name)}</b>${x.args ? ` <code>${esc(clip(x.args, 80))}</code>` : ""}${x.who ? ` <span class="small">(asked by ${esc(x.who)})</span>` : ""} → ${esc(x.answer || "waiting")}`;
-  if (x.k === "question") return `${t}❓ Asked: ${esc(x.question)} → ${esc(x.answer ?? "waiting")}`;
-  if (x.k === "sub") return `${t}🤖 Sub-agent “${esc(x.description)}” · ${esc(STATUS_TEXT[x.status] || x.status)}${num(x.turns) ? ` · ${num(x.turns)} turn${num(x.turns) === 1 ? "" : "s"}` : ""}${x.tools !== undefined ? ` · ${num(x.tools)} step${num(x.tools) === 1 ? "" : "s"}` : ""}${x.ms ? ` · ${secs(x.ms)}` : ""}${x.usage && (x.usage.total || x.usage.input) ? ` · ${ktok(x.usage.total ?? num(x.usage.input) + num(x.usage.output))} tokens` : ""}${x.error ? ` · ${esc(x.error)}` : ""}`;
+  if (x.k === "approval") return `${t}${ico("lock")} Asked ${x.by === "rule" ? "the automation's permission list" : "you"} to allow <b>${esc(x.name)}</b>${x.args ? ` <code>${esc(clip(x.args, 80))}</code>` : ""}${x.who ? ` <span class="small">(asked by ${esc(x.who)})</span>` : ""} → ${esc(x.answer || "waiting")}`;
+  if (x.k === "question") return `${t}${ico("help")} Asked: ${esc(x.question)} → ${esc(x.answer ?? "waiting")}`;
+  if (x.k === "sub") return `${t}${ico("bot")} Sub-agent “${esc(x.description)}” · ${esc(STATUS_TEXT[x.status] || x.status)}${num(x.turns) ? ` · ${num(x.turns)} turn${num(x.turns) === 1 ? "" : "s"}` : ""}${x.tools !== undefined ? ` · ${num(x.tools)} step${num(x.tools) === 1 ? "" : "s"}` : ""}${x.ms ? ` · ${secs(x.ms)}` : ""}${x.usage && (x.usage.total || x.usage.input) ? ` · ${ktok(x.usage.total ?? num(x.usage.input) + num(x.usage.output))} tokens` : ""}${x.error ? ` · ${esc(x.error)}` : ""}`;
   if (x.k === "notice") return `${t}ⓘ ${esc(x.message)}`;
   if (x.k === "error") return `${t}✗ ${esc(x.message)}`;
-  if (x.k === "changes") return `${t}📝 Changed ${esc(x.files)} file(s)${x.commands ? `, ran ${esc(x.commands)} command(s)` : ""}`;
+  if (x.k === "changes") return `${t}${ico("pencil")} Changed ${esc(x.files)} file(s)${x.commands ? `, ran ${esc(x.commands)} command(s)` : ""}`;
   if (x.k === "decision") {
-    const d = { model_switch: () => `↪ WorkMate switched model: ${esc(x.from)} → ${esc(x.to)} (${esc(x.reason)})`, injection_signal: () => `🛡 WorkMate warned the assistant: output of ${esc(x.tool)} ${esc(x.signals)}`, unverified_claim: () => `🔎 WorkMate checked the answer: ${esc(x.files)} did not exist; asked for a fix`, compact_failed: () => `📦 Summarizing the earlier conversation failed: ${esc(x.message)}`, empty_tool_args: () => `⚠ The model sent ${esc(x.tools)} with no arguments (finish: ${esc(x.finishReason)})` }[x.kind];
-    return `${t}${d ? d() : `⚙ ${esc(x.kind)} ${esc(clip(JSON.stringify({ ...x, at: undefined, m: undefined, k: undefined, kind: undefined }), 160))}`}`;
+    const d = { model_switch: () => `${ico("switch")} WorkMate switched model: ${esc(x.from)} → ${esc(x.to)} (${esc(x.reason)})`, injection_signal: () => `${ico("shield")} WorkMate warned the assistant: output of ${esc(x.tool)} ${esc(x.signals)}`, unverified_claim: () => `${ico("search")} WorkMate checked the answer: ${esc(x.files)} did not exist; asked for a fix`, compact_failed: () => `${ico("box")} Summarizing the earlier conversation failed: ${esc(x.message)}`, empty_tool_args: () => `${ico("alert")} The model sent ${esc(x.tools)} with no arguments (finish: ${esc(x.finishReason)})` }[x.kind];
+    return `${t}${d ? d() : `${ico("gear")} ${esc(x.kind)} ${esc(clip(JSON.stringify({ ...x, at: undefined, m: undefined, k: undefined, kind: undefined }), 160))}`}`;
   }
   if (x.k === "end") return `${t}■ Run ${esc(x.reason)} · ${secs(x.ms)} · ${esc(x.turns)} model calls · ${esc(x.tools)} steps${x.input ? ` · ${ktok(num(x.input) + num(x.output))} tokens` : ""}${typeof x.cost === "number" ? ` · ${money(x.cost)}` : ""}`;
   return `${t}${esc(x.k)}`;
@@ -1002,27 +1018,28 @@ async function refresh() {
   const active = (st.models || []).find((m) => !m.resting)?.model || st.model;
   { const sc = $("#scope"); if (sc) { const f = String(state.session?.title || "").startsWith("⏰") && state.session.workspace ? state.session.workspace : st.workspace; sc.innerHTML = `${ico("folder")} ${esc(f.split("/").filter(Boolean).pop() || "/")}`; sc.title = `Files are written only inside ${f}`; } renderModeHint(); }
   $("#meta").innerHTML = `${ico("folder")} ${esc(st.workspace.split("/").filter(Boolean).pop() || "/")} · ${esc(active)}${active !== st.model ? ` (backup; ${esc(st.model)} is resting)` : ""}`;
-  $("#meta").title = `Workspace: ${st.workspace}\n` + (st.models || []).map((m) => `${m.resting ? "⏸" : "●"} ${m.model}${m.resting ? ` — ${m.kind} until ${new Date(m.until).toLocaleTimeString()}` : ""}`).join("\n");
+  $("#meta").title = `Workspace: ${st.workspace}\n` + (st.models || []).map((m) => `${m.resting ? "paused:" : "●"} ${m.model}${m.resting ? ` — ${m.kind} until ${new Date(m.until).toLocaleTimeString()}` : ""}`).join("\n");
   const b = $("#banner");
   if (!st.hasKey) { b.style.display = "block"; b.innerHTML = 'No API key yet. <button class="link" onclick="openSettings()">Open Settings</button> and paste your OpenRouter key.'; }
   else if (st.modelProblem) { b.style.display = "block"; b.innerHTML = `${st.modelProblem.reason ? esc(st.modelProblem.reason) + "." : `The model <b>${esc(st.modelProblem.model)}</b> is not available any more.`} ${(st.models || []).some((m) => !m.resting && m.model !== st.modelProblem.model) ? "Tasks are running on a backup model." : "Tasks will fail."} <button class="link" onclick="openSettings()">Open Settings</button> and pick another.${st.modelProblem.suggestions?.length ? ` Free models with tool use: ${st.modelProblem.suggestions.map(esc).join(", ")}.` : ""}`; }
   else b.style.display = "none";
   renderEngines(); // both task buttons: the engine/account AND the model (it once kept the previous task's model, 2026-12-02)
   renderSessions();
-  $("#autos").innerHTML = st.automations.map((a) => `<div class="item" title="${esc(a.prompt)}">${a.enabled ? "⏰" : "⏸"} ${esc(a.title)}<div class="small">${a.nextRunAt ? "next " + new Date(a.nextRunAt).toLocaleString() : "no next run"}${a.failStreak ? ` · <span class="error" title="failing since ${esc(a.failingSince || "")}${a.lastOkAt ? "; last good run " + esc(new Date(a.lastOkAt).toLocaleString()) : "; no good run recorded"}">⚠ failing ${a.failStreak} run${a.failStreak === 1 ? "" : "s"} in a row</span>` : a.lastOkAt ? ` · <span title="last good run ${esc(new Date(a.lastOkAt).toLocaleString())}">✓ ok</span>` : ""}${(() => { const f = (String(a.lastSummary || "").match(/^\s*(?:[-*•]\s*)?(?:\*\*)?(?:FAIL|FAILED|❌)\b.*$/gim) || []); return f.length ? ` · <span class="error" title="${esc(f.join("\n"))}">⚠ ${esc(f[0].replace(/\*\*/g, "").trim().slice(0, 70))}</span>` : ""; })()}${a.lastProblems ? ` · <span class="error" title="${esc((a.lastProblemSample || []).join("\n"))}">⚠ last run: ${a.lastProblems} step(s) failed or refused</span>` : ""} · <button class="link" data-run="${a.id}">run now</button> · <button class="link" data-notify="${a.id}" title="When to notify you about a run">alerts: ${esc(a.notify || "failures")}</button> · <button class="link" data-engine="${a.id}" title="Which agent does the work">on: ${esc(ENGINE_META[a.engine || "workmate"]?.name || a.engine || "WorkMate")}${a.effort ? ` (${esc(a.effort)})` : ""}</button> <button class="link" data-perm="${a.id}">permissions${(a.allowedTools || []).length ? ` (${esc(a.allowedTools.join(", "))})` : ""}</button> · <button class="link" data-del="${a.id}">delete</button></div></div>`).join("") || '<div class="small" style="padding:0 8px">none</div>';
+  $("#autos").innerHTML = st.automations.map((a) => `<div class="item" title="${esc(a.prompt)}">${a.enabled ? ico("clock") : ico("pause")} ${esc(a.title)}<div class="small">${a.nextRunAt ? "next " + new Date(a.nextRunAt).toLocaleString() : "no next run"}${a.failStreak ? ` · <span class="error" title="failing since ${esc(a.failingSince || "")}${a.lastOkAt ? "; last good run " + esc(new Date(a.lastOkAt).toLocaleString()) : "; no good run recorded"}">${ico("alert")} failing ${a.failStreak} run${a.failStreak === 1 ? "" : "s"} in a row</span>` : a.lastOkAt ? ` · <span title="last good run ${esc(new Date(a.lastOkAt).toLocaleString())}">✓ ok</span>` : ""}${(() => { const f = (String(a.lastSummary || "").match(/^\s*(?:[-*•]\s*)?(?:\*\*)?(?:FAIL|FAILED|❌)\b.*$/gim) || []); return f.length ? ` · <span class="error" title="${esc(f.join("\n"))}">${ico("alert")} ${esc(f[0].replace(/\*\*/g, "").trim().slice(0, 70))}</span>` : ""; })()}${a.lastProblems ? ` · <span class="error" title="${esc((a.lastProblemSample || []).join("\n"))}">${ico("alert")} last run: ${a.lastProblems} step(s) failed or refused</span>` : ""} · <button class="link" data-run="${a.id}">run now</button> · <button class="link" data-notify="${a.id}" title="When to notify you about a run">alerts: ${esc(a.notify || "failures")}</button> · <button class="link" data-engine="${a.id}" title="Which agent does the work">on: ${esc(ENGINE_META[a.engine || "workmate"]?.name || a.engine || "WorkMate")}${a.effort ? ` (${esc(a.effort)})` : ""}</button> <button class="link" data-perm="${a.id}">permissions${(a.allowedTools || []).length ? ` (${esc(a.allowedTools.join(", "))})` : ""}</button> · <button class="link" data-del="${a.id}">delete</button></div></div>`).join("") || '<div class="small" style="padding:0 8px">none</div>';
   $("#mcp").innerHTML = st.mcp.map((m) => `<div class="row-item" title="${esc(m.target)}${m.error ? "\n" + esc(m.error) : ""}"><span>${m.connected ? "●" : m.error ? '<span class="error">✗</span>' : "○"} ${esc(m.name)} <span class="small">${m.connected ? m.tools + " tools" : m.trusted ? (m.error ? "failed" : "off") : "not trusted"}</span></span>${m.trusted ? `<button class="link" data-untrust="${esc(m.name)}">untrust</button>` : `<button class="link" data-trust="${esc(m.name)}">Trust</button>`}</div>`).join("") || '<div class="small" style="padding:0 8px">none; ask WorkMate to add one</div>';
   $("#skills").innerHTML = st.skills.map((s) => `<div class="row-item" title="${esc(s.description)}"><span>${s.enabled ? "●" : "○"} ${esc(s.name)} <span class="small">${s.level}</span></span><button class="link" data-skill="${esc(s.name)}" data-on="${s.enabled ? 0 : 1}">${s.enabled ? "disable" : "enable"}</button></div>`).join("");
   const ch = st.settings.channels || {};
   renderWorkspaceSummary(st);
+  if (state.session && !(st.waiting || []).includes(state.session.id)) unpinApprovals();
   $("#channels").innerHTML = ["telegram", "slack"].map((n) => `<div style="padding:0 8px">${n === "telegram" ? "Telegram" : "Slack"}: ${esc(ch[n]?.status || "off")}</div>`).join("");
   getJson("/api/problems?limit=8").then(({ problems }) => {
     renderHealth(problems);
     const kinds = { run_error: "error", automation_end: "automation", model_retry: "retry", scheduler_error: "scheduler", automation_retry_scheduled: "retry later", audit: "audit" };
-    $("#problems").innerHTML = problems.map((p) => `<div class="item" title="${esc([p.title, p.message, p.error, p.sample, p.finding].filter(Boolean).join("\n"))}"><span class="${p.level === "error" ? "error" : ""}">${p.level === "error" ? "✗" : "⚠"}</span> ${new Date(p.at).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })} · ${esc(kinds[p.kind] || p.kind)}${p.title ? ` · ${esc(p.title.slice(0, 40))}` : ""}<div class="small">${esc(String(p.message || p.finding || p.sample || p.error || (p.outcome ? "outcome: " + p.outcome : "")).slice(0, 140))}</div></div>`).join("") || '<div style="padding:0 8px">none in the last 3 days</div>';
+    $("#problems").innerHTML = problems.map((p) => `<div class="item" title="${esc([p.title, p.message, p.error, p.sample, p.finding].filter(Boolean).join("\n"))}"><span class="${p.level === "error" ? "error" : ""}">${p.level === "error" ? "✗" : ico("alert")}</span> ${new Date(p.at).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })} · ${esc(kinds[p.kind] || p.kind)}${p.title ? ` · ${esc(p.title.slice(0, 40))}` : ""}<div class="small">${esc(String(p.message || p.finding || p.sample || p.error || (p.outcome ? "outcome: " + p.outcome : "")).slice(0, 140))}</div></div>`).join("") || '<div style="padding:0 8px">none in the last 3 days</div>';
   }).catch(() => {});
   const files = (await getJson("/api/memory/files").catch(() => ({ files: [] }))).files;
   state.memoryCount = files.length; renderWorkspaceSummary(st);
-  $("#memory").innerHTML = files.slice(0, 40).map((m) => `<div class="item small" data-mem-scope="${m.scope}" data-mem-name="${esc(m.name)}" title="${m.loaded ? "reaches the prompt now" : "not loaded into prompts"}${m.overLimit ? "; too long: the end is cut off" : ""}">${m.overLimit ? "⚠ " : ""}${m.scope} · ${esc(m.name)}${m.loaded ? "" : ' <span class="small">(older)</span>'}</div>`).join("") || '<div class="small" style="padding:0 8px">empty</div>';
+  $("#memory").innerHTML = files.slice(0, 40).map((m) => `<div class="item small" data-mem-scope="${m.scope}" data-mem-name="${esc(m.name)}" title="${m.loaded ? "reaches the prompt now" : "not loaded into prompts"}${m.overLimit ? "; too long: the end is cut off" : ""}">${m.overLimit ? ico("alert") + " " : ""}${m.scope} · ${esc(m.name)}${m.loaded ? "" : ' <span class="small">(older)</span>'}</div>`).join("") || '<div class="small" style="padding:0 8px">empty</div>';
 }
 
 // ---- Engines and accounts: Run on (composer) and the Accounts sheet ----
@@ -1164,7 +1181,7 @@ async function openModelPicker(anchor) {
     const all = cat?.models || [];
     const hits = all.filter((m) => (!q || `${m.id} ${m.name}`.toLowerCase().includes(q)) && (!filters.has("free") || m.free) && (!filters.has("reason") || m.efforts?.length));
     shown = hits.slice(0, LIMIT);
-    const tags = (m) => `${m.problem ? `<span class="tag" style="color:var(--danger,#c0392b)" title="${esc(`Refused on this account ${new Date(m.problem.at).toLocaleString()}: ${m.problem.reason}`)}">⚠ ${m.problem.kind === "limit" ? "limit hit" : "refused"}</span>` : ""}${m.free ? `<span class="tag free">Free</span>` : ""}${m.context ? `<span class="tag" title="Context window">${m.context >= 1e6 ? `${Math.round(m.context / 1e5) / 10}M` : `${Math.round(m.context / 1000)}k`}</span>` : ""}${m.efforts?.length ? `<span class="tag" title="Effort levels: ${esc(m.efforts.map((x) => EFFORT_NAME[x] || x).join(", "))}">${m.efforts.length} levels</span>` : ""}`;
+    const tags = (m) => `${m.problem ? `<span class="tag" style="color:var(--danger,#c0392b)" title="${esc(`Refused on this account ${new Date(m.problem.at).toLocaleString()}: ${m.problem.reason}`)}">${ico("alert")} ${m.problem.kind === "limit" ? "limit hit" : "refused"}</span>` : ""}${m.free ? `<span class="tag free">Free</span>` : ""}${m.context ? `<span class="tag" title="Context window">${m.context >= 1e6 ? `${Math.round(m.context / 1e5) / 10}M` : `${Math.round(m.context / 1000)}k`}</span>` : ""}${m.efforts?.length ? `<span class="tag" title="Effort levels: ${esc(m.efforts.map((x) => EFFORT_NAME[x] || x).join(", "))}">${m.efforts.length} levels</span>` : ""}`;
     const row = (m, i) => `<button class="mrow ${ch.model === m.id ? "on" : ""}" role="option" aria-selected="${ch.model === m.id}" data-i="${i}" data-id="${esc(m.id)}" title="${esc(m.description || m.id)}"><span class="ck">${ch.model === m.id ? "✓" : ""}</span><span class="nm">${esc(m.name)}</span><span class="tags">${tags(m)}</span><span class="id">${esc(m.id)}</span></button>`;
     const defRow = !q ? `<button class="mrow ${!ch.model ? "on" : ""}" role="option" aria-selected="${!ch.model}" data-id=""><span class="ck">${!ch.model ? "✓" : ""}</span><span class="nm">Default</span><span class="tags"></span><span class="id">${esc(def ? `${def} (from Settings or the engine)` : `${meta.name} picks its own`)}</span></button>` : "";
     const typed = q && !all.some((m) => m.id.toLowerCase() === q) ? `<button class="mrow" role="option" data-id="${esc(input.value.trim())}"><span class="ck">＋</span><span class="nm">Use “${esc(input.value.trim())}”</span><span class="tags"></span><span class="id">a model id ${esc(meta.name)} did not list</span></button>` : "";
@@ -1494,7 +1511,7 @@ document.addEventListener("click", (e) => {
     const p = btn.dataset.previewPath;
     const box = btn.nextElementSibling;
     if (box) {
-      if (box.innerHTML) { box.innerHTML = ""; btn.textContent = "👁 preview"; return; }
+      if (box.innerHTML) { box.innerHTML = ""; btn.innerHTML = `${ico("eye")} preview`; return; }
       btn.textContent = "✕ close";
       const u = fileUrl(p);
       if (/\.(png|jpe?g|webp|gif)$/i.test(p)) {
@@ -1534,8 +1551,8 @@ function renderChanges(sessionId, c, { placed = false } = {}) {
   else if (place?.after?.isConnected) place.after.after(el);
   const draw = (note = "") => {
     const left = c.files.filter((f) => !f.undone);
-    el.innerHTML = `<div class="row" style="justify-content:space-between"><strong>📝 ${c.files.length ? `Changed ${c.files.length} file(s)` : "No file changes recorded"} <span class="num"><span class="a">+${sum("added")}</span> <span class="r">−${sum("removed")}</span></span></strong>${left.length > 1 ? `<button data-undo-all>Undo all</button>` : ""}</div>
-      ${c.files.map((f) => `<div class="frow ${f.undone ? "undone" : ""}" data-path="${esc(f.path)}"><span>${{ created: "＋", modified: "✎", deleted: "－" }[f.status] || "✎"}</span><span class="p" title="${esc(f.path)}">${esc(f.path)}</span><span class="num">${f.big ? "large" : f.unknown ? `<span class="small" title="What it held before is not known (not in git, and no tool reported it): no diff or undo">earlier content unknown</span>` : `<span class="a">+${f.added}</span> <span class="r">−${f.removed}</span>`}</span>${f.big || f.unknown ? "" : `<button class="link" data-diff>diff</button>`}${f.undone ? `<span class="small">undone</span>` : f.unknown ? "" : `<button class="link" data-undo>undo</button>`}</div><div class="diffbox"></div>`).join("")}
+    el.innerHTML = `<div class="row" style="justify-content:space-between"><strong>${ico("pencil")} ${c.files.length ? `Changed ${c.files.length} file(s)` : "No file changes recorded"} <span class="num"><span class="a">+${sum("added")}</span> <span class="r">−${sum("removed")}</span></span></strong>${left.length > 1 ? `<button data-undo-all>Undo all</button>` : ""}</div>
+      ${c.files.map((f) => `<div class="frow ${f.undone ? "undone" : ""}" data-path="${esc(f.path)}"><span>${{ created: "＋", modified: ico("pencil"), deleted: "－" }[f.status] || ico("pencil")}</span><span class="p" title="${esc(f.path)}">${esc(f.path)}</span><span class="num">${f.big ? "large" : f.unknown ? `<span class="small" title="What it held before is not known (not in git, and no tool reported it): no diff or undo">earlier content unknown</span>` : `<span class="a">+${f.added}</span> <span class="r">−${f.removed}</span>`}</span>${f.big || f.unknown ? "" : `<button class="link" data-diff>diff</button>`}${f.undone ? `<span class="small">undone</span>` : f.unknown ? "" : `<button class="link" data-undo>undo</button>`}</div><div class="diffbox"></div>`).join("")}
       ${c.more ? `<div class="small" style="margin-top:6px">…and ${c.more} more changed file(s), not listed.</div>` : ""}
       ${c.commands.length ? `<div class="small" style="margin-top:6px">Also ran ${c.commands.length} shell command(s)${c.watched === false ? "; files they changed could not be looked for" : "; files they changed are listed above"}: ${c.commands.map((x) => `<code>${esc(x.slice(0, 80))}</code>`).join(", ")}</div>` : ""}
       ${c.watched === false ? `<div class="small" style="margin-top:6px">Only changes made through tools are listed: ${esc(c.unwatched || "the workspace could not be compared")}.</div>` : ""}
@@ -1656,6 +1673,7 @@ async function follow(res, { onUser } = {}) {
     }
   } catch { /* a broken stream: no "done" came, the caller reconnects */ }
   if (gen !== view.gen) return { mode, completed: false, reason: null };
+  unpinApprovals(0); // the run ended: nothing it asked can still be waiting
   runbarStop();
   // A sub-agent still working in the background after the turn stays live (its Stop, its updates).
   for (const c of subcards.values()) for (const r of c.rows.values()) if (r.live && !(r.d.background && ["queued", "running"].includes(r.d.status))) subRow(c, { sub: r.d.sub }, { live: false });
@@ -1722,9 +1740,10 @@ function showApproval(e) {
     : cmd ? String(cmd)
     : filePath ? `${filePath}${oldText !== undefined ? `\n\nreplace:\n${String(oldText).slice(0, 700)}\n\nwith:\n${String(newText ?? "").slice(0, 700)}` : newText !== undefined ? `\n\n${String(newText).slice(0, 1500)}` : ""}`
     : JSON.stringify(a, null, 1);
-  const el = add(`<div><strong>Allow ${esc(e.name)}?</strong></div>${e.name === "bash_unsandboxed" ? `<div class="error">⚠ Runs OUTSIDE the sandbox: it can change files anywhere you can and read your keys. Asked every time unless this task is on Auto-approve.</div>` : ""}${e.who ? `<div class="small">Asked by ${esc(e.who)}</div>` : ""}${e.note ? `<div class="error">⚠ ${esc(e.note)}</div>` : ""}<pre>${esc(visible(detail))}</pre><div class="actions"><button class="primary" data-v="1">Allow</button>${e.key ? `<button data-v="always">Always allow ${esc(e.name)} in this task</button>` : ""}<button data-v="all" title="Switch this task to Auto-approve: it stops asking for edits, shell commands and web pages (still asks for controlling the Mac, spending money and changing WorkMate)">Allow everything in this task</button><button data-v="0">Deny</button></div>`, "card approval");
+  const el = add(`<div><strong>Allow ${esc(e.name)}?</strong></div>${e.name === "bash_unsandboxed" ? `<div class="error">${ico("alert")} Runs OUTSIDE the sandbox: it can change files anywhere you can and read your keys. Asked every time unless this task is on Auto-approve.</div>` : ""}${e.who ? `<div class="small">Asked by ${esc(e.who)}</div>` : ""}${e.note ? `<div class="error">${ico("alert")} ${esc(e.note)}</div>` : ""}<pre>${esc(visible(detail))}</pre><div class="actions"><button class="primary" data-v="1" data-key="Y" aria-keyshortcuts="Y">Allow</button>${e.key ? `<button data-v="always" data-key="A" aria-keyshortcuts="A">Always allow ${esc(e.name)} in this task</button>` : ""}<button data-v="all" title="Switch this task to Auto-approve: it stops asking for edits, shell commands and web pages (still asks for controlling the Mac, spending money and changing WorkMate)">Allow everything in this task</button><button data-v="0" data-key="N" aria-keyshortcuts="N">Deny</button></div>`, "card approval pending"); el.dataset.at = String(Date.now()); el.dataset.pending = String(e.pendingId || "");
   if (desktop && document.hidden) desktop.notify("WorkMate needs approval", `Allow ${e.name}?`);
   el.querySelectorAll("button").forEach((b) => b.onclick = async () => {
+    el.classList.remove("pending");
     const all = b.dataset.v === "all";
     if (all && state.session) { try { await setApproval("auto"); } catch (err) { alert(err.message); return; } }
     const v = b.dataset.v === "always" ? "always" : b.dataset.v === "1" || all;
@@ -1733,6 +1752,22 @@ function showApproval(e) {
     await answer("approvals", e.pendingId, v);
     if (v === "always" && state.session && e.key) { state.session.allowedTools = [...new Set([...(state.session.allowedTools || []), e.key])]; renderPerms(state.session); }
   });
+}
+// Y / A / N answer the newest pending approval, only while nothing that takes typing has focus. "Allow everything"
+// has no key on purpose: switching the task to Auto-approve takes a click.
+document.addEventListener("keydown", (ev) => {
+  if (ev.metaKey || ev.ctrlKey || ev.altKey || ev.repeat || ev.isComposing) return;
+  const t = ev.target; if (t && (t.closest?.("input, textarea, select, [contenteditable=''], [contenteditable='true']") || t.isContentEditable)) return;
+  if (document.querySelector("dialog[open]")) return;
+  const key = String(ev.key || "").toUpperCase(); if (!["Y", "A", "N"].includes(key)) return;
+  const cards = document.querySelectorAll("#log .card.approval.pending"); const card = cards[cards.length - 1]; if (!card) return;
+  const btn = card.querySelector(`button[data-key="${key}"]`); if (!btn) return;
+  ev.preventDefault(); btn.click();
+});
+/** An approval answered somewhere else (another window, Telegram) stops being pinned and keyed once its task no
+ * longer waits; cards younger than `minAgeMs` are kept, since the task list can lag the run's own stream. */
+function unpinApprovals(minAgeMs = 3000) {
+  for (const c of document.querySelectorAll("#log .card.approval.pending")) if (Date.now() - Number(c.dataset.at || 0) >= minAgeMs) c.classList.remove("pending");
 }
 function showForm(e) {
   const fields = e.form.fields;
@@ -1744,7 +1779,7 @@ function showForm(e) {
     if (f.type === "yes_no") return `<select data-field="${esc(f.name)}" ${style}><option value=''>—</option><option ${f.default === "yes" ? "selected" : ""}>yes</option><option ${f.default === "no" ? "selected" : ""}>no</option></select>`;
     return `<input data-field="${esc(f.name)}" type="${f.type === "number" ? "number" : "text"}" value="${esc(f.default || "")}" ${style}>`;
   };
-  const el = add(`<div><strong>📝 ${esc(e.form.title)}</strong></div>${fields.map((f) => `<div style="margin-top:6px"><label class="small">${esc(f.label)}${f.required ? " *" : ""}</label><div>${input(f)}</div></div>`).join("")}<div class="row" style="margin-top:8px"><span class="small err"></span><button class="primary" data-send>Send</button></div>`, "card question");
+  const el = add(`<div><strong>${ico("pencil")} ${esc(e.form.title)}</strong></div>${fields.map((f) => `<div style="margin-top:6px"><label class="small">${esc(f.label)}${f.required ? " *" : ""}</label><div>${input(f)}</div></div>`).join("")}<div class="row" style="margin-top:8px"><span class="small err"></span><button class="primary" data-send>Send</button></div>`, "card question");
   if (desktop && document.hidden) desktop.notify("WorkMate has a question", e.form.title);
   el.querySelector("[data-send]").onclick = async () => {
     const out = {};
@@ -1763,7 +1798,7 @@ function showForm(e) {
 }
 function showQuestion(e) {
   if (e.form) return showForm(e);
-  const el = add(`<div><strong>❓ ${esc(e.question)}</strong></div><div class="actions">${(e.options || []).map((o) => `<button data-o="${esc(o)}">${esc(o)}</button>`).join("")}</div><div class="row" style="margin-top:6px"><input style="flex:1;padding:6px;border-radius:6px;border:1px solid var(--line);background:var(--bg);color:var(--ink)" placeholder="Or type an answer…"><button class="primary">Answer</button></div>`, "card question");
+  const el = add(`<div><strong>${ico("help")} ${esc(e.question)}</strong></div><div class="actions">${(e.options || []).map((o) => `<button data-o="${esc(o)}">${esc(o)}</button>`).join("")}</div><div class="row" style="margin-top:6px"><input style="flex:1;padding:6px;border-radius:6px;border:1px solid var(--line);background:var(--bg);color:var(--ink)" placeholder="Or type an answer…"><button class="primary">Answer</button></div>`, "card question");
   if (desktop && document.hidden) desktop.notify("WorkMate has a question", e.question);
   const done = async (v) => { el.querySelector(".actions").innerHTML = ""; el.querySelector(".row").innerHTML = `<span class="small">Answered: ${esc(v)}</span>`; answered(); await answer("answers", e.pendingId, v); };
   el.querySelectorAll("[data-o]").forEach((b) => b.onclick = () => done(b.dataset.o));
@@ -2011,7 +2046,7 @@ async function subWindow(task, sub) {
     if (!c) { c = subCard(d.call || sub, { engine: d.engine, host: $("#log") }); }
     r = subRow(c, { sub, ...d, type: undefined });
     const body = r.el.querySelector(".sbody"); if (body.hidden) { body.hidden = false; r.el.querySelector("[data-watch]").remove(); }
-    document.title = `🤖 ${r.d.description || "Sub-agent"} · WorkMate`;
+    document.title = `${r.d.description || "Sub-agent"} · WorkMate`;
     return r;
   };
   const feed = (e) => {

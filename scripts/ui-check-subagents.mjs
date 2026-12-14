@@ -51,7 +51,7 @@ try {
   const wuntil = async (js, ms = 15000) => { const end = Date.now() + ms; while (Date.now() < end) { if (await w.evaluate(js)) return true; await sleep(100); } throw new Error("timeout (window) " + js); };
   await wuntil(`document.querySelectorAll('.srow').length === 1 && !!document.querySelector('.srow .slog .tool')`);
   check("the window shows only that sub-agent, opened, with its step", await w.evaluate(`[document.querySelector('.sdesc').textContent, document.querySelector('.slog .tool .what').textContent, !document.querySelector('#sessions'), !document.querySelector('[data-win]')]`), ["alpha research", "Read alpha.txt", true, true]);
-  check("the window is named after the sub-agent", await w.evaluate(`document.title`), "🤖 alpha research · WorkMate");
+  check("the window is named after the sub-agent", await w.evaluate(`document.title`), "alpha research · WorkMate");
   check("the child's step is not in the main log", await b.evaluate(`[...document.querySelectorAll('#log > .tool .what')].map((x) => x.textContent)`), ["Delegated 2 tasks to sub-agents"]);
   check("Stop is offered for a running sub-agent", await b.evaluate(`!${row("beta research")}.querySelector('[data-stop]').hidden`), true);
   await b.evaluate(`${row("beta research")}.querySelector('[data-stop]').click()`);

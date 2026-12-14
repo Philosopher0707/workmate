@@ -49,13 +49,24 @@ test("the tab has an icon (no 404 for /favicon.ico)", () => {
 
 test("the page chrome uses SVG icons; emoji left only where later slices replace them", () => {
   for (const id of ["i-folder", "i-gear", "i-user", "i-pin", "i-play", "i-plus", "i-shield", "i-send", "i-stop"]) assert.ok(html.includes(`<symbol id="${id}"`), `missing ${id}`);
-  // Ratchet: the only pictographs still allowed (2026-12-14). Slice 2 (composer) removed 🔒 ⚡; slice 4 (run view, with the ✎ of the changes list)
-  // the glyphs in the activity panel and messages. ⏰ marks automation task titles (data the server writes), so it stays.
-  // Shrink this list, never grow it.
-  const ALLOWED = new Set(["✎", "🔎", "📦", "🧠", "⚙", "⏰", "⏸", "👁", "🖼", "📄", "🤖", "💭", "📬", "▶", "⏱", "⚠",
-    "🔐", "❓", "📝", "↪", "🛡", "❌"]);
+  // Ratchet (2026-12-14, after slice 4): only two pictographs are left, and both are data, not icons. ⏰ marks
+  // automation task titles (the server writes it); ❌ is part of the pattern that finds FAIL lines in a run's output.
+  // Never grow this list.
+  const ALLOWED = new Set(["⏰", "❌"]);
   const found = new Set(html.match(/\p{Extended_Pictographic}/gu) || []);
   const extra = [...found].filter((c) => !ALLOWED.has(c));
   assert.deepEqual(extra, [], `pictographs used as icons: ${extra.join(" ")}`);
-  for (const gone of ["📁", "📌", "◉", "◑", "🔒", "⚡"]) assert.equal(html.includes(gone), false, `${gone} is back`);
+  for (const gone of ["📁", "📌", "◉", "◑", "🔒", "⚡", "⚠", "🧠", "🤖", "📝", "👁"]) assert.equal(html.includes(gone), false, `${gone} is back`);
+});
+
+test("browser checks assert on elements, not on emoji (they broke three times on 2026-12-14 when glyphs became icons)", () => {
+  const dir = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "scripts");
+  const bad = [];
+  for (const f of fs.readdirSync(dir).filter((n) => /^(ui-check|audit)-.*\.mjs$/.test(n))) {
+    fs.readFileSync(path.join(dir, f), "utf8").split("\n").forEach((line, i) => {
+      const hit = line.match(/\p{Extended_Pictographic}/gu)?.filter((c) => c !== "⏰"); // ⏰ is data: automation task titles
+      if (hit?.length) bad.push(`${f}:${i + 1} ${hit.join("")}`);
+    });
+  }
+  assert.deepEqual(bad, [], `assert on an element or class instead:\n${bad.join("\n")}`);
 });
