@@ -956,3 +956,11 @@ remove the file a test checks before it runs.
 - Rule now: a preview or screenshot server runs with `--no-scheduler` (with `--no-mcp --no-channels`). Browser checks
   assert on an element or class (`.tmark.bg`, `use[href="#i-folder"]`), not on a decorative glyph.
   [checked: test/serve-flags.test.js, test/ui-tokens-icons.test.js, scripts/ui-check-icons.mjs]
+
+## 2026-12-14 · UI upgrade slice 2: a layout check with short test labels passed while the real app wrapped
+
+- What happened: `ui-check-composer.mjs` said the composer controls were on one row at 1280 px. A screenshot of a
+  preview with the real labels ("WorkMate · Settings key", "openai/gpt-4o-mini") showed Send wrapped onto its own line.
+  The test config's labels are shorter than any real one.
+- Rule now: a layout check sets the labels to real-length text before measuring, and the row does not wrap: the
+  engine/model group shrinks with an ellipsis instead. [checked: scripts/ui-check-composer.mjs]
