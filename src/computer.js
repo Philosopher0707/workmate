@@ -1,7 +1,8 @@
 // Computer use on macOS: screenshots with `screencapture`, mouse and keyboard through a
 // small Swift helper (CoreGraphics events) compiled on first use into ~/.workmate/bin.
 // Needs Screen Recording (screenshots) and Accessibility (input) permission for the app
-// that runs WorkMate. Off unless enabled in Settings; every action needs approval.
+// that runs WorkMate. Off unless enabled in Settings; each action asks unless the task is on Auto-approve or "Always
+// allow computer use" was chosen (one allowKey for every computer_* tool).
 //
 // Robustness rules (2026-12-16, after every real screenshot in the owner's logs failed as "Error: 1"):
 // - permissions are checked before acting, and a refusal says which permission and how to fix it, including
@@ -397,7 +398,7 @@ export class Computer {
 const SHOT_ARG = { screenshot: { type: "boolean", description: "Default true: a screenshot taken after the action is returned. Set false when chaining several actions." } };
 
 export function computerTools(computer) {
-  const tool = (name, description, parameters, method) => ({ name, effect: "control", access: "write", description, parameters, run: (args, ctx) => computer[method](args || {}, ctx) });
+  const tool = (name, description, parameters, method) => ({ name, effect: "control", allowKey: "computer", access: "write", description, parameters, run: (args, ctx) => computer[method](args || {}, ctx) });
   return [
     tool("computer_screenshot", "Capture the main screen (sent to the model as an image). Coordinates for the other computer_* tools are in this image's pixels. wait_ms waits first (for a page or app to load, up to 10000).", obj({ wait_ms: { type: "integer" } }), "screenshot"),
     tool("computer_click", "Click at (x, y) in the latest screenshot's pixels. count 2 = double-click, 3 = triple-click (select a line). modifiers e.g. \"cmd\" or \"shift\" to hold while clicking.", obj({ x: { type: "number" }, y: { type: "number" }, button: { type: "string", enum: ["left", "right"] }, count: { type: "integer" }, modifiers: { type: "string" }, ...SHOT_ARG }, ["x", "y"]), "click"),

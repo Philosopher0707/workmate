@@ -27,9 +27,15 @@ test("what each mode lets through without asking, decided on each real tool's de
   for (const q of [r("write_file"), r("edit_file"), r("bash"), r("test_run"), r("eval_code"), eng("claude", "Write"), eng("claude", "Edit"), eng("copilot", "apply_patch")]) assert.equal(autoAllows("auto_edit", q), true, `auto_edit: ${q.name} (${q.effect})`);
   for (const q of [outside, r("web_fetch"), r("browser_click"), r("memory_write"), r("git", { action: "commit" }), eng("claude", "Bash"), eng("claude", "mcp__github__create_issue")]) assert.equal(autoAllows("auto_edit", q), false, `auto_edit asks: ${q.name} (${q.effect})`);
   for (const q of [r("write_file"), r("bash"), outside, r("web_fetch"), r("browser_click"), r("memory_write"), eng("claude", "Bash")]) assert.equal(autoAllows("auto", q), true, `auto: ${q.name}`);
-  for (const n of ["computer_click", "computer_type", "computer_screenshot", "image_gen", "skill_install", "skill_manage", "mcp_config", "automation_update"]) {
+  for (const n of ["image_gen", "skill_install", "skill_manage", "mcp_config", "automation_update"]) {
     assert.equal(autoAllows("auto", r(n)), false, `always asks: ${n}`);
     assert.equal(autoAllows("auto_edit", r(n)), false);
+  }
+  // Controlling the Mac: Auto-approve ("Allow everything in this task") covers it (owner, 2026-12-16); Auto-edit and Ask do not.
+  for (const n of ["computer_click", "computer_type", "computer_screenshot", "computer_drag"]) {
+    assert.equal(autoAllows("auto", r(n)), true, `auto allows: ${n}`);
+    assert.equal(autoAllows("auto_edit", r(n)), false, `auto_edit asks: ${n}`);
+    assert.equal(autoAllows("ask", r(n)), false);
   }
   // Fail closed: a request with no effect, or an engine tool nobody classified, is asked in every mode.
   assert.equal(autoAllows("auto", { name: "write_file", args: {} }), false, "a name alone no longer decides");

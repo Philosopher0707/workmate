@@ -8,10 +8,11 @@
 //   ask       every change asks (the "always allow X in this task" button still works)          — the default
 //   auto_edit file edits, sandboxed shell commands, isolated sub-agents and sandboxed engine runs run without asking
 //             (they stay in the folder and can be undone)
-//   auto      also shell outside the sandbox, web pages, the browser, memory, connectors, git commits and engine runs
+//   auto      also shell outside the sandbox, web pages, the browser, memory, connectors, git commits, engine runs and
+//             controlling the Mac (screen, mouse, keyboard: owner, 2026-12-16, "allow everything in the task" must
+//             stop the computer-use questions too)
 //
-// Still asked in every mode: controlling the Mac, spending money, changing WorkMate itself (skills, connectors,
-// automations), and a shell command after this run read web or connector content (the request carries that warning: a
+// Still asked in every mode: spending money, changing WorkMate itself (skills, connectors, automations), and a shell command after this run read web or connector content (the request carries that warning: a
 // page may have planted it) until the person allows one such command; content that looks like instructions asks again. Only attended runs use a mode: an automation keeps its own list.
 
 export const APPROVAL_MODES = ["ask", "auto_edit", "auto"];
@@ -34,7 +35,7 @@ export const EFFECTS = {
   spend: "spends money",
   self: "changes WorkMate itself (skills, connectors, automations)",
 };
-const NEVER_AUTO = new Set(["control", "spend", "self"]);
+const NEVER_AUTO = new Set(["spend", "self"]);
 const AUTO_EDIT = new Set(["read", "edit", "shell", "delegate"]);
 const SHELLS = new Set(["shell", "shell_outside"]);
 

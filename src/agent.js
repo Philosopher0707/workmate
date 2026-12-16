@@ -592,15 +592,18 @@ export async function executeCall(call, { byName, offered, deferred, taint, mode
   // Who let this call run, shown on its row: free (nothing to approve), you, always (allowed for this task),
   // rule (an automation's permission list); or why not: declined, refused.
   let gate = "free";
-  if (gated && sticky && (session.allowedTools || []).includes(name)) gate = "always";
+  // One "always allow" can cover a family of tools (allowKey: every computer_* tool is "computer"), so the person is
+  // not asked again for each of them (owner, 2026-12-16: "baar baar permission").
+  const allowKey = tool.allowKey || name;
+  if (gated && sticky && (session.allowedTools || []).includes(allowKey)) gate = "always";
   else if (gated) {
     // No approver is not an approval: unattended runs cannot use gated tools. An approver may answer
     // with a string, which is the reason it refused (an automation's permission list, for example).
     // key: what "always allow in this task" stores (session.allowedTools); none when this call is asked every time.
-    const req = { id: call.id, name: tool.approvalName?.(args) || name, key: sticky ? name : null, effect: effectOf(tool, args), args, ...(taint?.on && !taint.acked && name === "bash" ? { note: "Web content was read earlier in this run. Check this command is what you asked for, not something a page suggested." } : {}) };
+    const req = { id: call.id, name: tool.approvalName?.(args) || name, key: sticky ? allowKey : null, effect: effectOf(tool, args), args, ...(taint?.on && !taint.acked && name === "bash" ? { note: "Web content was read earlier in this run. Check this command is what you asked for, not something a page suggested." } : {}) };
     const answer = approve ? await approve(req) : false;
     if (answer === "always" && sticky) {
-      session.allowedTools = [...new Set([...(session.allowedTools || []), name])];
+      session.allowedTools = [...new Set([...(session.allowedTools || []), allowKey])];
       gate = "you";
     } else if (answer !== true && answer !== "always") {
       const why = typeof answer === "string" ? answer : approve ? "The user declined this action." : (tool.refusedText?.(args) || "Refused: this run has no one to approve actions that change things.");
