@@ -1060,3 +1060,12 @@ remove the file a test checks before it runs.
   started was still writing its profile there. It never showed on this Mac.
 - Rule now: test temp folders are removed with retries (`rmSync` maxRetries 10, 200 ms apart). The CI run on every
   pull request is the check. [checked: .github/workflows/ci.yml]
+
+## 2026-12-16 · Second CI run: a sub-agent step arrived between the engine's end of turn and the background hand-off
+
+- What happened: on the slower runner `OpenCode background sub-agent: the turn ends…` failed: the shell step OpenCode
+  sends 5 ms after its end of turn was not in the background stream. It went through the turn's own stream
+  (`host.out` is the turn's emit until `toBackground`, src/engines.js), which reaches the same card, so nothing was
+  lost; the test assumed one path. Not reproducible here, even with 8 copies in parallel.
+- Rule now: a test of streamed events asserts that the event reaches its destination by any of the paths that feed
+  it, and is proven red when the event is dropped. [checked: test/acp.test.js "OpenCode background sub-agent: the turn ends"]
