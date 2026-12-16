@@ -12,7 +12,8 @@ plain fixes, Settings status + "Ask macOS for permission" button (GET/POST /api/
 screenshot after every action, key parser, drag/move/scroll-at-point. Live check: `node scripts/computer-check.mjs`
 (2026-12-16: both REFUSED through the app, as the TCC rows predicted). The owner re-granted after a
 `tccutil reset`; `node scripts/computer-live.mjs` passed through the app (2026-12-16). The Settings button now clears a
-refused grant itself before asking macOS.
+refused grant itself before asking macOS. Auto-approve ("Allow everything in this task") covers computer use and one "Always allow
+computer use" covers all computer tools (PR #11); the live check runs on Auto-approve and passed with 0 approvals.
 
 ## UI upgrade (2026-12-14, all five slices built)
 
