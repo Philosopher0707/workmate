@@ -1,7 +1,29 @@
 {
   "name": "workmate",
-  "version": "0.3.1",
+  "version": "0.4.0",
   "description": "A local AI work agent and desktop app: agent loop, Agent/Plan/Ask, sub-agents, web search, browser and computer use, memory, skills, MCP connectors, automations, Telegram and Slack.",
+  "keywords": [
+    "ai-agent",
+    "agent",
+    "macos",
+    "electron",
+    "llm",
+    "openrouter",
+    "mcp",
+    "computer-use",
+    "claude-code",
+    "codex",
+    "automation"
+  ],
+  "homepage": "https://github.com/Philosopher0707/workmate#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Philosopher0707/workmate.git"
+  },
+  "bugs": {
+    "url": "https://github.com/Philosopher0707/workmate/issues"
+  },
+  "author": "Philosopher0707",
   "type": "module",
   "bin": {
     "workmate": "bin/workmate.js"

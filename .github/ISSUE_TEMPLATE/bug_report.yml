@@ -1,0 +1,29 @@
+name: Bug report
+description: Something in WorkMate does not work as it should
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: WorkMate version
+      placeholder: "0.4.0"
+    validations:
+      required: true
+  - type: dropdown
+    id: engine
+    attributes:
+      label: Engine
+      options: [WorkMate (own agent), Claude Code, Codex, Antigravity, GitHub Copilot, OpenCode, WorkBuddy, Not engine-related]
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs or event log
+      description: The task's event log (task menu → Download event log) or lines from ~/.workmate/logs. Remove anything private first.
+      render: text
