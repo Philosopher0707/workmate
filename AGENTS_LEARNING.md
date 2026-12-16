@@ -1052,3 +1052,11 @@ remove the file a test checks before it runs.
   and changing WorkMate still ask in every mode. A tool family shares one "always allow" key (`allowKey`, "computer").
   A button's name is a promise: "everything" must not leave a hidden exception the person meets again and again.
   [checked: test/computer.test.js "one 'always allow' covers every computer tool in the task", test/permissions.test.js]
+
+## 2026-12-16 · First CI run: a test's temp folder was removed while its Chrome still wrote into it
+
+- What happened: the first GitHub Actions run (macos-latest) passed 399 of 401 tests and failed
+  `test/ui-task-model.test.js` in its `after` hook: `ENOTEMPTY` removing the temp folder, because the Chrome the test
+  started was still writing its profile there. It never showed on this Mac.
+- Rule now: test temp folders are removed with retries (`rmSync` maxRetries 10, 200 ms apart). The CI run on every
+  pull request is the check. [checked: .github/workflows/ci.yml]
