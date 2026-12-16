@@ -1031,3 +1031,14 @@ remove the file a test checks before it runs.
   sessions loaded the Mac; it passed 5 times alone. Stop at a fixed 300 ms could land before the shell had started.
 - Rule now: a test that interrupts a process waits for a sign the process started (a file it writes), then stops it;
   never a fixed delay. [checked: test/gaps.test.js]
+
+## 2026-12-16 · Switching a macOS permission off and on keeps the old build's grant
+
+- What happened: after the fix the owner said access was given and toggled Accessibility at 10:03; the TCC row still
+  named the old cdhash 2604… and the app was still refused. Only one WorkMate.app exists (mdfind), so toggling never
+  rewrites the stored code requirement. `tccutil reset ScreenCapture|Accessibility dev.workmate.desktop` plus the
+  helper's `request` made fresh rows for 94d2…; the owner switched them on, and `scripts/computer-live.mjs` passed
+  through the running app (screenshot, click, type, cmd+s; the phrase was in the file on disk).
+- Rule now: "Ask macOS for permission" in Settings first clears this app's own refused grants (never a working one),
+  then asks; the refusal text says that toggling does not help.
+  [checked: test/computer.test.js "asking for permission first clears a refused grant", scripts/computer-live.mjs]

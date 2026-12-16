@@ -10,8 +10,9 @@ Every real computer-use run had failed as "Error: 1": macOS holds WorkMate's Scr
 grants for an older build (TCC cdhash 2604…, running bundle 94d2…). Now: permission and locked-screen preflight with
 plain fixes, Settings status + "Ask macOS for permission" button (GET/POST /api/computer), lease + queue, a
 screenshot after every action, key parser, drag/move/scroll-at-point. Live check: `node scripts/computer-check.mjs`
-(2026-12-16: both REFUSED through the app, as the TCC rows predicted). Waiting on the owner to remove and re-add
-WorkMate in both permission lists (board); then run a real task (screenshot, click, type) through the app.
+(2026-12-16: both REFUSED through the app, as the TCC rows predicted). The owner re-granted after a
+`tccutil reset`; `node scripts/computer-live.mjs` passed through the app (2026-12-16). The Settings button now clears a
+refused grant itself before asking macOS.
 
 ## UI upgrade (2026-12-14, all five slices built)
 

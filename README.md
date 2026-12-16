@@ -119,8 +119,9 @@ Computer use needs **Screen Recording** and **Accessibility** permission for the
 (System Settings → Privacy & Security). The input helper is compiled with `swiftc` on first use.
 Settings → Hands-on tools shows what macOS allows right now and has a button that asks macOS for the permissions;
 `node scripts/computer-check.mjs` prints the same for the running app. If WorkMate shows as allowed in System
-Settings but is still refused, the grant belongs to an older build of the app: remove WorkMate from the list with
-the minus button, add it again with plus, and reopen WorkMate. One task controls the screen at a time, and every
+Settings but is still refused, the grant belongs to an older build of the app (switching it off and on does not
+help): press "Ask macOS for permission", which clears the old grant and asks again, then switch WorkMate on and
+reopen it. `node scripts/computer-live.mjs` runs a real task through the app (it uses the screen). One task controls the screen at a time, and every
 action returns a fresh screenshot.
 
 ## Operations
