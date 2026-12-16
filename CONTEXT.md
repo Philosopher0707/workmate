@@ -4,6 +4,15 @@ The rounds before this rewrite (2026-11-09 … 2026-11-16) are in `knowledge/rou
 `knowledge/history-2026-11.md`; lessons with evidence are in `AGENTS_LEARNING.md`; the work plan is
 `plan/workflow.json` (`python3 scripts/workflow.py next`).
 
+## Computer use made robust (2026-12-16, PR #8, main aedb995, deployed)
+
+Every real computer-use run had failed as "Error: 1": macOS holds WorkMate's Screen Recording and Accessibility
+grants for an older build (TCC cdhash 2604…, running bundle 94d2…). Now: permission and locked-screen preflight with
+plain fixes, Settings status + "Ask macOS for permission" button (GET/POST /api/computer), lease + queue, a
+screenshot after every action, key parser, drag/move/scroll-at-point. Live check: `node scripts/computer-check.mjs`
+(2026-12-16: both REFUSED through the app, as the TCC rows predicted). Waiting on the owner to remove and re-add
+WorkMate in both permission lists (board); then run a real task (screenshot, click, type) through the app.
+
 ## UI upgrade (2026-12-14, all five slices built)
 
 Design: `knowledge/design-2026-12-14/workmate-redesign.html` (open in a browser; also a private claude.ai artifact).
