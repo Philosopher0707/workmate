@@ -1622,7 +1622,7 @@
       ],
       "gate": "merge",
       "steps": [
-        "toolbar row; permission chip replaces native select (removes \ud83d\udd12 \u270e \u26a1)",
+        "toolbar row; permission chip replaces native select (removes 🔒 ✎ ⚡)",
         "hint line per mode; Plan tints the border",
         "Send becomes Stop in place"
       ],
@@ -1665,7 +1665,7 @@
         "timeline steps, SVG icons replace activity glyphs",
         "approval card docked above composer, keyboard keys"
       ],
-      "done_when": "keyboard-only approval in a real browser; live-smoke and session-audit clean; ratchet list down to \u23f0",
+      "done_when": "keyboard-only approval in a real browser; live-smoke and session-audit clean; ratchet list down to ⏰",
       "status": "done",
       "log": [
         "2026-12-14 owner: 'ok go ahead' on the design (knowledge/design-2026-12-14/workmate-redesign.html); checkpoint tag checkpoint/2026-12-14/main-before-ui-upgrade",
@@ -1703,10 +1703,11 @@
         "deploy and check status through the running app"
       ],
       "done_when": "test/computer.test.js passes and the running app's GET /api/computer reports the real permission state",
-      "status": "in_progress",
+      "status": "done",
       "log": [
         "2026-12-16 owner: 'workmate k liye computer use ko robust karo'",
-        "2026-12-16 start"
+        "2026-12-16 start",
+        "2026-12-16 done"
       ]
     }
   ],
