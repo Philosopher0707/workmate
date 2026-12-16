@@ -246,7 +246,10 @@ test("OpenCode background sub-agent: the turn ends with the input free, the card
   assert.ok(backgroundTasks().includes(s.id));
   const until = async (f, ms = 5000) => { const end = Date.now() + ms; while (Date.now() < end) { if (f()) return; await new Promise((r) => setTimeout(r, 20)); } throw new Error("timeout"); };
   await until(() => bg.some(({ e }) => e.type === "subagent" && e.status === "completed"));
-  const own = bg.filter(({ id, e }) => id === s.id && e.type === "sub").map(({ e }) => e.e);
+  // The card is fed by the turn's own stream until the process is handed to the background, then by the background
+  // stream; a step that arrives just after the engine's end of turn can take either, depending on the machine's speed
+  // (CI, 2026-12-16). Both reach the same card; what must hold is that the step is not lost.
+  const own = [...bg.filter(({ id, e }) => id === s.id && e.type === "sub").map(({ e }) => e.e), ...events.filter((e) => e.type === "sub").map((e) => e.e)];
   assert.equal(own.find((e) => e.type === "tool_call" && e.name === "shell")?.args.command, "sleep 20; wc -c alpha.txt", "its steps after the turn reach the card");
   assert.match(bg.find(({ e }) => e.type === "subagent" && e.status === "completed").e.report, /30 bytes/);
   assert.equal(kept.length, 1, "its record is saved with the task");

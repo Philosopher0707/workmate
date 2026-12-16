@@ -3,3 +3,4 @@ desktop/node_modules/
 desktop/dist/
 .workmate/
 .handoffs/
+.DS_Store

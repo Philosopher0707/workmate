@@ -1,5 +1,10 @@
 # WorkMate
 
+[![CI](https://github.com/Philosopher0707/workmate/actions/workflows/ci.yml/badge.svg)](https://github.com/Philosopher0707/workmate/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![Release](https://img.shields.io/github/v/release/Philosopher0707/workmate)](https://github.com/Philosopher0707/workmate/releases)
+![Platform: macOS](https://img.shields.io/badge/platform-macOS-lightgrey)
+
 A local AI work agent and macOS desktop app, re-engineered from how WorkBuddy AI works and written from
 scratch. It runs an agent loop against any OpenAI-compatible model (OpenRouter by default) inside one folder,
 your workspace.
@@ -226,3 +231,9 @@ scripts/               live-smoke.mjs, session-audit.mjs, deploy-local.sh, workf
 - Skills are audited before install (static patterns: remote code piped to a shell, credential reads, secret
   exfiltration, instructions to hide actions, …); risky ones need your explicit confirmation.
 - Channel, connector and settings files holding secrets are written with mode 600; the UI never receives secrets back.
+
+## Contributing, security and license
+
+- How to contribute: [CONTRIBUTING.md](CONTRIBUTING.md). What changed in each release: [CHANGELOG.md](CHANGELOG.md).
+- Report security problems privately: [SECURITY.md](SECURITY.md).
+- MIT licensed: [LICENSE](LICENSE).
