@@ -446,6 +446,8 @@ body.subview { display: block; height: 100vh; overflow: hidden; }
       <div class="small" id="browserState"></div>
       <label class="check"><input type="checkbox" name="computerUse"> Computer use (macOS): the agent sees the screen and uses mouse and keyboard</label>
       <div class="small">Needs Screen Recording and Accessibility permission. Every action asks for approval.</div>
+      <div class="small" id="computerState"></div>
+      <button type="button" id="computerCheck" class="small" hidden>Ask macOS for permission</button>
     </fieldset>
     <fieldset><legend>Telegram</legend>
       <label class="check"><input type="checkbox" name="tgEnabled"> Enabled <span id="tgState" class="small"></span></label>
@@ -1861,6 +1863,18 @@ function usageText(u) {
   lines.push("Costs are what the provider or engine reported; a subscription may cover an engine's.");
   return lines.join("\n");
 }
+// Computer use: what macOS allows right now (GET /api/computer); the button asks macOS to show its permission prompts.
+async function computerStatus(request) {
+  const el = $("#computerState"), btn = $("#computerCheck");
+  el.textContent = request ? "Asking macOS…" : ""; btn.hidden = true;
+  try {
+    const c = request ? await getJson("/api/computer/request", { method: "POST", body: "{}" }) : await getJson("/api/computer");
+    if (!c.available) { el.textContent = c.reason || ""; return; }
+    el.textContent = c.problems.length ? c.problems.join(" ") : "Screen Recording and Accessibility are allowed; the screen is unlocked.";
+    btn.hidden = !(c.problems.length && (!c.screen || !c.input));
+  } catch (err) { el.textContent = `Could not check permissions: ${err.message}`; }
+}
+$("#computerCheck").onclick = () => computerStatus(true);
 async function openSettings() {
   const s = await getJson("/api/settings");
   const f = $("#settingsForm");
@@ -1869,6 +1883,7 @@ async function openSettings() {
   $("#keyState").textContent = s.apiKey ? "(set)" : "(not set)";
   $("#tavilyState").textContent = s.tavilyKey ? "(set)" : ""; $("#braveState").textContent = s.braveKey ? "(set)" : "";
   f.browserUse.checked = s.features.browserUse; f.computerUse.checked = s.features.computerUse; f.engineAutoUpdate.checked = s.features.engineAutoUpdate !== false;
+  computerStatus(false);
   $("#browserState").textContent = s.features.browserFound ? "A Chromium-based browser was found." : "No Chromium-based browser found: install Google Chrome to use this.";
   const c = s.channels || {};
   f.tgEnabled.checked = !!c.telegram?.enabled; f.tgChats.value = (c.telegram?.allowedChatIds || []).join(", "); f.tgUsers.value = (c.telegram?.allowedUserIds || []).join(", "); f.tgNotify.checked = !!c.telegram?.notify;

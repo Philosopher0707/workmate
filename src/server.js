@@ -454,6 +454,16 @@ export async function startServer({ workspace, config, port = 4317, host = "127.
         }
       }
 
+      // Computer use: what macOS allows right now; POST request shows macOS's own permission prompts.
+      if (area === "computer") {
+        const look = async (request) => {
+          if (!app.computer?.status) return { available: false, reason: "computer use is not set up" };
+          try { return await app.computer.status({ request }); } catch (err) { return { available: false, reason: err.message }; }
+        };
+        if (req.method === "GET" && !id) return json(res, 200, await look(false));
+        if (req.method === "POST" && id === "request") return json(res, 200, await look(true));
+      }
+
       if (area === "usage" && req.method === "GET") return json(res, 200, usageSummary({ days: 7 }));
       if (area === "settings") {
         if (req.method === "GET") return json(res, 200, app.settings());
