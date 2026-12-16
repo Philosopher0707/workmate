@@ -4,6 +4,14 @@ The rounds before this rewrite (2026-11-09 … 2026-11-16) are in `knowledge/rou
 `knowledge/history-2026-11.md`; lessons with evidence are in `AGENTS_LEARNING.md`; the work plan is
 `plan/workflow.json` (`python3 scripts/workflow.py next`).
 
+## Public on GitHub (2026-12-16)
+
+`Philosopher0707/workmate` is public (MIT, CI on every pull request, v0.4.0 release). Its history was rewritten so
+every commit carries the GitHub noreply address; this checkout commits with it too (repo-level git config). The old
+private repository with all PRs #1-#13, branches and checkpoint tags is `Philosopher0707/workmate-archive` (remote
+`archive` here); backups in `~/dev/_archive/workmate-pre-public-2026-12-16.git` and
+`workmate-local-all-2026-12-16.bundle`. `main` has a ruleset: no force-push, no deletion.
+
 ## Computer use made robust (2026-12-16, PR #8, main aedb995, deployed)
 
 Every real computer-use run had failed as "Error: 1": macOS holds WorkMate's Screen Recording and Accessibility
