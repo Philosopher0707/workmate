@@ -190,3 +190,44 @@ test("asking for permission first clears a refused grant (an older build's, kept
   assert.ok(!plain.calls.some((c) => c[0] === "reset"), "reading the status changes nothing");
   assert.match(SCREEN_DENIED, /switching it off and on does not help/);
 });
+
+test("one 'always allow' covers every computer tool in the task; Auto-approve asks for none of them", { skip: process.platform === "darwin" ? false : "computer tools are offered on macOS only" }, async () => {
+  const { tempDirs, stubModel, testConfig } = await import("./helpers.js");
+  const { createApp } = await import("../src/app.js");
+  const { createSession, getSession, updateSessionMeta } = await import("../src/sessions.js");
+  const dirs = tempDirs();
+  process.env.WORKMATE_COMPUTER_USE = "1";
+  const fake = { screenshot: async () => "shot", click: async () => "clicked", type: async () => "typed", key: async () => "pressed" };
+  const script = (body, n) => [
+    { toolCalls: [{ name: "computer_screenshot", args: {} }] },
+    { toolCalls: [{ name: "computer_click", args: { x: 1, y: 2 } }] },
+    { toolCalls: [{ name: "computer_type", args: { text: "hi" } }] },
+    { content: "done" },
+  ][Math.min(n, 3)];
+  const go = async (mode, answer) => {
+    const stub = await stubModel(script);
+    try {
+      const app = createApp({ workspace: dirs.workspace, config: testConfig(stub.apiBase), browser: { close: async () => {} }, computer: fake });
+      const s = createSession(dirs.workspace);
+      if (mode) updateSessionMeta(s.id, { approvalMode: mode });
+      const asked = [];
+      const events = [];
+      await app.runTurn({ session: getSession(s.id), text: "go", mode: "agent", emit: (e) => events.push(e), approve: async (req) => { asked.push([req.name, req.key]); return answer; }, ask: async () => "" });
+      return { asked, gates: events.filter((e) => e.type === "tool_result").map((e) => [e.name, e.ok, e.gate]), session: getSession(s.id) };
+    } finally { await stub.close(); }
+  };
+  try {
+    const always = await go(null, "always");
+    assert.deepEqual(always.asked, [["computer_screenshot", "computer"]], "asked once, for computer use as a whole");
+    assert.deepEqual(always.gates.map((g) => g[2]), ["you", "always", "always"]);
+    assert.deepEqual(always.session.allowedTools, ["computer"]);
+    const auto = await go("auto", false);
+    assert.deepEqual(auto.asked, [], "Allow everything in this task: nothing asked");
+    assert.deepEqual(auto.gates, [["computer_screenshot", true, "auto"], ["computer_click", true, "auto"], ["computer_type", true, "auto"]]);
+    const edit = await go("auto_edit", true);
+    assert.equal(edit.asked.length, 3, "Auto-edit still asks for each computer action");
+  } finally {
+    delete process.env.WORKMATE_COMPUTER_USE;
+    dirs.cleanup();
+  }
+});

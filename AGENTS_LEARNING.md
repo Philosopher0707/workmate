@@ -1042,3 +1042,13 @@ remove the file a test checks before it runs.
 - Rule now: "Ask macOS for permission" in Settings first clears this app's own refused grants (never a working one),
   then asks; the refusal text says that toggling does not help.
   [checked: test/computer.test.js "asking for permission first clears a refused grant", scripts/computer-live.mjs]
+
+## 2026-12-16 · "Allow everything in this task" still asked for every computer action
+
+- What happened: the owner asked why WorkMate kept asking after they chose "Allow everything in this task". That button
+  sets Auto-approve, and `control` was in NEVER_AUTO; "Always allow" was stored per tool name, so each of the seven
+  computer_* tools asked once more.
+- Rule now (owner's decision): Auto-approve covers controlling the Mac (Auto-edit and Ask still ask); spending money
+  and changing WorkMate still ask in every mode. A tool family shares one "always allow" key (`allowKey`, "computer").
+  A button's name is a promise: "everything" must not leave a hidden exception the person meets again and again.
+  [checked: test/computer.test.js "one 'always allow' covers every computer tool in the task", test/permissions.test.js]

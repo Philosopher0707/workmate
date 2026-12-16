@@ -122,7 +122,8 @@ Settings → Hands-on tools shows what macOS allows right now and has a button t
 Settings but is still refused, the grant belongs to an older build of the app (switching it off and on does not
 help): press "Ask macOS for permission", which clears the old grant and asks again, then switch WorkMate on and
 reopen it. `node scripts/computer-live.mjs` runs a real task through the app (it uses the screen). One task controls the screen at a time, and every
-action returns a fresh screenshot.
+action returns a fresh screenshot. Each action asks for approval unless the task is on Auto-approve ("Allow everything
+in this task") or you chose "Always allow computer use" once.
 
 ## Operations
 

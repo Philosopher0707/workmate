@@ -429,7 +429,7 @@ body.subview { display: block; height: 100vh; overflow: hidden; }
       <label>Backup models, tried in order when the main one is retired, rate-limited or failing (comma separated)</label><input name="fallbackModels">
       <label>Local addresses WorkMate may open without asking (your own dev servers, e.g. localhost:3000, localhost:3001)</label><input name="localOrigins">
       <div class="row"><span style="flex:1"><label>Max tokens per reply</label><input name="maxTokens"></span><span style="flex:1"><label>Max model turns per message</label><input name="maxTurns"></span><span style="flex:1"><label>Sub-agents at once (1-8)</label><input name="subagentParallel"></span></div>
-      <div class="row"><span style="flex:1"><label>Permissions for new tasks, for WorkMate and the engines alike (a task can change it next to Send)</label><select name="approvalMode"><option value="ask">Ask every time</option><option value="auto_edit">Auto-edit: file edits and sandboxed shell commands without asking</option><option value="auto">Auto-approve: also shell outside the sandbox, web pages, the browser</option></select><div class="small">Always asked, in every mode: controlling the Mac, spending money (images), changing WorkMate's skills, connectors or automations, and a shell command after the task read a web page. Automations keep their own permission list.</div></span></div>
+      <div class="row"><span style="flex:1"><label>Permissions for new tasks, for WorkMate and the engines alike (a task can change it next to Send)</label><select name="approvalMode"><option value="ask">Ask every time</option><option value="auto_edit">Auto-edit: file edits and sandboxed shell commands without asking</option><option value="auto">Auto-approve: also shell outside the sandbox, web pages, the browser, computer use</option></select><div class="small">Always asked, in every mode: spending money (images), changing WorkMate's skills, connectors or automations, and a shell command after the task read a web page. Automations keep their own permission list.</div></span></div>
       <div class="row"><span style="flex:1"><label>Spend limit per task ($)</label><input name="spendTaskUsd" type="number" min="0" step="0.5" placeholder="2"><div class="small">Asks you to continue (+50%); an automation stops. Empty: $2. 0: off.</div></span><span style="flex:1"><label>Spend limit per day ($)</label><input name="spendDayUsd" type="number" min="0" step="0.5" placeholder="5"><div class="small">Automations wait until tomorrow; your own tasks get a warning. Empty: $5. 0: off.</div></span></div>
       <div class="row"><span style="flex:1"><label>Usage, last 7 days</label><div class="small" id="usageView" style="white-space:pre-wrap">…</div></span></div>
       <div class="row"><span style="flex:1"><label>Shell sandbox (bash and background jobs; macOS)</label><select name="bashSandbox"><option value="on">On: writes only in the folder, no access to keys</option><option value="off">Off: plain bash (not recommended)</option></select></span></div>
@@ -445,7 +445,7 @@ body.subview { display: block; height: 100vh; overflow: hidden; }
       <label class="check"><input type="checkbox" name="browserUse"> Browser use: the agent drives its own browser window (separate profile)</label>
       <div class="small" id="browserState"></div>
       <label class="check"><input type="checkbox" name="computerUse"> Computer use (macOS): the agent sees the screen and uses mouse and keyboard</label>
-      <div class="small">Needs Screen Recording and Accessibility permission. Every action asks for approval.</div>
+      <div class="small">Needs Screen Recording and Accessibility permission. Each action asks for approval unless the task is on Auto-approve or you chose "Always allow computer use".</div>
       <div class="small" id="computerState"></div>
       <button type="button" id="computerCheck" class="small" hidden>Ask macOS for permission</button>
     </fieldset>
@@ -1768,7 +1768,7 @@ function showApproval(e) {
     : cmd ? String(cmd)
     : filePath ? `${filePath}${oldText !== undefined ? `\n\nreplace:\n${String(oldText).slice(0, 700)}\n\nwith:\n${String(newText ?? "").slice(0, 700)}` : newText !== undefined ? `\n\n${String(newText).slice(0, 1500)}` : ""}`
     : JSON.stringify(a, null, 1);
-  const el = add(`<div><strong>Allow ${esc(e.name)}?</strong></div>${e.name === "bash_unsandboxed" ? `<div class="error">${ico("alert")} Runs OUTSIDE the sandbox: it can change files anywhere you can and read your keys. Asked every time unless this task is on Auto-approve.</div>` : ""}${e.who ? `<div class="small">Asked by ${esc(e.who)}</div>` : ""}${e.note ? `<div class="error">${ico("alert")} ${esc(e.note)}</div>` : ""}<pre>${esc(visible(detail))}</pre><div class="actions"><button class="primary" data-v="1" data-key="Y" aria-keyshortcuts="Y">Allow</button>${e.key ? `<button data-v="always" data-key="A" aria-keyshortcuts="A">Always allow ${esc(e.name)} in this task</button>` : ""}<button data-v="all" title="Switch this task to Auto-approve: it stops asking for edits, shell commands and web pages (still asks for controlling the Mac, spending money and changing WorkMate)">Allow everything in this task</button><button data-v="0" data-key="N" aria-keyshortcuts="N">Deny</button></div>`, "card approval pending"); el.dataset.at = String(Date.now()); el.dataset.pending = String(e.pendingId || "");
+  const el = add(`<div><strong>Allow ${esc(e.name)}?</strong></div>${e.name === "bash_unsandboxed" ? `<div class="error">${ico("alert")} Runs OUTSIDE the sandbox: it can change files anywhere you can and read your keys. Asked every time unless this task is on Auto-approve.</div>` : ""}${e.who ? `<div class="small">Asked by ${esc(e.who)}</div>` : ""}${e.note ? `<div class="error">${ico("alert")} ${esc(e.note)}</div>` : ""}<pre>${esc(visible(detail))}</pre><div class="actions"><button class="primary" data-v="1" data-key="Y" aria-keyshortcuts="Y">Allow</button>${e.key ? `<button data-v="always" data-key="A" aria-keyshortcuts="A">Always allow ${esc(e.key === "computer" ? "computer use" : e.name)} in this task</button>` : ""}<button data-v="all" title="Switch this task to Auto-approve: it stops asking for edits, shell commands, web pages and computer use (still asks for spending money and changing WorkMate)">Allow everything in this task</button><button data-v="0" data-key="N" aria-keyshortcuts="N">Deny</button></div>`, "card approval pending"); el.dataset.at = String(Date.now()); el.dataset.pending = String(e.pendingId || "");
   if (desktop && document.hidden) desktop.notify("WorkMate needs approval", `Allow ${e.name}?`);
   el.querySelectorAll("button").forEach((b) => b.onclick = async () => {
     el.classList.remove("pending");
@@ -1845,7 +1845,7 @@ function renderModeHint() {
   const ws = "this folder"; // the folder is named just before this line (#scope), with the full path in its tooltip
   const what = mode === "plan" ? "<b>Plan</b> reads and proposes a plan; nothing changes until you run it."
     : mode === "ask" ? "<b>Ask</b> only talks and reads; it changes nothing."
-    : perm === "auto" ? `<b>Agent</b> works in ${ws} without asking; controlling the Mac, spending money and changing WorkMate still ask.`
+    : perm === "auto" ? `<b>Agent</b> works in ${ws} without asking, computer use included; spending money and changing WorkMate still ask.`
     : perm === "auto_edit" ? `<b>Agent</b> edits files and runs sandboxed commands in ${ws} without asking; anything else asks.`
     : `<b>Agent</b> can read and change files in ${ws}, and asks before each change.`;
   el.innerHTML = `${what} <span class="k">/</span> commands`;
@@ -1924,7 +1924,7 @@ $("#modes").onclick = (e) => e.target.dataset.mode && setMode(e.target.dataset.m
 setMode(state.mode || "agent");
 $("#approval").onchange = async (e) => {
   const m = e.target.value;
-  try { await setApproval(m); toast({ ask: "This task asks before every change", auto_edit: "Auto-edit: file edits and sandboxed shell commands run without asking", auto: "Auto-approve: only controlling the Mac, spending money and changing WorkMate still ask" }[m]); }
+  try { await setApproval(m); toast({ ask: "This task asks before every change", auto_edit: "Auto-edit: file edits and sandboxed shell commands run without asking", auto: "Auto-approve: only spending money and changing WorkMate still ask" }[m]); }
   catch (err) { alert(err.message); renderApproval(state.session); }
 };
 getJson("/api/settings").then((s) => { state.settingsCache = s; renderModelBtn(); state.approvalDefault = s.approvalMode || "ask"; renderApproval(state.session); }).catch(() => {});
