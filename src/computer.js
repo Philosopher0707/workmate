@@ -25,8 +25,8 @@ const SETTLE_MS = 600; // wait after an action before the confirming screenshot
 const LEASE_MS = 120000; // after its last action a task keeps the screen this long
 const TYPE_MAX = 4000; // characters per computer_type call
 
-export const SCREEN_DENIED = "macOS refused the screenshot: the app running WorkMate does not have Screen Recording permission. Open System Settings > Privacy & Security > Screen & System Audio Recording and allow WorkMate, then quit and reopen WorkMate. If WorkMate already shows as allowed there, the permission belongs to an older copy of the app: select WorkMate, remove it with the minus button, add it again with plus, then quit and reopen WorkMate.";
-export const INPUT_DENIED = "macOS refused mouse and keyboard control: the app running WorkMate does not have Accessibility permission. Open System Settings > Privacy & Security > Accessibility and allow WorkMate, then quit and reopen WorkMate. If WorkMate already shows as allowed there, the permission belongs to an older copy of the app: select WorkMate, remove it with the minus button, add it again with plus, then quit and reopen WorkMate.";
+export const SCREEN_DENIED = "macOS refused the screenshot: the app running WorkMate does not have Screen Recording permission. Open System Settings > Privacy & Security > Screen & System Audio Recording and allow WorkMate, then quit and reopen WorkMate. If WorkMate already shows as allowed there, the permission belongs to an older build of the app and switching it off and on does not help: press 'Ask macOS for permission' in WorkMate's Settings (it clears the old grant), or remove WorkMate with the minus button and add it again with plus; then quit and reopen WorkMate.";
+export const INPUT_DENIED = "macOS refused mouse and keyboard control: the app running WorkMate does not have Accessibility permission. Open System Settings > Privacy & Security > Accessibility and allow WorkMate, then quit and reopen WorkMate. If WorkMate already shows as allowed there, the permission belongs to an older build of the app and switching it off and on does not help: press 'Ask macOS for permission' in WorkMate's Settings (it clears the old grant), or remove WorkMate with the minus button and add it again with plus; then quit and reopen WorkMate.";
 export const SCREEN_LOCKED = "The Mac's screen is locked (or the display is asleep), so nothing can be seen or clicked. Ask the user to unlock it, then try again.";
 
 export const HELPER_SOURCE = String.raw`
@@ -225,6 +225,10 @@ export const macRunner = {
       throw new ToolError(helperErrorText(err));
     }
   },
+  /** Clear this app's own grant for one service (tccutil needs no extra rights for that). */
+  async resetGrant(service, bundleId) {
+    await execFileP("tccutil", ["reset", service, bundleId], { timeout: 15000 });
+  },
   async capture(file, { signal } = {}) {
     try {
       await execFileP("screencapture", ["-x", "-m", "-t", "jpg", file], { timeout: 20000, signal });
@@ -248,8 +252,8 @@ const sleep = (ms, signal) => new Promise((resolve, reject) => {
 });
 
 export class Computer {
-  constructor({ runner = macRunner, platform = process.platform, settleMs = SETTLE_MS, leaseMs = LEASE_MS, now = Date.now, isRunning = () => true } = {}) {
-    Object.assign(this, { runner, platform, settleMs, leaseMs, now, isRunning }); // isRunning(id): the holder's task is still running
+  constructor({ runner = macRunner, platform = process.platform, settleMs = SETTLE_MS, leaseMs = LEASE_MS, now = Date.now, isRunning = () => true, bundleId = process.env.__CFBundleIdentifier || null } = {}) {
+    Object.assign(this, { runner, platform, settleMs, leaseMs, now, isRunning, bundleId }); // isRunning(id): the holder's task is still running
     this.scale = null;
     this.queue = Promise.resolve();
     this.lease = null; // { session, title, until }
@@ -274,6 +278,13 @@ export class Computer {
   /** Permissions and screen state, for Settings and before every screenshot. */
   async status({ request = false, signal } = {}) {
     if (this.platform !== "darwin") return { available: false, reason: "computer use is only available on macOS" };
+    if (request && this.bundleId) {
+      // A refused permission that System Settings shows as allowed is a grant for an older build of the app, and
+      // switching it off and on keeps that old grant. Clearing it lets macOS ask again for this build (2026-12-16).
+      const now = JSON.parse(await this.runner.helper(["status"], { signal }));
+      const reset = [!now.screen && "ScreenCapture", !now.input && "Accessibility"].filter(Boolean);
+      for (const service of reset) { try { await this.runner.resetGrant(service, this.bundleId); } catch { /* the prompt below still runs */ } }
+    }
     const s = JSON.parse(await this.runner.helper([request ? "request" : "status"], { signal, timeout: request ? 60000 : 15000 }));
     return { available: true, ...s, problems: [!s.screen && SCREEN_DENIED, !s.input && INPUT_DENIED, (s.locked || s.asleep) && SCREEN_LOCKED].filter(Boolean) };
   }

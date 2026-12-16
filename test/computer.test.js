@@ -15,6 +15,7 @@ const OK = { screen: true, input: true, locked: false, asleep: false, w: 1710, h
 function fakeRunner({ status = OK, helperDelay = 0, imageSize = { w: 1366, h: 888 } } = {}) {
   const r = {
     calls: [], status, active: 0, maxActive: 0,
+    async resetGrant(service, bundle) { r.calls.push(["reset", service, bundle]); },
     async helper(args) {
       r.calls.push(args.map(String));
       if (args[0] === "status" || args[0] === "request") return JSON.stringify(r.status);
@@ -36,7 +37,7 @@ test("a refused Screen Recording permission is named, with the fix (the owner's 
   await assert.rejects(comp(r).screenshot({}, ctx("a")), (e) => e instanceof ToolError && e.message === SCREEN_DENIED);
   assert.ok(!r.calls.some((c) => c[0] === "capture"), "no capture is attempted without permission");
   assert.match(SCREEN_DENIED, /Screen & System Audio Recording/);
-  assert.match(SCREEN_DENIED, /older copy of the app/, "the stale-grant case (shown as allowed, refused anyway) is explained");
+  assert.match(SCREEN_DENIED, /older build of the app/, "the stale-grant case (shown as allowed, refused anyway) is explained");
   // The exit code screencapture gives when refused is turned into the same words, never a bare number.
   assert.equal(captureErrorText(Object.assign(new Error("Command failed"), { code: 1, stderr: "" })), SCREEN_DENIED);
   assert.equal(captureErrorText({ code: 1, stderr: "could not create image from display" }), SCREEN_DENIED);
@@ -174,4 +175,18 @@ test("Settings reads what macOS allows through GET /api/computer; a helper failu
     await srv.close?.();
     dirs.cleanup();
   }
+});
+
+test("asking for permission first clears a refused grant (an older build's, kept by switching it off and on), and only that one", async () => {
+  const r = fakeRunner({ status: { ...OK, screen: false } });
+  await comp(r, { bundleId: "dev.workmate.desktop" }).status({ request: true });
+  assert.deepEqual(r.calls.filter((c) => c[0] === "reset"), [["reset", "ScreenCapture", "dev.workmate.desktop"]]);
+  assert.ok(r.calls.findIndex((c) => c[0] === "reset") < r.calls.findIndex((c) => c[0] === "request"), "cleared before macOS is asked");
+  const fine = fakeRunner();
+  await comp(fine, { bundleId: "dev.workmate.desktop" }).status({ request: true });
+  assert.ok(!fine.calls.some((c) => c[0] === "reset"), "a working grant is never cleared");
+  const plain = fakeRunner({ status: { ...OK, screen: false } });
+  await comp(plain, { bundleId: "dev.workmate.desktop" }).status();
+  assert.ok(!plain.calls.some((c) => c[0] === "reset"), "reading the status changes nothing");
+  assert.match(SCREEN_DENIED, /switching it off and on does not help/);
 });
