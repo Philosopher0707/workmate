@@ -66,10 +66,17 @@ test("a redirected background job returns at once and keeps running", async () =
 
 test("Stop ends the whole command, including a pipeline's other processes", async () => {
   const ac = new AbortController();
-  const t0 = Date.now();
-  setTimeout(() => ac.abort(), 300);
+  // Stop once the command has started (its pid file exists), not at a fixed time: under load the shell can take
+  // longer than a fixed delay to start, and Stop then landed before the pid file was written (flaky, 2026-12-16).
+  const pidFile = path.join(dirs.workspace, "grp.pid");
+  fs.rmSync(pidFile, { force: true });
+  let t0 = 0;
+  (async () => {
+    for (let i = 0; i < 200 && !fs.existsSync(pidFile); i++) await new Promise((r) => setTimeout(r, 25));
+    t0 = Date.now(); ac.abort();
+  })();
   const out = await tool("bash").run({ command: "echo $$ > grp.pid; sleep 9 | cat" }, ctx({ signal: ac.signal }));
-  assert.ok(Date.now() - t0 < 2500, `took ${Date.now() - t0} ms`);
+  assert.ok(t0 && Date.now() - t0 < 2500, `stopping took ${Date.now() - t0} ms`);
   assert.match(out, /\[stopped\]/);
   const pgid = Number(fs.readFileSync(path.join(dirs.workspace, "grp.pid"), "utf8"));
   await new Promise((r) => setTimeout(r, 200));

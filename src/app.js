@@ -29,7 +29,7 @@ export function createApp({ workspace, config = loadConfig(), chat, browser, com
     chat,
     mcp: new McpManager(),
     browser: browser || new BrowserSession(),
-    computer: computer || new Computer(),
+    computer: computer || new Computer({ isRunning: (id) => app.busy.has(id) }),
     channels: null,
 
     features() {

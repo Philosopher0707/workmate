@@ -1008,3 +1008,26 @@ remove the file a test checks before it runs.
 - Also: `ui-check-accounts` failed again under load after the 1 s retry; each try now scrolls the button into view
   again (the sheet can re-render after the first scroll) and a failure prints both rectangles.
   [checked: scripts/ui-check-accounts.mjs]
+
+## 2026-12-16 · Computer use never worked: every real screenshot failed as "Error: 1" (stale macOS grant)
+
+- What happened: the owner asked for computer use to be robust. The run logs held 9 computer_* results since
+  2026-11-25 and 0 successes: every screenshot ended "Error: 1" and the model gave up. Cause, read from the system TCC
+  database: WorkMate's Screen Recording and Accessibility grants name cdhash 2604…, the running ad-hoc bundle is
+  94d2…, so System Settings shows WorkMate as allowed while macOS refuses it. screencapture then exits 1, and
+  `describeError` turned the bare exit code into "1".
+- Rule now: a tool that calls a system program checks the permission first (the helper's `status`:
+  CGPreflightScreenCaptureAccess, AXIsProcessTrusted, locked screen) and maps every exit code to words that name the
+  permission and the fix, including "shown as allowed but granted to an older copy: remove with minus, add again".
+  Settings shows the live state (GET /api/computer) with a button that asks macOS for its prompts. Never let a raw
+  exit code reach the model. Also from the same round: one task holds the screen while it runs (lease), actions are
+  queued, each action returns a fresh screenshot, keys are parsed in JS with real modifier key presses, typing turns
+  newlines and tabs into keys, scroll can target a point, drag and move exist.
+  [checked: test/computer.test.js "a refused Screen Recording permission is named, with the fix", "one task holds the screen while it runs", "the Swift helper source compiles and answers status"]
+
+## 2026-12-16 · A Stop test with a fixed 300 ms delay failed under load (the pid file was not written yet)
+
+- What happened: the pre-commit gate failed "Stop ends the whole command" once with ENOENT on grp.pid while other
+  sessions loaded the Mac; it passed 5 times alone. Stop at a fixed 300 ms could land before the shell had started.
+- Rule now: a test that interrupts a process waits for a sign the process started (a file it writes), then stops it;
+  never a fixed delay. [checked: test/gaps.test.js]
