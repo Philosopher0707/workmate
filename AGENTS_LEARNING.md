@@ -1069,3 +1069,14 @@ remove the file a test checks before it runs.
   lost; the test assumed one path. Not reproducible here, even with 8 copies in parallel.
 - Rule now: a test of streamed events asserts that the event reaches its destination by any of the paths that feed
   it, and is proven red when the event is dropped. [checked: test/acp.test.js "OpenCode background sub-agent: the turn ends"]
+
+## Chat log scroll jumps during engine runs (OpenCode sub-agents) 2026-12-17
+- 2026-12-17 · Owner: while working on the OpenCode Go account the chat "scrolls up by itself". Replaying a real
+  OpenCode run (sub-agent, 224 events) in a headless browser showed the view, still "pinned", falling up to 117 px
+  behind the newest line: only some updates called `toBottom` (sub-agent rows, step results, chips and the run bar /
+  task list taking room under the log did not), and `#log` had `overflow-anchor: none`, so anything growing above the
+  reader slid the text they were reading. Live text streaming and opening a task were fine.
+- Cause: following the newest line depended on every renderer remembering to call `toBottom`.
+- Rule now: one authority keeps the log on the newest line while pinned (a MutationObserver and a ResizeObserver on
+  `#log`, `stickLog`); the browser's scroll anchoring keeps a reader's place when content above changes. A new kind
+  of update needs nothing extra. [checked: scripts/ui-check-scroll.mjs "stays on the newest line when content above it grows"]

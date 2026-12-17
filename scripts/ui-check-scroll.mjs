@@ -38,6 +38,26 @@ try {
   await b.evaluate(`add('follows when at the bottom', 'msg assistant')`); await sleep(100);
   check("follows new output at the bottom", await b.evaluate(gap) <= 2, true);
 
+  // Updates that do not call toBottom (a sub-agent row streaming its steps, a step's result) still keep the reader on
+  // the newest line, and so does the run bar taking room under the log (OpenCode run with a sub-agent, 2026-12-17).
+  await b.evaluate(`window.__grow = add('<div class="grow"></div>', 'msg assistant'); add('last line', 'msg assistant')`); await sleep(100);
+  await b.evaluate(`window.__grow.querySelector('.grow').innerHTML = 'sub-agent step<br>'.repeat(12)`); await sleep(150);
+  check("stays on the newest line when content above it grows", await b.evaluate(gap) <= 2, true);
+  await b.evaluate(`window.__grow.querySelector('.grow').append(document.createTextNode(' more'.repeat(400)))`); await sleep(150);
+  check("stays on the newest line when text is added in place", await b.evaluate(gap) <= 2, true);
+  await b.evaluate(`document.querySelector('#runbar').classList.add('on'); document.querySelector('#todos').style.display = 'block'; document.querySelector('#todos').style.height = '120px'`); await sleep(200);
+  check("stays on the newest line when the log gets shorter", await b.evaluate(gap) <= 2, true);
+  check("still following after those updates", await b.evaluate(`pinned`), true);
+  await b.evaluate(`document.querySelector('#runbar').classList.remove('on'); document.querySelector('#todos').style.display = ''; document.querySelector('#todos').style.height = ''`); await sleep(100);
+
+  // Reading older text: something above the reader growing does not move the text they are reading.
+  const firstSeen = `(() => { const l = document.querySelector('#log'); const top = l.getBoundingClientRect().top; const el = [...l.children].find((c) => c.getBoundingClientRect().top >= top); return { i: [...l.children].indexOf(el), y: Math.round(el.getBoundingClientRect().top - top) }; })()`;
+  await b.evaluate(`window.__above = document.querySelector('#log').children[5]; const l = document.querySelector('#log'); l.scrollTop = l.scrollHeight / 2; l.dispatchEvent(new Event('scroll'))`); await sleep(150);
+  const before = await b.evaluate(firstSeen);
+  await b.evaluate(`window.__above.innerHTML += 'sub-agent step<br>'.repeat(20)`); await sleep(150);
+  check("text being read does not move when content above it grows", await b.evaluate(firstSeen), before);
+  check("reading stays unpinned", await b.evaluate(`pinned`), false);
+
   await b.evaluate(`document.querySelector('#log').scrollTop = 0; document.querySelector('#log').dispatchEvent(new Event('scroll'))`); await sleep(100);
   await b.evaluate(`document.querySelector('#input').value = 'hello'; document.querySelector('#send').click()`);
   await sleep(1500);
