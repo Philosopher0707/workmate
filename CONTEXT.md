@@ -23,6 +23,17 @@ screenshot after every action, key parser, drag/move/scroll-at-point. Live check
 refused grant itself before asking macOS. Auto-approve ("Allow everything in this task") covers computer use and one "Always allow
 computer use" covers all computer tools (PR #11); the live check runs on Auto-approve and passed with 0 approvals.
 
+## UI upgrade 2 (2026-12-18)
+
+Owner: "use UI/UX skill and upgrade the design". Design from the UI UX Pro Max skill (AI-Native UI + Minimalism):
+`knowledge/design-2026-12-18/README.md`; before/after pictures in `review.html` there. Neutral surfaces, one indigo
+accent (blue and teal shown as alternatives), radius/shadow/motion tokens, focus rings, brand mark, Accounts and
+Settings in the sidebar foot, task title in the top bar, suggestion cards, steps as a timeline, one card style, raised
+composer, skill switches; fixed the composer `.who` style drawing a pill in the Accounts sheet. Pictures:
+`SHOTS=<dir> node scripts/ui-shots.mjs [scene]` (`ACCENT=` tries another accent). Nodes `ui2-s1` … `ui2-s4`.
+Checkpoint: tag `checkpoint/2026-12-18/main-before-ui-upgrade-2`. Note: `plan/WORKFLOW.md` is stale (only the first
+node); `workflow.py graph` prints it but nothing checks it.
+
 ## UI upgrade (2026-12-14, all five slices built)
 
 Design: `knowledge/design-2026-12-14/workmate-redesign.html` (open in a browser; also a private claude.ai artifact).

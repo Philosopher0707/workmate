@@ -1080,3 +1080,12 @@ remove the file a test checks before it runs.
 - Rule now: one authority keeps the log on the newest line while pinned (a MutationObserver and a ResizeObserver on
   `#log`, `stickLog`); the browser's scroll anchoring keeps a reader's place when content above changes. A new kind
   of update needs nothing extra. [checked: scripts/ui-check-scroll.mjs "stays on the newest line when content above it grows"]
+
+## Headless Chrome hangs under a made-up HOME (design pictures, keychain) 2026-12-18
+- 2026-12-18 · `scripts/ui-shots.mjs` set `process.env.HOME` to a temp folder at the top (so engine CLIs show no real
+  sign-in or email in the Accounts pictures). The first run passed; later runs failed with `Page.navigate timed out`,
+  and the old page failed the same way, so it was not the CSS. Chrome on macOS reads its keychain from the home
+  folder; under an empty one it stalled (and left headless Chrome processes behind, killed by hand).
+- Cause: the HOME change reached Chrome as well as the CLIs it was meant for.
+- Rule now: start Chrome first, then change HOME for the child processes started later. Also: pictures for a person
+  are made in a home with no sign-ins, so no account or email can reach them. [checked: test/ui-tokens-icons.test.js "a browser script changes HOME only after Chrome has started"]
