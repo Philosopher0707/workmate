@@ -28,7 +28,7 @@ browser checks use stays.
 
 | Area | Before | After |
 |---|---|---|
-| Accent | blue `#2a66d0` | indigo `#4f46e5` (dark `#8b93ff`); blue and teal kept as alternatives (pictures) |
+| Accent | blue `#2a66d0` | indigo `#4f46e5` (dark `#8b93ff`); owner picked it over blue and teal on 2026-12-18 (review.html) |
 | Surfaces | one warm grey for page and sidebar | canvas, a darker sidebar surface, white panels; 3 shadow levels |
 | Shape | radii 6-14 mixed | radius scale 6 / 10 / 14 / 18 |
 | Type | 14 px everywhere, many 10.5-11 px labels | answers 15 px / 1.6; chrome 13-14 px; nothing under 11 px; tabular figures for numbers |
