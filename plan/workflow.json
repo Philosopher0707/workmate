@@ -1709,6 +1709,87 @@
         "2026-12-16 start",
         "2026-12-16 done"
       ]
+    },
+    {
+      "id": "ui2-s1-system",
+      "title": "UI upgrade 2.1: design system (tokens, controls, focus, motion, sheets)",
+      "deps": [
+        "ui-s5-narrow"
+      ],
+      "gate": "merge",
+      "steps": [
+        "neutral surfaces + one indigo accent, AA in both themes",
+        "radius/shadow/motion/type tokens",
+        "buttons, inputs, focus rings, scrollbars, dialog motion",
+        "fix: composer .who style leaking into the Accounts sheet"
+      ],
+      "done_when": "test/ui-tokens-icons.test.js (contrast incl. new tokens) and every ui-check pass; scripts/ui-shots.mjs pictures reviewed",
+      "status": "done",
+      "log": [
+        "2026-12-18 owner: 'use UI/UX skill and upgrade the design of workmate'; design in knowledge/design-2026-12-18/README.md",
+        "2026-12-18 start",
+        "2026-12-18 start",
+        "2026-12-18 done"
+      ]
+    },
+    {
+      "id": "ui2-s2-frame",
+      "title": "UI upgrade 2.2: sidebar, top bar, empty state",
+      "deps": [
+        "ui2-s1-system"
+      ],
+      "gate": "merge",
+      "steps": [
+        "brand mark; Accounts and Settings as labelled lines in the sidebar foot",
+        "task rows, search with icon, New task as a quiet button",
+        "task title in the top bar",
+        "empty state: greeting and four suggestion cards with icons"
+      ],
+      "done_when": "ui-check-icons, -sidebar, -narrow pass; pictures reviewed",
+      "status": "done",
+      "log": [
+        "2026-12-18 start",
+        "2026-12-18 done"
+      ]
+    },
+    {
+      "id": "ui2-s3-conversation",
+      "title": "UI upgrade 2.3: conversation, steps, cards, composer",
+      "deps": [
+        "ui2-s2-frame"
+      ],
+      "gate": "merge",
+      "steps": [
+        "user bubbles, readable answer text, code and tables",
+        "steps as a timeline with status marks",
+        "cards (changes, sub-agents, approval, question) share one card style",
+        "run bar and task list joined to the composer; composer focus ring"
+      ],
+      "done_when": "ui-check-run, -thinking, -subagents, -approval-keys, -todos, -composer, -scroll pass; pictures reviewed",
+      "status": "done",
+      "log": [
+        "2026-12-18 start",
+        "2026-12-18 done"
+      ]
+    },
+    {
+      "id": "ui2-s4-ship",
+      "title": "UI upgrade 2.4: switches, review page, deploy",
+      "deps": [
+        "ui2-s3-conversation"
+      ],
+      "gate": "merge",
+      "steps": [
+        "skill switches in the Workspace sheet",
+        "before/after pictures and accent choices",
+        "npm test, all ui-checks, audit:security; deploy-local"
+      ],
+      "done_when": "merged and deployed; owner shown before/after",
+      "status": "done",
+      "log": [
+        "2026-12-18 start",
+        "2026-12-18 done"
+      ]
     }
   ],
   "goal_history": [

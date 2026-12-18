@@ -39,6 +39,20 @@ test("state colours stay readable as text on the page, on panels and on their ow
   }
 });
 
+test("the sidebar surface and muted text stay readable in both themes (design 2026-12-18)", () => {
+  for (const [name, theme] of [["light", light], ["dark", dark]]) {
+    assert.ok(theme.side, `${name} theme lacks --side`);
+    for (const fg of ["ink", "muted", "accent", "plan", "ok", "bad"]) {
+      const r = contrast(theme[fg], theme.side);
+      assert.ok(r >= 4.5, `${name}: --${fg} on --side is ${r.toFixed(2)}:1`);
+    }
+    for (const bg of ["bg", "panel", "code"]) {
+      const r = contrast(theme.muted, theme[bg]);
+      assert.ok(r >= 4.5, `${name}: --muted on --${bg} is ${r.toFixed(2)}:1`);
+    }
+  }
+});
+
 test("no literal amber is left where the --plan token belongs", () => {
   assert.equal(/#d68a00/i.test(html), false);
 });
@@ -69,4 +83,16 @@ test("browser checks assert on elements, not on emoji (they broke three times on
     });
   }
   assert.deepEqual(bad, [], `assert on an element or class instead:\n${bad.join("\n")}`);
+});
+
+test("a browser script changes HOME only after Chrome has started (2026-12-18: under a made-up HOME Chrome hung on load)", () => {
+  const dir = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "scripts");
+  const bad = [];
+  for (const f of fs.readdirSync(dir).filter((n) => n.endsWith(".mjs"))) {
+    const src = fs.readFileSync(path.join(dir, f), "utf8");
+    if (!src.includes("BrowserSession")) continue;
+    const home = src.search(/process\.env\.HOME\s*=/), started = src.search(/\.ensure\(\)|\.navigate\(/);
+    if (home >= 0 && (started < 0 || home < started)) bad.push(f);
+  }
+  assert.deepEqual(bad, [], `set HOME after b.ensure(): Chrome needs the real home (keychain) — ${bad.join(", ")}`);
 });
