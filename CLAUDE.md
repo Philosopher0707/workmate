@@ -21,6 +21,8 @@
   New live checks build on `scripts/lib/daemon-client.mjs`. Process: `~/SKILLS/coding-agent-engines/references/concurrent-models.md`.
   Red-check a fix: `python3 ~/SKILLS/testing-and-verification/scripts/mutation_probe.py --red <files> -- npx node --test <test>`.
   Deploy while tasks run: `python3 ~/SKILLS/engineering-workflow/scripts/retry_while_busy.py -- scripts/deploy-local.sh`.
+- Chat channels with the real engines (after a change to src/channels.js, src/acp.js or src/engines.js):
+  `node scripts/channel-live.mjs antigravity: opencode: claude: codex: copilot: workmate:`.
 - Knowledge base (search before repeating an experiment, update after each milestone):
   `AGENTS_LEARNING.md` (lessons with evidence), `CONTEXT.md` (current state, next steps), `knowledge/`
   (`history-2026-11.md` is the dated record).

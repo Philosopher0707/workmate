@@ -287,3 +287,23 @@ test("Antigravity's own step list (update_steps) becomes WorkMate's task list, a
   assert.deepEqual(t?.todos, [{ content: "Load the skill", status: "completed" }, { content: "Research", status: "in_progress" }, { content: "Write the report", status: "pending" }]);
   assert.deepEqual(getSession(s.id).todos, t.todos, "a reload shows the same list");
 });
+
+test("an ACP engine's messages end where a step starts and where the turn ends (assistant_done)", async () => {
+  const { translateAcp } = await import("../src/acp.js");
+  const { events } = await go("hello");
+  const kinds = events.map((e) => e.type).filter((t) => ["text", "assistant_done", "tool_call"].includes(t));
+  assert.equal(kinds.at(-1), "assistant_done", "the turn's last message is finished");
+  const out = [], st = { final: "", tools: new Map() };
+  const say = (text) => translateAcp({ sessionUpdate: "agent_message_chunk", content: { type: "text", text } }, st, (e) => out.push(e.type));
+  say("Let me "); say("look.");
+  translateAcp({ sessionUpdate: "tool_call", toolCallId: "a", name: "view_file", kind: "read", status: "in_progress", rawInput: { path: "x" } }, st, (e) => out.push(e.type));
+  assert.deepEqual(out, ["text", "text", "assistant_done", "tool_call"]);
+});
+
+test("a model written with spaces finds the id written with dashes, only when one model fits", async () => {
+  const { resolveModel } = await import("../src/acp.js");
+  const list = [{ value: "gemini-4-hydrogen", name: "Hydrogen" }, { value: "gemini-helium", name: "Helium" }];
+  assert.equal(resolveModel("Gemini 4 Hydrogen", list).value, "gemini-4-hydrogen");
+  assert.equal(resolveModel("Gemini 4", list).value, null, "a part of a name is not a match");
+  assert.equal(resolveModel("Gemini 4 Hydrogen", [...list, { value: "gemini_4_hydrogen", name: "Other" }]).value, null, "two fits: not guessed");
+});

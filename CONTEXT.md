@@ -4,6 +4,12 @@ The rounds before this rewrite (2026-11-09 … 2026-11-16) are in `knowledge/rou
 `knowledge/history-2026-11.md`; lessons with evidence are in `AGENTS_LEARNING.md`; the work plan is
 `plan/workflow.json` (`python3 scripts/workflow.py next`).
 
+## Telegram answers from every engine (2026-12-23)
+
+Antigravity and OpenCode answers never reached Telegram (`assistant_done` missing in src/acp.js); fixed there and in
+src/channels.js. Live check of a chat channel with the real engines, without the owner's bot:
+`node scripts/channel-live.mjs antigravity: opencode: claude: codex: copilot: workmate:`.
+
 ## Public on GitHub (2026-12-16)
 
 `Philosopher0707/workmate` is public (MIT, CI on every pull request, v0.4.0 release). Its history was rewritten so

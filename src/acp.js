@@ -82,6 +82,7 @@ export function createAcpClient({ write, setup, hooks }) {
     st.model = model;
     if (model) hooks.emit({ type: "diagnostic", kind: "engine_model", engine: setup.engine, model: String(model) }); // the model this turn really runs on
     const r = await request("session/prompt", { sessionId, prompt: [{ type: "text", text: prompt }] });
+    closeText(st, hooks.emit); // the answer's last message ends with the turn, failed or not
     // The engine's own error class (OpenCode: data.errorName such as provider.quota) says whose problem it is; the model
     // is named only when the error is the model's provider's.
     if (r.error) { const kind = r.error.data?.errorName ? String(r.error.data.errorName) : ""; return fail(`${r.error.message || "the turn failed"}${model && (!kind || /^provider\./.test(kind)) ? ` (model ${model})` : ""}`, kind); }
@@ -139,6 +140,10 @@ export function resolveModel(wanted, list = []) {
   if (exact) return { value: exact.value };
   const byShortName = opts.filter((o) => norm(String(o.name || "").split("/").pop()) === w);
   if (byShortName.length) return { value: (byShortName.find((o) => o.value.startsWith("opencode/")) || byShortName[0]).value };
+  // The same words with other separators ("Gemini 4 Hydrogen" for gemini-4-hydrogen, 2026-12-23): taken only when one model fits.
+  const flat = (x) => norm(x).replace(/[\s_-]+/g, "-");
+  const same = opts.filter((o) => flat(o.value) === flat(w) || flat(o.name) === flat(w));
+  if (same.length === 1) return { value: same[0].value };
   const words = w.split(/[\s/._-]+/).filter((x) => x.length > 1);
   const score = (o) => words.filter((x) => norm(`${o.value} ${o.name}`).includes(x)).length;
   const near = opts.map((o) => [score(o), o.value]).filter(([n]) => n >= 1).sort((a, b) => b[0] - a[0]).slice(0, 3).map(([, v]) => v);
@@ -162,10 +167,14 @@ const textOf = (content) => {
 
 const WHERE_KEYS = new Set(["cwd", "workdir", "directory"]);
 
+/** ACP has no "message finished" update: a message ends where a step starts or the turn ends. Said as assistant_done, as
+ * every other driver does; the chat channels send a message on it (2026-12-23: Telegram never got ACP engines' answers). */
+function closeText(st, emit) { if (st.textOpen) { st.textOpen = false; emit({ type: "assistant_done" }); } }
+
 /** One ACP session update as WorkMate events; st collects the final answer and open writes. */
 export function translateAcp(u, st, emit) {
   switch (u.sessionUpdate) {
-    case "agent_message_chunk": { const t = textOf(u.content); if (t) { st.final += t; emit({ type: "text", delta: t }); } return; }
+    case "agent_message_chunk": { const t = textOf(u.content); if (t) { st.final += t; st.textOpen = true; emit({ type: "text", delta: t }); } return; }
     case "agent_thought_chunk": { const t = textOf(u.content); if (t) emit({ type: "thinking", text: t.slice(0, 8000) }); return; } // a piece of it: the page joins them, spaces included
     case "tool_call": {
       const id = String(u.toolCallId || "");
@@ -193,6 +202,7 @@ export function translateAcp(u, st, emit) {
     const says = input && Object.keys(input).some((k) => !WHERE_KEYS.has(k));
     if (!t.shown && (says || ended || x.status === "in_progress")) {
       t.shown = true;
+      closeText(st, emit);
       emit({ type: "tool_call", id, name: t.name, args: input || {} });
       const kind = x.kind || t.kind;
       if (kind === "edit" && st.writeStarted) {
