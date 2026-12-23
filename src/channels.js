@@ -148,13 +148,16 @@ class Conversations {
       ac.signal.addEventListener("abort", () => finish(null), { once: true });
       t.askButtons(conv, prompt, options.map((o) => ({ label: o.label, data: `${id}|${o.value}` }))).then((r) => { ref = r; }).catch(() => finish(null));
     });
+    // What the engine has said so far goes out as a message.
+    const flush = () => { const said = buffer.trim(); buffer = ""; if (said) { state.sentText = true; t.send(conv, said).catch((err) => this.lost(conv, err)); } };
     let failed = null;
     try {
       await this.app.runTurn({
         session, text, mode, signal: ac.signal,
         emit: (e) => {
           if (e.type === "text") buffer += e.delta;
-          if (e.type === "assistant_done" && buffer.trim()) { state.sentText = true; t.send(conv, buffer.trim()).catch((err) => this.lost(conv, err)); buffer = ""; }
+          // A run that ends with text still held (a driver that never said assistant_done, a run cut off) sends it too.
+          if (["assistant_done", "error", "done"].includes(e.type)) flush();
           if (e.type === "present_files") for (const p of e.paths) t.sendFile(conv, path.resolve(session.workspace, p)).catch((err) => t.send(conv, `Could not send ${p}: ${err.message}`).catch(() => {}));
           if (e.type === "error") { state.error = e.message; t.send(conv, `⚠️ ${e.message}`).catch((err) => this.lost(conv, err)); }
           if (e.type === "tool_call") { state.steps++; state.last = e.name; state.notice = ""; }
@@ -178,6 +181,7 @@ class Conversations {
       failed = err;
       logEvent("warn", "channel_task_error", { channel: this.channel, chatId: conv.chatId, message: err.message });
     } finally {
+      flush();
       clearInterval(typer); clearInterval(ticker);
       this.running.delete(key);
     }

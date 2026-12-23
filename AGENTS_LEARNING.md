@@ -1089,3 +1089,19 @@ remove the file a test checks before it runs.
 - Cause: the HOME change reached Chrome as well as the CLIs it was meant for.
 - Rule now: start Chrome first, then change HOME for the child processes started later. Also: pictures for a person
   are made in a home with no sign-ins, so no account or email can reach them. [checked: test/ui-tokens-icons.test.js "a browser script changes HOME only after Chrome has started"]
+
+## Telegram: "Done (No written answer.)" on Antigravity and OpenCode (channels, ACP, assistant_done) 2026-12-23
+- 2026-12-23 · Owner: a Telegram message to Antigravity gets no text reply; only the OpenRouter account works. The
+  answers were in the task (2026-12-06, -14, -22: seven runs in the event log), but the chat never got them.
+- Cause: the channel sends its text on `assistant_done`. The ACP driver (src/acp.js, Antigravity and OpenCode) never
+  emitted it; the page draws text as it streams, so it looked fine there, and the channel tests used only WorkMate's
+  own loop. A held text was dropped in silence at the end of the run.
+- Rule now: every driver ends a message with `assistant_done`, and a consumer that holds text sends what it holds when
+  the run ends. A new engine is tested through the channel, not only through the page.
+  Live check: scripts/channel-live.mjs. [checked: test/channels.test.js]
+
+## A model saved by its display name stops matching when the engine renames it 2026-12-23
+- 2026-12-23 · The Antigravity automation failed on every run ("does not offer the model "Gemini 4 Hydrogen"; close
+  matches: gemini-4-hydrogen"). Cause: `resolveModel` compared names with spaces and dashes as they are.
+- Rule now: separators are ignored when exactly one model fits; otherwise it still refuses, never guesses.
+  [checked: test/acp.test.js "a model written with spaces finds the id written with dashes, only when one model fits"]

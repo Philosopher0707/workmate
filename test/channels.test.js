@@ -3,9 +3,11 @@ import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { tempDirs, stubModel, testConfig, httpStub, attachWebSocket, waitUntil } from "./helpers.js";
 import { createApp } from "../src/app.js";
 import { TelegramChannel, SlackChannel, saveChannelConfig, publicChannelConfig } from "../src/channels.js";
+import { createSession, getSession, saveSession } from "../src/sessions.js";
 
 const dirs = tempDirs();
 after(() => dirs.cleanup());
@@ -166,6 +168,45 @@ test("telegram feedback: a task that fails says why and gets 👎", async () => 
     assert.match(all, /⚠️/, `an error line was sent: ${all}`);
     assert.match(all, /model does not exist|ended without finishing|could not/i);
   });
+});
+
+// 2026-12-23: Antigravity and OpenCode answered, but Telegram got only "Done (No written answer.)": a message was sent on
+// assistant_done, which the ACP driver never said. Every engine is driven through the channel here.
+const FIX = path.join(path.dirname(fileURLToPath(import.meta.url)), "fixtures");
+const ENGINE_BINS = { claude: "fake-claude.cjs", codex: "fake-codex.cjs", copilot: "fake-copilot.cjs", antigravity: "fake-agy.cjs", opencode: "fake-agy.cjs", workbuddy: "fake-codebuddy.cjs" };
+for (const [engine, bin] of Object.entries(ENGINE_BINS)) test(`telegram: the written answer of ${engine} reaches the chat`, async () => {
+  const before = process.env.FAKE_AGY_VERSION;
+  process.env.FAKE_AGY_VERSION = "1.5.21"; // Antigravity over ACP, as the owner runs it
+  const tg = await fakeTelegram();
+  const app = createApp({ workspace: dirs.workspace, config: { ...testConfig("http://127.0.0.1:9/v1"), engineSandbox: false, [`${engine}Bin`]: path.join(FIX, bin) } });
+  const ch = new TelegramChannel(app, { token: "1:x", allowedChatIds: ["42"] }, { apiBase: tg.url });
+  const s = Object.assign(createSession(dirs.workspace), { engine }); saveSession(s);
+  fs.writeFileSync(path.join(dirs.home, "channel-sessions.json"), JSON.stringify({ "telegram:42": { sessionId: s.id, mode: "plan" } }));
+  try {
+    await ch.start();
+    tg.push(msg(1, "hello"));
+    await waitUntil(() => reactions(tg, 501).includes("👍") || reactions(tg, 501).includes("👎"), 20000);
+    const got = texts(tg);
+    assert.ok(!got.some((x) => /No written answer/.test(x)), JSON.stringify(got));
+    const answer = getSession(s.id).messages.findLast((m) => m.role === "assistant").content;
+    assert.ok(got.some((x) => answer.includes(x)), `the answer ${JSON.stringify(answer)} is in the chat: ${JSON.stringify(got)}`);
+  } finally {
+    await ch.stop(); await app.close(); await tg.close();
+    fs.rmSync(path.join(dirs.home, "channel-sessions.json"), { force: true });
+    if (before === undefined) delete process.env.FAKE_AGY_VERSION; else process.env.FAKE_AGY_VERSION = before;
+  }
+});
+
+test("telegram: text a run ends with is sent even when its driver never says the message is finished", async () => {
+  const tg = await fakeTelegram();
+  const app = { workspace: dirs.workspace, config: {}, runTurn: async ({ emit }) => { emit({ type: "text", delta: "held " }); emit({ type: "text", delta: "answer" }); emit({ type: "done", reason: "completed" }); } };
+  const ch = new TelegramChannel(app, { token: "1:x", allowedChatIds: ["42"] }, { apiBase: tg.url });
+  try {
+    await ch.start();
+    tg.push(msg(1, "hello"));
+    await waitUntil(() => reactions(tg, 501).includes("👍"));
+    assert.deepEqual(texts(tg), ["held answer"]);
+  } finally { await ch.stop(); await tg.close(); }
 });
 
 test("telegram feedback: voice notes and pictures get an answer, late messages are acknowledged, /status works", async () => {
