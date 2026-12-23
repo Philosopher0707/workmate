@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 import { tempDirs, stubModel, testConfig, httpStub, attachWebSocket, waitUntil } from "./helpers.js";
 import { createApp } from "../src/app.js";
 import { TelegramChannel, SlackChannel, saveChannelConfig, publicChannelConfig } from "../src/channels.js";
+import { resolveCommand } from "../src/engines.js";
 import { createSession, getSession, saveSession } from "../src/sessions.js";
 
 const dirs = tempDirs();
@@ -173,12 +174,14 @@ test("telegram feedback: a task that fails says why and gets 👎", async () => 
 // 2026-12-23: Antigravity and OpenCode answered, but Telegram got only "Done (No written answer.)": a message was sent on
 // assistant_done, which the ACP driver never said. Every engine is driven through the channel here.
 const FIX = path.join(path.dirname(fileURLToPath(import.meta.url)), "fixtures");
-const ENGINE_BINS = { claude: "fake-claude.cjs", codex: "fake-codex.cjs", copilot: "fake-copilot.cjs", antigravity: "fake-agy.cjs", opencode: "fake-agy.cjs", workbuddy: "fake-codebuddy.cjs" };
-for (const [engine, bin] of Object.entries(ENGINE_BINS)) test(`telegram: the written answer of ${engine} reaches the chat`, async () => {
+const ENGINE_BINS = { claude: ["claudeBin", "fake-claude.cjs"], codex: ["codexBin", "fake-codex.cjs"], copilot: ["copilotBin", "fake-copilot.cjs"], antigravity: ["antigravityBin", "fake-agy.cjs"], opencode: ["opencodeBin", "fake-agy.cjs"], workbuddy: ["workbuddyCli", "fake-codebuddy.cjs"] };
+for (const [engine, [key, bin]] of Object.entries(ENGINE_BINS)) test(`telegram: the written answer of ${engine} reaches the chat`, async () => {
   const before = process.env.FAKE_AGY_VERSION;
   process.env.FAKE_AGY_VERSION = "1.5.21"; // Antigravity over ACP, as the owner runs it
   const tg = await fakeTelegram();
-  const app = createApp({ workspace: dirs.workspace, config: { ...testConfig("http://127.0.0.1:9/v1"), engineSandbox: false, [`${engine}Bin`]: path.join(FIX, bin) } });
+  const config = { ...testConfig("http://127.0.0.1:9/v1"), engineSandbox: false, [key]: path.join(FIX, bin) };
+  assert.ok(JSON.stringify(resolveCommand(engine, config)).includes(bin), "the stand-in runs, never this Mac's real engine"); // a wrong key passed here and failed on CI
+  const app = createApp({ workspace: dirs.workspace, config });
   const ch = new TelegramChannel(app, { token: "1:x", allowedChatIds: ["42"] }, { apiBase: tg.url });
   const s = Object.assign(createSession(dirs.workspace), { engine }); saveSession(s);
   fs.writeFileSync(path.join(dirs.home, "channel-sessions.json"), JSON.stringify({ "telegram:42": { sessionId: s.id, mode: "plan" } }));

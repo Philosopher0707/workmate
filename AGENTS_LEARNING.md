@@ -1105,3 +1105,9 @@ remove the file a test checks before it runs.
   matches: gemini-4-hydrogen"). Cause: `resolveModel` compared names with spaces and dashes as they are.
 - Rule now: separators are ignored when exactly one model fits; otherwise it still refuses, never guesses.
   [checked: test/acp.test.js "a model written with spaces finds the id written with dashes, only when one model fits"]
+
+## A test with a wrong config key ran this Mac's real WorkBuddy (engine tests, CI) 2026-12-23
+- 2026-12-23 · The new channel test set `workbuddyBin`; the key is `workbuddyCli`. Here the real app was found and the
+  test passed (3.8 s); on CI there is none and it failed.
+- Rule now: a test that swaps in a fake engine first asserts that the fake is what will run.
+  [checked: test/channels.test.js]
