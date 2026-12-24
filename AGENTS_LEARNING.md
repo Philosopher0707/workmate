@@ -1132,3 +1132,8 @@ remove the file a test checks before it runs.
 - 2026-12-24 · The picker read `--help`, which names only fast/balanced/primary/deep-model; the program itself answers
   "get_available_models" with the signed-in account's models. · Rule now: a model list comes from the agent's live answer,
   help text is the fallback, and a list read while signed out is not cached. [checked: test/catalog.test.js]
+
+## WorkBuddy's answer appeared only when it was finished 2026-12-24
+- 2026-12-24 · Its program sends whole messages unless asked for `--include-partial-messages`; a long answer looked like a hang.
+  · Rule now: an engine that can stream is asked to, and a block shown in pieces is not shown again when its whole copy
+  comes. [checked: test/workbuddy-stream.test.js]
