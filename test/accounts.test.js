@@ -28,7 +28,7 @@ test("every engine has a built-in account; separate sign-ins get a private folde
   assert.equal(fs.statSync(env.CLAUDE_CONFIG_DIR).mode & 0o777, 0o700);
   assert.deepEqual(envFor(accountFor("claude")), {}, "This Mac's login changes nothing");
   assert.deepEqual(Object.keys(envFor(createAccount({ engine: "codex", label: "Alt" }))), ["CODEX_HOME"]);
-  assert.deepEqual(Object.keys(envFor(createAccount({ engine: "workbuddy", label: "WB" }))), ["CODEBUDDY_CONFIG_DIR"]);
+  assert.deepEqual(Object.keys(envFor(createAccount({ engine: "workbuddy", label: "WB" }))), ["CODEBUDDY_CONFIG_DIR", "HOME"], "WorkBuddy keeps its sign-in by HOME");
   assert.deepEqual(Object.keys(envFor(createAccount({ engine: "antigravity", label: "G" }))), ["GEMINI_HOME"]);
   assert.throws(() => createAccount({ engine: "claude", label: "" }), /label/);
   assert.throws(() => removeAccount("claude:system"), /built-in/);

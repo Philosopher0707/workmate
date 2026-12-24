@@ -254,11 +254,14 @@ test("WorkBuddy (CodeBuddy) engine: the CLI inside WorkBuddy, run with Node, Cla
   assert.ok(call("fake-codebuddy-call.json").args.join(" ").includes("--resume 01a1c3ea-5ca9"));
   const login = await run("workbuddy", "LOGIN", { cfg });
   assert.equal(login.outcome, "error");
-  assert.match(login.events.find((e) => e.type === "error").message, /WorkBuddy \(CodeBuddy\) is not signed in[\s\S]*type \/login/);
+  assert.match(login.events.find((e) => e.type === "error").message, /WorkBuddy \(CodeBuddy\) is not signed in[\s\S]*press Sign in for WorkBuddy in Settings/);
   const { resolveCommand } = await import("../src/engines.js");
   const rc = resolveCommand("workbuddy", cfg);
   assert.match(rc.cmd, /node$/);
   assert.deepEqual(rc.prefix, [cfg.workbuddyCli]);
+  // Its own home: the WorkBuddy app's sign-in cannot be read from outside the app, so every start said "not signed in".
+  assert.equal(rc.env.HOME, process.env.WORKBUDDY_CLI_HOME);
+  assert.equal(rc.env.CODEBUDDY_CONFIG_DIR, path.join(rc.env.HOME, ".codebuddy"));
   assert.equal(resolveCommand("workbuddy", { workbuddyCli: "/nonexistent.mjs" }), null);
 });
 

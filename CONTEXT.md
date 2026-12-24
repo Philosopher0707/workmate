@@ -4,6 +4,11 @@ The rounds before this rewrite (2026-11-09 … 2026-11-16) are in `knowledge/rou
 `knowledge/history-2026-11.md`; lessons with evidence are in `AGENTS_LEARNING.md`; the work plan is
 `plan/workflow.json` (`python3 scripts/workflow.py next`).
 
+## WorkBuddy signs in on its own (2026-12-24)
+
+Its program uses `~/.workbuddy-cli-home`, not the WorkBuddy app's encrypted sign-in (`workbuddyEnv` in the shared
+engine_facts.mjs). Settings > Accounts > Sign in works with a VPN on; Fledge uses the same sign-in.
+
 ## Claude's live model list (2026-12-24)
 
 The picker shows the models Claude Code itself names (`probeClaude` in src/catalog.js), not the three aliases of `--help`.

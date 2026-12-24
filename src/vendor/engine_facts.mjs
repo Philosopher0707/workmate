@@ -104,6 +104,40 @@ export function childEnv(strip = [], base = process.env) {
 }
 
 /**
+ * The environment WorkBuddy's program needs when it is started outside the WorkBuddy app: a home folder of its own.
+ * The app keeps its sign-in encrypted in ~/Library and gives the key only to the program it starts itself, so a program
+ * started by anyone else finds that file, cannot read it and says "Authentication required", even right after a sign-in
+ * that succeeded (2.176.0, 2026-12-24). With its own home it keeps its own sign-in and never touches the app's.
+ * Its settings give the real HOME back to the commands it runs; CODEBUDDY_CONFIG_DIR is fixed because HOME changes when
+ * those settings are read, and its conversations would otherwise be split over two folders (it forgot the last message).
+ * configDir: an account's own folder; it is then the home too. Falls back to {} (the old behaviour) when it cannot be written.
+ */
+export function workbuddyEnv({ configDir, env = process.env } = {}) {
+  const real = env.HOME || os.homedir();
+  const home = configDir || env.WORKBUDDY_CLI_HOME || path.join(real, ".workbuddy-cli-home");
+  const config = configDir || path.join(home, ".codebuddy");
+  try {
+    fs.mkdirSync(config, { recursive: true, mode: 0o700 });
+    fs.chmodSync(home, 0o700);
+    const file = path.join(config, "settings.json");
+    let settings = {};
+    if (fs.existsSync(file)) settings = JSON.parse(fs.readFileSync(file, "utf8"));
+    if (settings?.env?.HOME !== real) {
+      const next = { ...settings, env: { ...settings.env, HOME: real } };
+      const tmp = `${file}.${process.pid}.tmp`;
+      fs.writeFileSync(tmp, `${JSON.stringify(next, null, 2)}\n`, { mode: 0o600 });
+      fs.renameSync(tmp, file);
+    }
+  } catch { return {}; }
+  return { HOME: home, CODEBUDDY_CONFIG_DIR: config };
+}
+
+/** Where that program keeps its sign-in once it has one (macOS). */
+export function workbuddySignInFile(home) {
+  return path.join(home, "Library/Application Support/CodeBuddyExtension/Data/Public/auth/workbuddy-desktop-ai.info");
+}
+
+/**
  * Plain-language reason for an engine failure, with the next step. Rules are checked in order; the first match wins.
  * options: where (a script engine's script that ran; WorkBuddy only), settings (the words for where the user changes
  * the model or sign-in: "Settings" in an app, "your settings" in a library), emptyIsRefusal (an empty message is read as
@@ -136,10 +170,10 @@ export function explainError(id, message, { where, settings = "Settings", emptyI
     const model = m.match(/\(model ([^)]+)\)/)?.[1];
     return `OpenCode has no working sign-in for the provider of ${model ? `the model it used (${model})` : "the model it used"}. Choose a model of a provider you signed in to (set it in ${settings}), or sign in to that provider with \`opencode auth login\`. ${m.slice(0, 160)}`;
   }
-  // 7. Not signed in. WorkBuddy's CLI is a Node script: its /login did not start in 2.165.0, so the web sign-in (--serve) is named too.
+  // 7. Not signed in. WorkBuddy's program has its own sign-in, apart from the WorkBuddy app's (see workbuddyEnv).
   if (/not logged in|log ?in|authenticat|unauthori[sz]ed|401|invalid api key|credentials/i.test(m)) {
     const how = id === "workbuddy"
-      ? `In Terminal run: node "${where || f.script}" and type /login (once). If it exits at once, sign in with its web server: node "${where || f.script}" --serve.`
+      ? `The WorkBuddy app's own sign-in does not count here: press Sign in for WorkBuddy in ${settings} (once; needs a network WorkBuddy serves, e.g. your VPN).`
       : `Open a terminal and run \`${bin} login\` (or start it once) to sign in.`;
     return `${label} is not signed in. ${how} ${m.slice(0, 160)}`;
   }

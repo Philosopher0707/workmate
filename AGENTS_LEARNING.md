@@ -1119,3 +1119,11 @@ remove the file a test checks before it runs.
 - Rule now: examples in a help text are not a list; ask the program over the protocol it already speaks. When that fails
   the picker says the list is not the live one.
   [checked: test/catalog.test.js]
+
+## WorkBuddy "not signed in" right after a sign-in that succeeded (its own home, encrypted login) 2026-12-24
+- 2026-12-24 · Signed in, VPN on, the browser said "successful", and the program still answered "Authentication required".
+  The WorkBuddy app keeps the sign-in encrypted and gives the key only to the program it starts itself; WorkMate's run
+  found the same file and could not read it.
+- Rule now: WorkBuddy's program runs with a home of its own (`workbuddyEnv`, shared with Fledge) and signs in once there.
+  Its settings give the real HOME back to its commands; CODEBUDDY_CONFIG_DIR is fixed, or it forgets the last message.
+  [checked: test/engines.test.js]

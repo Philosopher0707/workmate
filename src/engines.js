@@ -20,7 +20,7 @@ import { classifyModelError, recordModelProblem, clearModelProblem, modelProblem
 // The facts every consumer shares (labels, program names, binary lookup, version check, child env, failure wording):
 // one source in ~/SKILLS, a byte-identical copy here (scripts/sync-vendor.mjs; test/vendor.test.js).
 import { ENGINE_FACTS, findBinary as findBinaryFacts, findOnPath as findOnPathFacts, versionStatus as versionStatusFacts,
-  childEnv as childEnvFacts, explainError, parseVersion, compareVersions } from "./vendor/engine_facts.mjs";
+  childEnv as childEnvFacts, explainError, parseVersion, compareVersions, workbuddyEnv } from "./vendor/engine_facts.mjs";
 
 const HOME = os.homedir();
 const KILL_GRACE_MS = 3000;
@@ -168,9 +168,10 @@ export function resolveCommand(id, config = {}) {
     const script = config[`${id}Cli`] || e.script;
     if (!fs.existsSync(script)) return null;
     const node = findOnPathFacts("node", childPath().split(":"));
-    if (node) return { cmd: node, prefix: [script], env: {} };
+    const own = id === "workbuddy" ? workbuddyEnv() : {}; // its own home and sign-in, not the WorkBuddy app's
+    if (node) return { cmd: node, prefix: [script], env: own };
     // Inside the desktop app, Electron's own Node runs it.
-    if (process.versions.electron) return { cmd: process.execPath, prefix: [script], env: { ELECTRON_RUN_AS_NODE: "1" } };
+    if (process.versions.electron) return { cmd: process.execPath, prefix: [script], env: { ...own, ELECTRON_RUN_AS_NODE: "1" } };
     return null;
   }
   const bin = findBinary(id, config);

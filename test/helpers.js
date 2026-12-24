@@ -13,6 +13,7 @@ export function tempDirs() {
   fs.mkdirSync(home, { recursive: true });
   fs.mkdirSync(workspace, { recursive: true });
   process.env.WORKMATE_HOME = home;
+  process.env.WORKBUDDY_CLI_HOME = path.join(home, "workbuddy-cli-home"); // never the real one
   process.env.WORKMATE_BROWSER_USE = "0"; // tests opt in explicitly
   process.env.WORKMATE_OWNER_GUIDELINES = "0"; // ~/SKILLS/WORKFLOW.md likewise
   process.env.WORKMATE_CLAUDE_MCP = "0"; // the owner's Claude Code MCP servers likewise
