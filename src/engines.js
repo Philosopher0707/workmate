@@ -307,7 +307,7 @@ export function engineArgs(id, { mode, config, resumeId, prompt, workspace, guid
   if (id === "workbuddy") {
     // Not approved (or not Agent mode): plan mode, i.e. read-only, as the user was told.
     const perm = mode === "agent" && (full || runApproved) ? "bypassPermissions" : "plan";
-    return { args: ["-p", "--output-format", "stream-json", "--permission-mode", perm, ...(guidelines ? ["--append-system-prompt", guidelines] : []), ...(config.workbuddyModel ? ["--model", config.workbuddyModel] : []), ...(config.workbuddyEffort ? ["--effort", config.workbuddyEffort] : []), ...(resumeId ? ["--resume", resumeId] : []), prompt], stdin: null };
+    return { args: ["-p", "--output-format", "stream-json", "--permission-mode", perm, "--include-partial-messages", ...(guidelines ? ["--append-system-prompt", guidelines] : []), ...(config.workbuddyModel ? ["--model", config.workbuddyModel] : []), ...(config.workbuddyEffort ? ["--effort", config.workbuddyEffort] : []), ...(resumeId ? ["--resume", resumeId] : []), prompt], stdin: null };
   }
   if (id === "claude") {
     // Prompts go in as stream-json and stdin stays open: Claude Code asks WorkMate before each tool that needs
@@ -431,6 +431,15 @@ export function engineEffect(engine, toolName) {
 
 const num = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
 
+/** Ends the streamed block that is open, and remembers it (the last 20) until its whole copy arrives. */
+function closeStreamed(st, emit) {
+  if (st.partial) emit({ type: "assistant_done" });
+  for (const t of [st.thought, st.partial]) if (t) (st.streamed ||= []).push(t.trim());
+  if (st.partial) st.final = st.partial;
+  if (st.streamed?.length > 20) st.streamed.splice(0, st.streamed.length - 20);
+  st.partial = ""; st.thought = "";
+}
+
 export function translate(id, e, st, emit) {
   const claudeShape = id === "claude" || ENGINES[id]?.shape === "claude";
   // A sub-agent's own events (Claude Code: parent_tool_use_id; Copilot: data.parentToolCallId) are shown under the
@@ -460,10 +469,21 @@ export function translate(id, e, st, emit) {
       else if (e.subtype === "task_notification") subs.finish(e.tool_use_id, { status: e.status, report: e.summary, tools: e.usage?.tool_uses, total: e.usage?.total_tokens, ms: e.usage?.duration_ms });
       return;
     }
+    if (e.type === "stream_event") { // --include-partial-messages: the answer and thoughts in pieces, before the whole message
+      const d = e.event?.delta || {};
+      if (e.event?.type === "content_block_delta") {
+        if (d.type === "text_delta" && d.text) { st.partial = (st.partial || "") + d.text; emit({ type: "text", delta: d.text }); }
+        if (d.type === "thinking_delta" && d.thinking) { st.thought = (st.thought || "") + d.thinking; emit({ type: "thinking", text: d.thinking.slice(0, 8000) }); }
+      } else if (e.event?.type === "content_block_stop") closeStreamed(st, emit);
+      return;
+    }
     if (e.type === "assistant") {
+      closeStreamed(st, emit);
+      // A block that was already shown piece by piece comes again whole: it is not shown twice.
+      const shown = (t) => { const i = (st.streamed || []).indexOf(t.trim()); if (i >= 0) st.streamed.splice(i, 1); return i >= 0; };
       for (const c of e.message?.content || []) {
-        if (c.type === "text" && c.text) { emit({ type: "text", delta: c.text }); emit({ type: "assistant_done" }); st.final = c.text; }
-        if (c.type === "thinking" && c.thinking) emit({ type: "thinking", text: String(c.thinking).slice(0, 8000) });
+        if (c.type === "text" && c.text) { if (!shown(c.text)) { emit({ type: "text", delta: c.text }); emit({ type: "assistant_done" }); } st.final = c.text; }
+        if (c.type === "thinking" && c.thinking && !shown(String(c.thinking))) emit({ type: "thinking", text: String(c.thinking).slice(0, 8000) });
         if (c.type === "tool_use") {
           st.tools.set(c.id, c.name);
           if (CLAUDE_WRITES.has(c.name)) writeStarted(st, c.id, c.input?.file_path || c.input?.notebook_path || c.input?.path, c.name);
@@ -492,6 +512,7 @@ export function translate(id, e, st, emit) {
       return;
     }
     if (e.type === "result") {
+      closeStreamed(st, emit);
       st.sessionId = e.session_id || st.sessionId;
       if (e.permission_denials?.length) emit({ type: "notice", message: `${ENGINES[id]?.label || "The agent"} was not allowed to use: ${[...new Set(e.permission_denials.map((d) => d.tool_name))].join(", ")}. Settings → Engines → allow everything lets it.` });
       if (e.is_error || (e.subtype && e.subtype !== "success")) { st.error = e.result || st.final || e.subtype; st.outcome = "error"; }
