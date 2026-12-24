@@ -3,8 +3,11 @@
 // (2026-11-26: claude 2.1.311, codex 0.171.0, copilot 1.0.114, agy 1.5.14, opencode 2.0.20, OpenRouter /models).
 import test from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import "./helpers.js";
-import { effortsFromHelp, claudeAliases, codexModels, apiModels, acpCatalog, helpModels, withChoice, cleanChoice, engineCatalog, clearCatalogCache, effortsFor } from "../src/catalog.js";
+import { effortsFromHelp, claudeAliases, codexModels, apiModels, acpCatalog, helpModels, withChoice, cleanChoice, engineCatalog, clearCatalogCache, effortsFor, probeClaude } from "../src/catalog.js";
 import { engineArgs } from "../src/engines.js";
 import { createAcpClient } from "../src/acp.js";
 
@@ -176,4 +179,44 @@ test("WorkMate's own model gets OpenRouter's reasoning effort only when one is c
   } finally { globalThis.fetch = realFetch; }
   assert.deepEqual(bodies[0].reasoning, { effort: "high" });
   assert.equal(bodies[1].reasoning, undefined);
+});
+
+const CLAUDE_LIVE = [   // trimmed from claude 2.1.352, 2026-12-24
+  { value: "default", resolvedModel: "claude-opus-5-5", displayName: "Default (recommended)", supportedEffortLevels: ["low", "high"] },
+  { value: "opus", resolvedModel: "claude-opus-5-5", displayName: "Opus 5.5", description: "For complex work", supportedEffortLevels: ["low", "medium", "high", "xhigh", "max"] },
+  { value: "claude-opus-5-6", resolvedModel: "claude-opus-5-6", displayName: "Opus 5.6", supportedEffortLevels: ["low", "max"] },
+  { value: "claude-haiku-4-5-20251001", displayName: "Haiku 4.5" }, { nonsense: 1 }, null,
+];
+
+test("claude's own live list: every model with its levels, the default named, and the --help aliases only as the way back", async () => {
+  const config = { claudeBin: process.execPath };   // any program that exists: the probe itself is replaced
+  let asked = 0;
+  const deps = { run: async () => { asked++; return { ok: true, out: CLAUDE_HELP, err: "" }; }, probeClaude: async () => ({ models: CLAUDE_LIVE }) };
+  const c = await engineCatalog("claude", config, { fresh: true, deps });
+  assert.deepEqual(c.models.map((m) => m.id), ["opus", "claude-opus-5-6", "claude-haiku-4-5-20251001"]);
+  assert.equal(c.models[1].name, "Opus 5.6");
+  assert.deepEqual(c.models[1].efforts, ["low", "max"]);
+  assert.equal(c.defaultModel, "opus");
+  assert.equal(c.source, "claude (live)");
+  assert.equal(asked, 0, "--help is not needed");
+  const old = await engineCatalog("claude", config, { fresh: true, deps: { ...deps, probeClaude: async () => ({ error: "it exited (1) before answering" }) } });
+  assert.deepEqual(old.models.map((m) => m.id), ["fable", "opus", "sonnet"]);
+  assert.match(old.source, /could not be read/, "the picker says the list is not the live one");
+});
+
+test("the claude probe asks for the list only: no prompt, no hooks, and it ends when the program answers, exits or hangs", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "claude-probe-"));
+  const fake = path.join(dir, "fake.mjs");
+  fs.writeFileSync(fake, `const how = process.env.HOW; if (how === "exit") { console.error("unknown option"); process.exit(1); }
+process.stdin.on("data", (d) => { if (how === "hang") return; const m = JSON.parse(String(d).trim()); console.log("not json"); console.log(JSON.stringify({ type: "system" }));
+  console.log(JSON.stringify({ type: "control_response", response: { subtype: "success", request_id: m.request_id, response: { models: [{ value: "sent", displayName: JSON.stringify([m.type, m.request, process.argv.slice(2)]) }] } } })); });`);
+  try {
+    const go = (HOW, ms) => probeClaude(process.execPath, [fake], { ...process.env, HOW }, ms);
+    const [type, request, args] = JSON.parse((await go("ok")).models[0].displayName);
+    assert.deepEqual([type, request], ["control_request", { subtype: "initialize" }]);
+    assert.ok(args.includes("--safe-mode") && args.includes("--no-session-persistence") && args[args.indexOf("--permission-mode") + 1] === "plan");
+    assert.match((await go("exit")).error, /exited \(1\).*unknown option/);
+    assert.match((await go("hang", 400)).error, /no answer/);
+    assert.match((await probeClaude("/no/such/claude", [], {})).error, /could not start/);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
