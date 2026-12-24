@@ -7,7 +7,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import "./helpers.js";
-import { effortsFromHelp, claudeAliases, codexModels, apiModels, acpCatalog, helpModels, withChoice, cleanChoice, engineCatalog, clearCatalogCache, effortsFor, probeClaude } from "../src/catalog.js";
+import { workbuddyModels, probeWorkbuddy, effortsFromHelp, claudeAliases, codexModels, apiModels, acpCatalog, helpModels, withChoice, cleanChoice, engineCatalog, clearCatalogCache, effortsFor, probeClaude } from "../src/catalog.js";
 import { engineArgs } from "../src/engines.js";
 import { createAcpClient } from "../src/acp.js";
 
@@ -218,5 +218,17 @@ process.stdin.on("data", (d) => { if (how === "hang") return; const m = JSON.par
     assert.match((await go("exit")).error, /exited \(1\).*unknown option/);
     assert.match((await go("hang", 400)).error, /no answer/);
     assert.match((await probeClaude("/no/such/claude", [], {})).error, /could not start/);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("WorkBuddy: the account's own models, not the four generic names in --help; those only when it does not answer", async () => {
+  const LIVE = [{ modelId: "auto", name: "Fast" }, { modelId: "kimi-k3", name: "Kimi-K3" }, { modelId: "hy", name: "Hy4" }, { modelId: "hy-paid", name: "Hy4" }, { name: "no id" }];
+  assert.deepEqual(workbuddyModels(LIVE), { signedIn: true, models: [{ id: "auto", name: "Fast" }, { id: "kimi-k3", name: "Kimi-K3" }, { id: "hy", name: "Hy4 (hy)" }, { id: "hy-paid", name: "Hy4 (hy-paid)" }] });
+  assert.equal(workbuddyModels([{ modelId: "fast-model", name: "Fast" }]).signedIn, false);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "wb-models-")), fake = path.join(dir, "cb.cjs");
+  try {
+    fs.writeFileSync(fake, `process.stdin.on("data", (d) => { const m = JSON.parse(String(d)); if (process.env.HOW !== "quiet" && m.request.subtype === "get_available_models") console.log(JSON.stringify({ type: "control_response", response: { subtype: "success", request_id: m.request_id, response: { availableModels: ${JSON.stringify(LIVE)} } } })); });`);
+    assert.equal((await probeWorkbuddy(process.execPath, [fake], { ...process.env })).models.length, 5);
+    assert.match((await probeWorkbuddy(process.execPath, [fake], { ...process.env, HOW: "quiet" }, 300)).error, /no answer/);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });

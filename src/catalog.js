@@ -8,7 +8,7 @@
 //   antigravity  ACP (`agy acp`): session/new's "model" option and its "thought_level" option
 //   opencode     ACP (`opencode acp`): the "model" option (every signed-in provider) and its "effort" option
 //   copilot      ACP (`copilot --acp`) for the models; `copilot --help` for --reasoning-effort's levels
-//   workbuddy    `--help` only, when it names an effort flag; no model list
+//   workbuddy    its own answer to "get_available_models" (the account's models), `--help` for the --effort levels
 //
 // A list that cannot be read says why (error) and the picker still accepts a typed model id. Lists are cached for a
 // while: reading them starts a process (or a network request), and an ACP probe opens an empty session.
@@ -117,15 +117,37 @@ export function claudeModels(list) {
   return { models, efforts: levels(preset), defaultModel: same ? same.value : null };
 }
 
+/** WorkBuddy's own answer to "get_available_models" -> { models, signedIn }. Signed out it names only its generic "*-model" choices. */
+export function workbuddyModels(list) {
+  const rows = (Array.isArray(list) ? list : []).filter((m) => m && typeof m.modelId === "string" && m.modelId);
+  const names = rows.map((m) => String(m.name || m.modelId));
+  return {
+    signedIn: rows.some((m) => !/^(fast|balanced|primary|deep)-model$/.test(m.modelId)),
+    // Two models may carry one name (a free and a paid one): the id tells them apart.
+    models: rows.map((m, i) => ({ id: m.modelId, name: (names.filter((n) => n === names[i]).length > 1 ? `${names[i]} (${m.modelId})` : names[i]).slice(0, 120) })),
+  };
+}
+
 /**
  * Ask Claude Code for its model list over stream-json: { models } or { error }. No prompt is sent, so no model is called. --safe-mode keeps the
  * user's hooks, plugins and MCP servers from starting for this; sign-in and model access stay as they are.
  * It answers in well under a second; the limit is short because a turn may be waiting for this (a CLI that stays silent falls back to --help).
  */
 export function probeClaude(cmd, prefix, env, timeoutMs = 8000) {
+  return probeControl(cmd, [...prefix, "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--permission-mode", "plan", "--no-session-persistence", "--safe-mode"],
+    env, timeoutMs, "initialize", "models");
+}
+
+/** Ask WorkBuddy's program which models the signed-in account has: { models } or { error }. No prompt is sent, so no model is called. */
+export function probeWorkbuddy(cmd, prefix, env, timeoutMs = 8000) {
+  return probeControl(cmd, [...prefix, "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--permission-mode", "plan"],
+    env, timeoutMs, "get_available_models", "availableModels");
+}
+
+/** One control request over stream-json in an empty folder, answered with a list under `field`. The program is stopped right after. */
+function probeControl(cmd, args, env, timeoutMs, subtype, field) {
   return new Promise((resolve) => {
-    const cwd = fs.mkdtempSync(path.join(os.tmpdir(), "claude-catalog-"));
-    const args = [...prefix, "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--permission-mode", "plan", "--no-session-persistence", "--safe-mode"];
+    const cwd = fs.mkdtempSync(path.join(os.tmpdir(), "models-catalog-"));
     let child, buf = "", errText = "", done = false, timer = null;
     const finish = (r) => {
       if (done) return; done = true; clearTimeout(timer);
@@ -148,11 +170,11 @@ export function probeClaude(cmd, prefix, env, timeoutMs = 8000) {
         const line = buf.slice(0, i); buf = buf.slice(i + 1);
         let msg; try { msg = JSON.parse(line); } catch { continue; }
         if (msg?.type !== "control_response" || msg.response?.request_id !== "models-1") continue;
-        const models = msg.response.response?.models;
+        const models = msg.response.response?.[field];
         return finish(msg.response.subtype === "success" && Array.isArray(models) ? { models } : { error: "it did not name its models" });
       }
     });
-    child.stdin.write(`${JSON.stringify({ type: "control_request", request_id: "models-1", request: { subtype: "initialize" } })}\n`);
+    child.stdin.write(`${JSON.stringify({ type: "control_request", request_id: "models-1", request: { subtype } })}\n`);
   });
 }
 
@@ -203,7 +225,7 @@ export async function engineCatalog(engine, config = {}, { fresh = false, accoun
   if (!CATALOG_ENGINES.includes(engine)) throw new Error(`unknown engine: ${engine}`);
   const key = `${engine}|${accountKey}|${engine === "workmate" ? config.apiBase : config[`${engine}Bin`] || ""}`;
   const hit = cache.get(key);
-  if (!fresh && hit && Date.now() - Date.parse(hit.fetchedAt) < TTL_MS && !hit.error) return hit;
+  if (!fresh && hit && Date.now() - Date.parse(hit.fetchedAt) < TTL_MS && !hit.error && !/not signed in/.test(hit.source)) return hit;
   const exec = deps.run || run;
   const acp = deps.probeAcp || probeAcp;
   const fetchImpl = deps.fetch || fetch;
@@ -240,10 +262,13 @@ export async function engineCatalog(engine, config = {}, { fresh = false, accoun
       return { source: "codex debug models", models, efforts: [] };
     }
     if (engine === "workbuddy") {
-      const h = await exec(cmd.cmd, argv(["--help"]), e);
+      const own = { ...childEnv(), ...e };
+      const [live, h] = await Promise.all([(deps.probeWorkbuddy || probeWorkbuddy)(cmd.cmd, cmd.prefix || [], own), exec(cmd.cmd, argv(["--help"]), own)]);
+      const efforts = h.ok ? effortsFromHelp(h.out, "--effort") : [];
+      const got = workbuddyModels(live.models);
+      if (got.models.length) return { source: got.signedIn ? "workbuddy (live)" : "workbuddy (not signed in)", efforts, models: got.models.map((m) => ({ ...m, efforts })) };
       if (!h.ok) throw new Error(`--help failed: ${h.err.slice(0, 160)}`);
-      const efforts = effortsFromHelp(h.out, "--effort");
-      return { source: "codebuddy --help", efforts, models: helpModels(h.out).map((id) => ({ id, name: id.replace(/-/g, " ").replace(/^./, (c) => c.toUpperCase()), efforts })) };
+      return { source: "codebuddy --help (its live list could not be read)", efforts, models: helpModels(h.out).map((id) => ({ id, name: id.replace(/-/g, " ").replace(/^./, (c) => c.toUpperCase()), efforts })) };
     }
     // ACP engines (and Copilot's model list).
     const acpArgs = engine === "copilot" ? ["--acp"] : ["acp"];
