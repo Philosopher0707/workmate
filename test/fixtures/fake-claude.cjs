@@ -28,6 +28,15 @@ process.stdin.on("data", (d) => {
     const line = buf.slice(0, nl); buf = buf.slice(nl + 1);
     if (!line.trim()) continue;
     const m = JSON.parse(line);
+    // The model list, as 2.1.352 answers it before any prompt (2026-12-24).
+    if (m.type === "control_request" && m.request?.subtype === "initialize") {
+      const levels = ["low", "medium", "high", "xhigh", "max"];
+      out({ type: "control_response", response: { subtype: "success", request_id: m.request_id, response: { models: [
+        { value: "default", resolvedModel: "claude-opus-fake", displayName: "Default (recommended)", supportedEffortLevels: levels },
+        { value: "opus", resolvedModel: "claude-opus-fake", displayName: "Opus", supportedEffortLevels: levels },
+        { value: "sonnet", resolvedModel: "claude-sonnet-fake", displayName: "Sonnet", supportedEffortLevels: levels }] } } });
+      continue;
+    }
     if (m.type === "user" && replay) replay.message(m);
     else if (m.type === "user" && prompt === null) { prompt = typeof m.message.content === "string" ? m.message.content : JSON.stringify(m.message.content); if (prompt.startsWith("REPLAY:")) startReplay(prompt.slice(7).trim().split(/\s/)[0], m); else run(); }
     else if (m.type === "control_response" && pending) { const p = pending; pending = null; p(m.response.response); }

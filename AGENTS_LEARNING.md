@@ -1111,3 +1111,11 @@ remove the file a test checks before it runs.
   test passed (3.8 s); on CI there is none and it failed.
 - Rule now: a test that swaps in a fake engine first asserts that the fake is what will run.
   [checked: test/channels.test.js]
+
+## Claude's model list was the three names in --help, not what the account has (picker, live list) 2026-12-24
+- 2026-12-24 · The owner: the Claude list does not show live models. src/catalog.js read the aliases `claude --help`
+  gives as examples (fable, opus, sonnet), taking them for the list. Claude Code answers an "initialize" control request
+  over stream-json with every model the account has and the levels of each (14 on 2.1.352, about 0.1 s, no prompt sent).
+- Rule now: examples in a help text are not a list; ask the program over the protocol it already speaks. When that fails
+  the picker says the list is not the live one.
+  [checked: test/catalog.test.js]

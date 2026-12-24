@@ -2,7 +2,8 @@
 // the composer's picker never shows a list someone typed in by hand. One source per engine (checked live 2026-11-26):
 //
 //   workmate     the API's model list (OpenRouter: reasoning.supported_efforts and default_effort per model)
-//   claude       `claude --help`: the --effort levels and the model aliases it names (it has no model list command)
+//   claude       its stream-json "initialize" answer: the models this account has, each with its levels; an older CLI
+//                that does not answer: the aliases and levels `claude --help` names
 //   codex        `codex debug models`: the model catalog, with supported_reasoning_levels per model
 //   antigravity  ACP (`agy acp`): session/new's "model" option and its "thought_level" option
 //   opencode     ACP (`opencode acp`): the "model" option (every signed-in provider) and its "effort" option
@@ -106,6 +107,55 @@ const run = (cmd, args, env, timeout = 30000) => new Promise((resolve) => {
   execFile(cmd, args, { timeout, env: { ...childEnv(), ...env }, maxBuffer: 32 * 1024 * 1024 }, (err, out, errOut) => resolve({ ok: !err, out: String(out || ""), err: String(errOut || err?.message || "") }));
 });
 
+/** Claude Code's own model list (its answer to the "initialize" control request) -> { models, efforts, defaultModel }. */
+export function claudeModels(list) {
+  const rows = (Array.isArray(list) ? list : []).filter((m) => m && typeof m.value === "string");
+  const levels = (m) => sortEfforts(Array.isArray(m?.supportedEffortLevels) ? m.supportedEffortLevels : []);
+  const preset = rows.find((m) => m.value === "default");   // not a model: it says which one runs when none is chosen
+  const models = rows.filter((m) => m !== preset).map((m) => ({ id: m.value, name: String(m.displayName || m.value).slice(0, 120), description: String(m.description || "").slice(0, 160), efforts: levels(m) }));
+  const same = preset && rows.find((m) => m !== preset && m.resolvedModel && m.resolvedModel === preset.resolvedModel);
+  return { models, efforts: levels(preset), defaultModel: same ? same.value : null };
+}
+
+/**
+ * Ask Claude Code for its model list over stream-json: { models } or { error }. No prompt is sent, so no model is called. --safe-mode keeps the
+ * user's hooks, plugins and MCP servers from starting for this; sign-in and model access stay as they are.
+ * It answers in well under a second; the limit is short because a turn may be waiting for this (a CLI that stays silent falls back to --help).
+ */
+export function probeClaude(cmd, prefix, env, timeoutMs = 8000) {
+  return new Promise((resolve) => {
+    const cwd = fs.mkdtempSync(path.join(os.tmpdir(), "claude-catalog-"));
+    const args = [...prefix, "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--permission-mode", "plan", "--no-session-persistence", "--safe-mode"];
+    let child, buf = "", errText = "", done = false, timer = null;
+    const finish = (r) => {
+      if (done) return; done = true; clearTimeout(timer);
+      try { if (child?.pid) process.kill(-child.pid, "SIGKILL"); } catch { try { child.kill("SIGKILL"); } catch { /* gone */ } }
+      fs.rm(cwd, { recursive: true, force: true }, () => {});
+      resolve(r);
+    };
+    try { child = spawn(cmd, args, { cwd, env, detached: true, stdio: ["pipe", "pipe", "pipe"] }); } catch (e) { return finish({ error: `could not start it: ${e.message}` }); }
+    timer = setTimeout(() => finish({ error: `no answer within ${Math.round(timeoutMs / 1000)} s` }), timeoutMs);
+    child.on("error", (e) => finish({ error: `could not start it: ${e.message}` }));
+    child.on("exit", (code) => finish({ error: `it exited (${code}) before answering${errText.trim() ? `: ${errText.trim().slice(-200)}` : ""}` }));
+    child.stderr.on("data", (d) => { errText = (errText + d).slice(-2000); });
+    child.stdin.on("error", () => {});
+    child.stdout.setEncoding("utf8");
+    child.stdout.on("data", (d) => {
+      buf += d;
+      if (buf.length > 2 * 1024 * 1024) return finish({ error: "its answer was too large" });
+      let i;
+      while ((i = buf.indexOf("\n")) >= 0) {
+        const line = buf.slice(0, i); buf = buf.slice(i + 1);
+        let msg; try { msg = JSON.parse(line); } catch { continue; }
+        if (msg?.type !== "control_response" || msg.response?.request_id !== "models-1") continue;
+        const models = msg.response.response?.models;
+        return finish(msg.response.subtype === "success" && Array.isArray(models) ? { models } : { error: "it did not name its models" });
+      }
+    });
+    child.stdin.write(`${JSON.stringify({ type: "control_request", request_id: "models-1", request: { subtype: "initialize" } })}\n`);
+  });
+}
+
 /** Open an ACP session in an empty folder and read its configuration options. Sends no prompt, so no model is called. */
 export function probeAcp(cmd, args, env = {}, timeoutMs = 45000) {
   return new Promise((resolve) => {
@@ -175,10 +225,13 @@ export async function engineCatalog(engine, config = {}, { fresh = false, accoun
     const argv = (a) => [...cmd.prefix, ...a];
     const e = { ...cmd.env, ...env };
     if (engine === "claude") {
+      const live = await (deps.probeClaude || probeClaude)(cmd.cmd, cmd.prefix || [], { ...childEnv(), ...e });
+      const got = claudeModels(live.models);
+      if (got.models.length) return { source: "claude (live)", ...got };
       const h = await exec(cmd.cmd, argv(["--help"]), e);
       if (!h.ok) throw new Error(`claude --help failed: ${h.err.slice(0, 160)}`);
       const efforts = effortsFromHelp(h.out, "--effort");
-      return { source: "claude --help", efforts, models: claudeAliases(h.out).map((a) => ({ id: a, name: a[0].toUpperCase() + a.slice(1), description: "latest model of this family", efforts })) };
+      return { source: "claude --help (its live list could not be read)", efforts, models: claudeAliases(h.out).map((a) => ({ id: a, name: a[0].toUpperCase() + a.slice(1), description: "latest model of this family", efforts })) };
     }
     if (engine === "codex") {
       const r = await exec(cmd.cmd, argv(["debug", "models"]), e, 45000);
