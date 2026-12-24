@@ -1143,3 +1143,8 @@ remove the file a test checks before it runs.
   changes one item per call, and the item's number is only in the reply. · Rule now: such calls are joined with their
   replies (src/engine-tasks.js), and a continued conversation starts from the list WorkBuddy keeps itself.
   [checked: test/engine-tasks.test.js]
+
+## `workmate serve --help` started a second server on the real data 2026-12-24
+- 2026-12-24 · An unknown flag was ignored, so asking for help started a daemon beside the running app (stopped after two
+  minutes; no task or record was harmed). · Rule now: --help and -h print the usage and start nothing; a preview gets its
+  own WORKMATE_HOME. [checked: test/cli-help.test.js]

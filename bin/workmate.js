@@ -33,6 +33,7 @@ environment: OPENROUTER_API_KEY (or WORKMATE_API_KEY), WORKMATE_MODEL, WORKMATE_
 
 async function main() {
   const [cmd, ...rest] = process.argv.slice(2);
+  if ([cmd, ...rest].some((x) => x === "--help" || x === "-h")) return console.log(USAGE); // asking for help never starts anything
   const args = parseArgs(rest);
   const workspace = path.resolve(args.workspace || process.cwd());
   const config = loadConfig(args.model ? { WORKMATE_MODEL: args.model } : {});
