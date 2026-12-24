@@ -14,6 +14,7 @@ import { openBridge, rebindBridge, bridgeAvailable, isBridgeToolName, BRIDGE_SER
 import { engineSubagents, keepSubagent } from "./subagents.js";
 import { registerBackground, bgEvent, bgKeep, bgReport } from "./background.js";
 import { argSummary } from "./journal.js";
+import { engineTaskList, storedTasks } from "./engine-tasks.js";
 import { sandboxedCommand, sandboxAvailable } from "./sandbox.js";
 import { resolveInWorkspace } from "./tools.js";
 import { classifyModelError, recordModelProblem, clearModelProblem, modelProblem } from "./model-problems.js";
@@ -894,10 +895,16 @@ export async function runEngineTurn({ engine, session, text: prompt, mode = "age
   }, Math.min(30000, idleMin * 60000)).unref();
   // A call to WorkMate's own tools is shown once, by WorkMate (with who allowed it); the engine's report of it is dropped.
   const bridged = new Set();
+  // WorkBuddy keeps its list on disk: a conversation that goes on starts from what is there.
+  const stored = engine === "workbuddy" && resumeId ? storedTasks({ ...run.env, ...accountEnv }.CODEBUDDY_CONFIG_DIR, resumeId) : null;
+  if (stored && JSON.stringify(stored) !== JSON.stringify(session.todos)) { session.todos = stored; emit({ type: "todos", todos: stored }); }
+  const taskList = engineTaskList({ todos: session.todos, resumed: Boolean(resumeId) });
   const engineEmit = (ev) => {
     if (ev.type === "tool_call" && isBridgeToolName(ev.name)) { bridged.add(ev.id); return; }
     // An engine's own task list is shown and kept with the task, like WorkMate's todo_write (a reload showed none).
     if (ev.type === "tool_call") { const todos = todosFromEngineTool(ev.name, ev.args); if (todos) { emit(ev); ev = { type: "todos", todos }; } }
+    if (ev.type === "tool_call") taskList.call(ev);
+    if (ev.type === "tool_result") { const todos = taskList.result(ev); if (todos) { session.todos = todos; emit({ type: "todos", todos }); } }
     if (ev.type === "todos" && Array.isArray(ev.todos)) session.todos = ev.todos;
     if (host && ev.type === "tool_call" && ev.name === "subagent") host.subCalls.push({ id: ev.id, description: String(ev.args?.description || ""), prompt: ev.args?.prompt, agent: ev.args?.agent, background: ev.args?.background === true });
     if ((ev.type === "tool_result" || ev.type === "tool_info") && bridged.has(ev.id)) return;

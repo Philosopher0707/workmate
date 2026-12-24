@@ -658,6 +658,13 @@ function describeTool(name, a = {}) {
   if (k === "task" && Array.isArray(a.tasks)) return `Delegated ${a.tasks.length} task${a.tasks.length === 1 ? "" : "s"} to sub-agents`;
   if (k === "task" || k === "agent") return `Delegated to a sub-agent: ${esc(clip(a.description ?? a.prompt ?? "", 70))}`;
   if (k === "todo_write" || k === "todowrite") return "Updated the task list";
+  if (k === "taskcreate") return `Added to the task list: ${esc(clip(a.subject ?? a.__summary ?? a.description ?? "", 90))}`;
+  if (k === "taskupdate") {
+    const u = a.taskId === undefined && a.__summary ? parseArgs(a.__summary) : a;
+    const to = { completed: "done", in_progress: "started", pending: "not started", deleted: "removed" }[u.status] || "changed";
+    return `Task ${u.taskId === undefined ? "" : `#${esc(u.taskId)} `}${to}`;
+  }
+  if (k === "tasklist" || k === "taskget") return "Looked at the task list";
   if (k === "memory_write") return `Saved to ${esc(a.scope || "")} memory${a.file ? ` (${esc(a.file)})` : ""}`;
   if (k === "present_files") return `Presented ${esc((a.paths || []).length)} file(s)`;
   if (k === "ask_user" || k === "ask_form") return "Asked you";
