@@ -1127,3 +1127,8 @@ remove the file a test checks before it runs.
 - Rule now: WorkBuddy's program runs with a home of its own (`workbuddyEnv`, shared with Fledge) and signs in once there.
   Its settings give the real HOME back to its commands; CODEBUDDY_CONFIG_DIR is fixed, or it forgets the last message.
   [checked: test/engines.test.js]
+
+## WorkBuddy's model list was four generic names, not the account's own 2026-12-24
+- 2026-12-24 · The picker read `--help`, which names only fast/balanced/primary/deep-model; the program itself answers
+  "get_available_models" with the signed-in account's models. · Rule now: a model list comes from the agent's live answer,
+  help text is the fallback, and a list read while signed out is not cached. [checked: test/catalog.test.js]
