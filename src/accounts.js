@@ -3,6 +3,7 @@
 // OpenMausBot keeps engine homes apart. WorkMate's own engine uses API key accounts. WorkMate never reads the
 // tools' credentials: it points them at a folder, asks them for their status, and opens Terminal for sign-in.
 // Design: knowledge/accounts-design.md.
+import { workbuddyEnv } from "./vendor/engine_facts.mjs";
 import { execFile, spawn } from "node:child_process";
 import crypto from "node:crypto";
 import dns from "node:dns";
@@ -136,6 +137,7 @@ export function removeAccount(id) {
 export function envFor(account) {
   if (!account || account.kind !== "home") return {};
   const v = HOME_VAR[account.engine];
+  if (account.engine === "workbuddy") return { [v]: homeDir(account.id), ...workbuddyEnv({ configDir: homeDir(account.id) }) }; // HOME too: the sign-in is kept by HOME
   return v ? { [v]: homeDir(account.id) } : {};
 }
 
