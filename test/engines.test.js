@@ -305,6 +305,16 @@ test("switching engines hands over the task's conversation, and later only what 
   assert.doesNotMatch(c2.prompt, /Kuari Pass/, "what it already saw is not sent again");
 });
 
+test("WorkBuddy's task list, changed one item at a time, is shown and kept with the task", async () => {
+  const cfg = { workbuddyCli: path.join(FIX, "fake-codebuddy.cjs") };
+  const { s, events } = await run("workbuddy", "TASKS", { cfg });
+  const want = [{ id: "1", content: "Buy milk", status: "completed" }, { id: "2", content: "Read book", status: "in_progress" }];
+  assert.deepEqual(events.filter((e) => e.type === "todos").at(-1).todos, want, "the removed one is gone, the refused change did not count");
+  assert.deepEqual(getSession(s.id).todos, want, "a reload shows it");
+  const next = await run("workbuddy", "TASKS go on", { session: getSession(s.id), cfg });
+  assert.deepEqual(next.events.filter((e) => e.type === "todos").at(-1).todos.map((t) => t.status), ["completed", "completed"], "the next turn changes the same list");
+});
+
 test("engines without per-action questions get one WorkMate approval per run (WorkBuddy shown)", async () => {
   const cfg = { workbuddyCli: path.join(FIX, "fake-codebuddy.cjs") };
   const asked = [];

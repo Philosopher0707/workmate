@@ -42,6 +42,20 @@ if (/LOGIN/.test(prompt) || process.env.FAKE_CODEBUDDY_SIGNED_OUT) {
   out({ type: "result", subtype: "error_during_execution", is_error: true, session_id: sid });
   process.exit(0);
 }
+// Its task list, one call per change, as 2.176.0 printed it (2026-12-24).
+if (/TASKS/.test(prompt)) {
+  const step = (id, name, input, text, bad) => {
+    out({ type: "assistant", message: { content: [{ type: "tool_use", id, name, input }] }, session_id: sid });
+    out({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: id, content: [{ type: "text", text }], is_error: Boolean(bad) }] }, session_id: sid });
+  };
+  if (!resume) {
+    ["Buy milk", "Read book", "Walk dog"].forEach((s, i) => step(`c${i}`, "TaskCreate", { subject: s, description: `long text about ${s}` }, `Task #${i + 1} created successfully: ${s}`));
+    step("u1", "TaskUpdate", { taskId: "1", status: "completed" }, "Updated task #1 status\nProgress: 1 completed, 0 in progress, 2 pending.");
+    step("u2", "TaskUpdate", { taskId: "2", status: "in_progress" }, "Updated task #2 status");
+    step("u3", "TaskUpdate", { taskId: "3", status: "deleted" }, "Task 3 deleted successfully");
+    step("u4", "TaskUpdate", { taskId: "2", status: "completed" }, "Error: not allowed", true);
+  } else step("u5", "TaskUpdate", { taskId: "2", status: "completed" }, "Updated task #2 status");
+}
 out({ type: "assistant", message: { content: [{ type: "tool_use", id: "t1", name: "Read", input: { file_path: "note.txt" } }] }, session_id: sid });
 out({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: "t1", content: "hello" }] }, session_id: sid });
 out({ type: "assistant", message: { content: [{ type: "text", text: resume ? `codebuddy continued ${resume}` : "codebuddy says hello" }] }, session_id: sid });

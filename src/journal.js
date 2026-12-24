@@ -10,7 +10,7 @@ const ARG_CHARS = 300;
 /** One line that says what a tool call does, for the journal and the page (never the full content). */
 export function argSummary(name, args = {}) {
   const a = args && typeof args === "object" ? args : {};
-  const pick = a.command ?? a.cmd ?? a.CommandLine ?? a.path ?? a.Path ?? a.file_path ?? a.filePath ?? a.notebook_path ?? a.url ?? a.query ?? a.pattern ?? a.name ?? a.description;
+  const pick = a.command ?? a.cmd ?? a.CommandLine ?? a.path ?? a.Path ?? a.file_path ?? a.filePath ?? a.notebook_path ?? a.url ?? a.query ?? a.pattern ?? a.name ?? a.subject ?? a.description;
   if (pick !== undefined) return String(pick).slice(0, ARG_CHARS);
   if (name === "task" && Array.isArray(a.tasks)) return a.tasks.map((t) => t?.description).filter(Boolean).join("; ").slice(0, ARG_CHARS);
   const s = JSON.stringify(a);
