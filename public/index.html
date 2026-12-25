@@ -915,7 +915,7 @@ function renderApproval(s) {
   renderModeHint();
 }
 async function setApproval(m) {
-  if (state.session) state.session = { ...state.session, ...(await patchSession(state.session.id, { approvalMode: m })) };
+  if (state.session) await patchOpen({ approvalMode: m });
   else state.pendingApproval = m;
   renderApproval(state.session);
 }
@@ -935,7 +935,7 @@ function renderPerms(s) {
 }
 $("#perms").addEventListener("click", async (e) => {
   const t = e.target.dataset?.revoke; if (!t || !state.session) return;
-  try { state.session = { ...state.session, ...(await patchSession(state.session.id, { allowedTools: (state.session.allowedTools || []).filter((x) => x !== t) })) }; toast(`Taken back: ${t} will ask again`); }
+  try { await patchOpen({ allowedTools: (state.session.allowedTools || []).filter((x) => x !== t) }); toast(`Taken back: ${t} will ask again`); }
   catch (err) { alert(err.message); }
   renderPerms(state.session);
 });
@@ -1165,7 +1165,9 @@ async function refresh() {
 // ---- Engines and accounts: Run on (composer) and the Accounts sheet ----
 const ENGINE_META = { workmate: { name: "WorkMate", sub: "OpenRouter or any compatible API", color: "#4f46e5", mark: "W" }, claude: { name: "Claude Code", color: "#d97757", mark: "C" }, codex: { name: "Codex", color: "#10a37f", mark: "X" }, workbuddy: { name: "WorkBuddy", sub: "CodeBuddy agent", color: "#7c4dff", mark: "B" }, antigravity: { name: "Antigravity", sub: "agy", color: "#4285f4", mark: "A" }, copilot: { name: "GitHub Copilot", sub: "Copilot CLI, signs in through GitHub", color: "#24292f", mark: "G" }, opencode: { name: "OpenCode", sub: "every provider you signed in to in OpenCode, Zen's free models too", color: "#3b3b3b", mark: "O", oneLogin: true } };
 const STATE_TEXT = { ok: "signed in", signed_out: "needs sign-in", limit: "limit reached", blocked: "blocked by macOS", error: "check failed", unknown: "not checked" };
-function currentEngine() { return state.session?.engine || prefs.engine || "workmate"; }
+// An open task shows its own engine; one that records none runs on WorkMate. prefs holds the pick for new tasks only: it
+// once showed on every task without a recorded engine, and a change in one task became every new task's (owner, 2026-12-25).
+function currentEngine() { return (state.session ? state.session.engine : prefs.engine) || "workmate"; }
 function currentAccount() {
   const engine = currentEngine();
   const id = state.session ? state.session.account : prefs.account?.[engine];
@@ -1182,14 +1184,15 @@ function renderRunOn() {
 }
 function renderEngines() { renderRunOn(); renderModelBtn(); } // kept for refresh()
 async function chooseRunOn(engine, accountId) {
-  prefs.engine = engine; prefs.account = { ...(prefs.account || {}), [engine]: accountId }; savePrefs();
-  if (state.session && !state.busy) {
-    const before = `${state.session.engine || "workmate"}/${state.session.account || ""}`;
-    try { state.session = { ...state.session, ...(await patchSession(state.session.id, { engine, account: accountId })) }; } catch (err) { alert(err.message); }
+  if (!state.session) { prefs.engine = engine; prefs.account = { ...(prefs.account || {}), [engine]: accountId }; savePrefs(); }
+  else if (state.busy) toast("This task is working. Change what it runs on when it has finished.");
+  else {
+    const id = state.session.id, before = `${state.session.engine || "workmate"}/${state.session.account || ""}`;
+    try { await patchOpen({ engine, account: accountId }); } catch (err) { alert(err.message); }
+    if (state.session?.id !== id) return; // another task was opened meanwhile
     // Said only when the task really changed: a refused switch keeps the task (and the button) where it was.
     const now = `${state.session.engine || "workmate"}/${state.session.account || ""}`;
-    if (now !== `${engine}/${accountId || ""}`) { prefs.engine = state.session.engine || "workmate"; savePrefs(); }
-    else if (state.session.messages.length && before !== now) {
+    if (now === `${engine}/${accountId || ""}` && state.session.messages.length && before !== now) {
       const a = (state.st.accounts || []).find((x) => x.id === accountId);
       add(`ⓘ From here on this task runs on ${esc(ENGINE_META[engine]?.name || engine)}${a ? ` · ${esc(a.label)}` : ""}.${engine === "workmate" ? "" : " A new agent conversation starts: it sees only what you send from now on."}`, "sub");
     }
@@ -1268,10 +1271,9 @@ async function chooseModel(patch) {
   const e = currentEngine();
   const next = { ...currentChoice(), ...patch };
   if (!next.model) delete next.model; if (!next.effort) delete next.effort;
-  prefs.modelChoice = { ...(prefs.modelChoice || {}), [e]: next }; savePrefs();
-  if (state.session) {
-    // The saved task is the truth: a choice taken back is absent from it, so it replaces the page's copy, not merges.
-    try { const saved = await patchSession(state.session.id, { modelChoice: { engine: e, model: next.model || "", effort: next.effort || "" } }); state.session = { ...state.session, ...saved, modelChoice: saved.modelChoice }; }
+  if (!state.session) { prefs.modelChoice = { ...(prefs.modelChoice || {}), [e]: next }; savePrefs(); }
+  else {
+    try { await patchOpen({ modelChoice: { engine: e, model: next.model || "", effort: next.effort || "" } }); }
     catch (err) { toast(`Could not save the choice: ${err.message}`); }
   }
   renderModelBtn();
@@ -1526,7 +1528,13 @@ $("#wsClose").onclick = () => $("#wsDialog").close();
 
 // ---- Task list: search, pin, rename, export, delete (with undo), scheduled runs shown or hidden ----
 const prefs = (() => { try { return JSON.parse(localStorage.getItem("wm-prefs") || "{}"); } catch { return {}; } })();
-const savePrefs = () => { try { localStorage.setItem("wm-prefs", JSON.stringify(prefs)); } catch { /* private window */ } };
+// The pick for new tasks is also kept in a cookie: localStorage belongs to one port, and the app gets a new one at every
+// start, so it was forgotten each time (as with wm-side).
+try { Object.assign(prefs, JSON.parse(decodeURIComponent(document.cookie.match(/(?:^|; )wm-pick=([^;]*)/)?.[1] || "%7B%7D"))); } catch { /* not readable: the defaults */ }
+const savePrefs = () => {
+  document.cookie = `wm-pick=${encodeURIComponent(JSON.stringify({ engine: prefs.engine, account: prefs.account, modelChoice: prefs.modelChoice }))}; path=/; max-age=31536000; samesite=strict`;
+  try { localStorage.setItem("wm-prefs", JSON.stringify(prefs)); } catch { /* private window */ }
+};
 let renaming = null;
 let rerendering = false; // replacing the list removes the rename box; that is not the user finishing the rename
 function renderSessions() {
@@ -1560,6 +1568,12 @@ function renderSessions() {
   }
 }
 const patchSession = (id, body) => getJson(`/api/sessions/${id}`, { method: "PATCH", body: JSON.stringify(body) });
+// Changes the open task. The answer is taken into the page only while that task is still the open one (it once replaced
+// the task opened meanwhile). The saved task is the truth: what is absent from it was taken back.
+async function patchOpen(body) {
+  const id = state.session.id, saved = await patchSession(id, body);
+  if (state.session?.id === id) state.session = { ...state.session, ...saved, account: saved.account, modelChoice: saved.modelChoice, approvalMode: saved.approvalMode };
+}
 async function finishRename(id, value, save) {
   renaming = null;
   const current = state.st?.sessions.find((x) => x.id === id)?.title;
@@ -1620,7 +1634,7 @@ async function sessionAction(id, act) {
   }
   if (act === "delete") {
     try { await api(`/api/sessions/${id}`, { method: "DELETE" }); } catch (err) { alert(err.message); return; }
-    if (state.session?.id === id) { state.session = null; emptyState(); renderTodos([]); }
+    if (state.session?.id === id) { state.session = null; emptyState(); renderTodos([]); renderEngines(); }
     toast(`Deleted "${String(s.title).slice(0, 40)}"`, async () => { await api(`/api/sessions/${id}/restore`, { method: "POST" }); });
     refresh();
   }
@@ -1713,6 +1727,7 @@ async function openSession(id) {
   if (gen !== view.gen) return; // another task was opened meanwhile
   state.session = s;
   const st = await getJson("/api/state");
+  if (gen !== view.gen) return;
   if (st.running.includes(id)) return attachRun(id); // a run still going (for example after a reload)
   renderSession(state.session); renderEngines(); refresh();
   // Sub-agents of this task still working in the background: replay what they did so far; the live stream goes on.
@@ -1816,7 +1831,9 @@ async function finishRun({ mode, completed, reason }) {
     el.querySelector("button").onclick = () => { el.remove(); setMode("agent"); send("The plan looks good. Carry it out now, step by step.", "agent"); };
   }
   if (desktop && document.hidden && reason !== "not_running") desktop.notify("WorkMate", completed ? "Task finished" : "Task stopped");
-  state.session = await getJson(`/api/sessions/${state.session.id}`);
+  const gen = view.gen, s = await getJson(`/api/sessions/${state.session.id}`);
+  if (gen !== view.gen) return; // another task was opened meanwhile
+  state.session = s;
   renderPerms(state.session);
   if ($("#activity").classList.contains("open")) loadActivity();
   refresh();
@@ -1825,12 +1842,20 @@ async function finishRun({ mode, completed, reason }) {
 async function send(textArg, modeArg) {
   const text = (textArg ?? $("#input").value).trim();
   const mode = modeArg || state.mode;
-  if (!text || state.busy) return;
-  if (!state.session) state.session = await getJson("/api/sessions", { method: "POST" });
-  if (!state.session.messages.length) {
-    const acc = currentAccount();
-    const ch = prefs.modelChoice?.[currentEngine()];
-    state.session = await patchSession(state.session.id, { engine: currentEngine(), account: acc && !acc.default ? acc.id : null, ...(state.pendingApproval ? { approvalMode: state.pendingApproval } : {}), ...(ch && (ch.model || ch.effort) ? { modelChoice: { engine: currentEngine(), model: ch.model || "", effort: ch.effort || "" } } : {}) }).catch(() => state.session);
+  if (!text || state.busy || state.starting) return;
+  if (!state.session) {
+    state.starting = true; // Enter pressed twice makes one task
+    // Read before the task exists: from then on the page shows the task's own (still empty) choice, and the picked account
+    // was lost. A pick that cannot be saved stops here; the task must not run on something else unnoticed.
+    const from = view.gen, engine = currentEngine(), acc = currentAccount(), ch = currentChoice();
+    const pick = { engine, account: acc && !acc.default ? acc.id : null, ...(state.pendingApproval ? { approvalMode: state.pendingApproval } : {}), ...(ch.model || ch.effort ? { modelChoice: { engine, model: ch.model || "", effort: ch.effort || "" } } : {}) };
+    let made = null;
+    try { made = await getJson("/api/sessions", { method: "POST" }); const s = await patchSession(made.id, pick); if (from !== view.gen) throw null; state.session = s; }
+    catch (err) {
+      if (made) api(`/api/sessions/${made.id}`, { method: "DELETE" }).catch(() => {});
+      if (err) add(`Not sent: ${esc(err.message)}`, "msg error"); // else: another task was opened; the text stays in the box
+      return;
+    } finally { state.starting = false; }
     state.pendingApproval = null;
   }
   if (!state.session.messages.length) $("#log").innerHTML = "";
@@ -2034,7 +2059,7 @@ $("#approval").onchange = async (e) => {
   catch (err) { alert(err.message); renderApproval(state.session); }
 };
 getJson("/api/settings").then((s) => { state.settingsCache = s; renderModelBtn(); state.approvalDefault = s.approvalMode || "ask"; renderApproval(state.session); }).catch(() => {});
-$("#newTask").onclick = () => { leaveRun(); state.session = null; emptyState(); renderTodos([]); renderPerms(null); if ($("#activity").classList.contains("open")) loadActivity(); refresh(); $("#input").focus(); };
+$("#newTask").onclick = () => { leaveRun(); state.session = null; emptyState(); renderTodos([]); renderPerms(null); renderEngines(); if ($("#activity").classList.contains("open")) loadActivity(); refresh(); $("#input").focus(); };
 $("#openSettings").onclick = openSettings;
 $("#log").addEventListener("click", (e) => {
   const chip = e.target.closest("[data-chip]")?.dataset.chip;

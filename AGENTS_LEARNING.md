@@ -1182,3 +1182,12 @@ remove the file a test checks before it runs.
   of 10 with 3 s. Terminal Node 26 allows 500 ms, so it worked there. · Rule now: the limit is 3 s for the process, and a
   network fault is measured with the app's own runtime (`ELECTRON_RUN_AS_NODE=1 …/MacOS/Electron probe.mjs`).
   [checked: test/slow-connect.test.js]
+
+## Model, engine and account leaked between tasks 2026-12-25
+- 2026-12-25 · The owner's pick for a new task showed on old tasks (215 saved ones record no engine), a new task lost its
+  picked account, a change in one task became the default of the next, and every restart forgot the pick. · Cause: one
+  "last pick" was the fallback for open tasks too, was read after the task existed, and lived in localStorage (one port).
+  · Rule now: the pick belongs to new tasks only; an open task shows only what it records.
+  [checked: test/ui-choice-leak.test.js]
+- 2026-12-25 · A late answer about task A replaced task B, opened meanwhile. · Rule now: after an `await`, the page writes
+  `state.session` only if the same task is still open (`patchOpen`, `view.gen`). [checked: test/ui-choice-leak.test.js]
