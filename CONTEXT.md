@@ -4,6 +4,14 @@ The rounds before this rewrite (2026-11-09 … 2026-11-16) are in `knowledge/rou
 `knowledge/history-2026-11.md`; lessons with evidence are in `AGENTS_LEARNING.md`; the work plan is
 `plan/workflow.json` (`python3 scripts/workflow.py next`).
 
+## The task sidebar can be put away (2026-12-25)
+
+Button in the sidebar's head, or ⌘B; the same button in the top bar (with New task beside it) brings it back, and a dot
+on it means a task needs you. `toggleSide` in public/index.html is the one switch: wide window = collapse, narrow = the
+drawer. Kept in the cookie `wm-side`, because the app's port changes at every start. Check: `node
+scripts/ui-check-collapse.mjs`. Open: `prefs` (engine, model, task-list choices) are still in localStorage and so are
+forgotten when the app restarts.
+
 ## WorkBuddy signs in on its own (2026-12-24)
 
 Its program uses `~/.workbuddy-cli-home`, not the WorkBuddy app's encrypted sign-in (`workbuddyEnv` in the shared

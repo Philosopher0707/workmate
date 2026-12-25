@@ -364,11 +364,27 @@ body.subview { display: block; height: 100vh; overflow: hidden; }
 @media (max-width: 1100px) { #activity.open { position: fixed; right: 0; top: 0; bottom: 0; z-index: 25; box-shadow: -8px 0 24px rgba(0,0,0,.18); width: min(360px, 92vw); } }
 /* Narrow window (design 2026-12-14): the task sidebar becomes a drawer behind the menu button. It once was simply
    hidden, and the rule ("aside") hid the Activity panel too. */
-.menubtn { display: none; width: 30px; height: 30px; border: 0; background: transparent; color: var(--ink); border-radius: 7px; place-items: center; padding: 0; flex: none; }
-.menubtn:hover { background: var(--code); }
+.menubtn { display: none; width: 30px; height: 28px; border: 0; background: transparent; color: var(--ink); border-radius: 7px; place-items: center; padding: 0; flex: none; }
+.menubtn:hover:not(:disabled) { background: var(--hover); color: var(--ink); }
+.menubtn .ico { width: 17px; height: 17px; }
+.sidehead { display: flex; align-items: center; justify-content: space-between; }
+#sideHide, #newTaskTop { color: var(--muted); }
+#sideHide { display: inline-grid; }
+/* A task waits for you while the list is hidden: a dot on the button that brings the list back. */
+#menuBtn { position: relative; color: var(--muted); }
+#menuBtn.attn::after { content: ""; position: absolute; top: 4px; right: 4px; width: 7px; height: 7px; border-radius: 50%; background: var(--plan); box-shadow: 0 0 0 2px var(--bg); }
+/* Wide window: the sidebar slides away and the conversation takes its room. It only moves when you ask (.side-anim),
+   never while the page loads. */
+@media (min-width: 721px) {
+  body.side-anim #side { transition: margin-left var(--t-med) var(--ease); }
+  body.side-anim.side-collapsed #side { transition: margin-left var(--t-med) var(--ease), visibility var(--t-med); } /* only on the way out: coming back it must take the focus at once */
+  body.side-collapsed #side { margin-left: -272px; visibility: hidden; }
+  body.side-collapsed .menubtn { display: inline-grid; }
+  body.side-collapsed #topbar { padding-left: 10px; }
+}
 #sideScrim { position: fixed; inset: 0; background: rgba(0,0,0,.35); z-index: 29; }
 @media (max-width: 720px) {
-  .menubtn { display: inline-grid; }
+  #menuBtn { display: inline-grid; }
   #side { position: fixed; left: 0; top: 0; bottom: 0; z-index: 30; width: min(300px, 86vw); background: var(--bg); box-shadow: 8px 0 24px rgba(0,0,0,.18); transform: translateX(-105%); transition: transform .2s ease; visibility: hidden; }
   body.side-open #side { transform: none; visibility: visible; }
   .composer > .row { flex-wrap: wrap; }
@@ -392,7 +408,7 @@ body.subview { display: block; height: 100vh; overflow: hidden; }
   <symbol id="i-brain" viewBox="0 0 24 24"><path d="M12 5a3 3 0 0 0-5.6-1.5A3 3 0 0 0 4 8a3 3 0 0 0 0 6 3 3 0 0 0 3 4 3 3 0 0 0 5 1zM12 5a3 3 0 0 1 5.6-1.5A3 3 0 0 1 20 8a3 3 0 0 1 0 6 3 3 0 0 1-3 4 3 3 0 0 1-5 1z"/></symbol>
   <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 3 2 20h20zM12 10v4M12 17h.01"/></symbol>
   <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
-  <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></symbol>
+  <symbol id="i-sidebar" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9.5 4v16"/></symbol>
   <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></symbol>
   <symbol id="i-box" viewBox="0 0 24 24"><path d="M21 8 12 3 3 8v8l9 5 9-5zM3 8l9 5 9-5M12 13v8"/></symbol>
   <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></symbol>
@@ -415,7 +431,7 @@ body.subview { display: block; height: 100vh; overflow: hidden; }
 </svg>
 <div id="sideScrim" hidden></div>
 <aside id="side" aria-label="Tasks">
-  <h1><svg class="logo" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8"/><path d="M7.5 10l3.6 12L16 13.5l4.9 8.5L24.5 10"/></svg>WorkMate</h1>
+  <div class="sidehead"><h1><svg class="logo" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8"/><path d="M7.5 10l3.6 12L16 13.5l4.9 8.5L24.5 10"/></svg>WorkMate</h1><button id="sideHide" class="menubtn" aria-label="Hide sidebar" aria-controls="side" title="Hide sidebar (⌘B)"><svg class="ico" aria-hidden="true"><use href="#i-sidebar"/></svg></button></div>
   <button id="newTask"><svg class="ico" aria-hidden="true"><use href="#i-plus"/></svg>New task<span class="kbd" aria-hidden="true">⌘N</span></button>
   <section><h2>Tasks <button class="link" id="toggleRuns" title="Show or hide runs of automations"></button></h2><label class="search"><svg class="ico" aria-hidden="true"><use href="#i-search"/></svg><input id="sessionSearch" type="search" placeholder="Search tasks" autocomplete="off" aria-label="Search tasks"></label><div id="sessions"></div></section>
   <div class="sidefoot">
@@ -427,7 +443,7 @@ body.subview { display: block; height: 100vh; overflow: hidden; }
 </aside>
 <main>
   <div id="banner"></div>
-  <div id="topbar"><button id="menuBtn" class="menubtn" aria-label="Show tasks" aria-controls="side" aria-expanded="false"><svg class="ico" aria-hidden="true"><use href="#i-menu"/></svg></button><span id="ttl"></span><span id="meta"></span><span class="tb-right"><span id="perms" title="Actions you allowed for this whole task; ✕ takes one back"></span><button class="tbtn" id="openContext" title="Exactly what the assistant was sent on its last call: instructions, your memory, tools"><svg class="ico" aria-hidden="true"><use href="#i-eye"/></svg>What it sees</button><button class="tbtn" id="openActivity" title="Everything this task did: model calls, steps, approvals, sub-agents, WorkMate's own decisions"><svg class="ico" aria-hidden="true"><use href="#i-activity"/></svg>Activity</button><span id="desktopBar"></span></span></div>
+  <div id="topbar"><button id="menuBtn" class="menubtn" aria-label="Show sidebar" aria-controls="side" aria-expanded="false" title="Show sidebar (⌘B)"><svg class="ico" aria-hidden="true"><use href="#i-sidebar"/></svg></button><button id="newTaskTop" class="menubtn" aria-label="New task" title="New task"><svg class="ico" aria-hidden="true"><use href="#i-plus"/></svg></button><span id="ttl"></span><span id="meta"></span><span class="tb-right"><span id="perms" title="Actions you allowed for this whole task; ✕ takes one back"></span><button class="tbtn" id="openContext" title="Exactly what the assistant was sent on its last call: instructions, your memory, tools"><svg class="ico" aria-hidden="true"><use href="#i-eye"/></svg>What it sees</button><button class="tbtn" id="openActivity" title="Everything this task did: model calls, steps, approvals, sub-agents, WorkMate's own decisions"><svg class="ico" aria-hidden="true"><use href="#i-activity"/></svg>Activity</button><span id="desktopBar"></span></span></div>
   <div id="logwrap"><div id="log"></div><button id="jump" class="primary" title="Jump to the newest message">↓ Latest</button></div>
   <div id="runbar"><span class="spin" aria-hidden="true"></span><span class="ph" role="status" aria-live="polite">Starting…</span><span class="stats"></span><button class="link" data-rb="ctx" title="What the assistant was sent">What it sees</button><button class="link" data-rb="act">Activity</button></div>
   <div id="todos"></div>
@@ -1515,6 +1531,9 @@ let renaming = null;
 let rerendering = false; // replacing the list removes the rename box; that is not the user finishing the rename
 function renderSessions() {
   const st = state.st; if (!st) return;
+  const need = (st.waiting || []).filter((id) => id !== state.session?.id).length; // the open task shows its own question
+  $("#menuBtn").classList.toggle("attn", need > 0);
+  $("#menuBtn").setAttribute("aria-label", need ? `Show sidebar, ${need} task${need === 1 ? " needs" : "s need"} you` : "Show sidebar");
   const box = renaming ? $("#sessions [data-rename]") : null; // keep what is typed and selected across a re-render
   const typed = box ? { value: box.value, start: box.selectionStart, end: box.selectionEnd } : undefined;
   const q = ($("#sessionSearch").value || "").trim().toLowerCase();
@@ -2029,7 +2048,35 @@ function setDrawer(open) {
   $("#menuBtn").setAttribute("aria-expanded", String(open));
   if (open) $("#newTask").focus(); else if (document.activeElement && $("#side").contains(document.activeElement)) $("#menuBtn").focus();
 }
-$("#menuBtn").onclick = () => setDrawer(!document.body.classList.contains("side-open"));
+// ---- Wide window: the sidebar can be put away ----
+// Kept in a cookie, not in prefs: the app's server gets a new port at every start, localStorage belongs to one port
+// and would forget; a cookie belongs to the host.
+const narrowWin = matchMedia("(max-width: 720px)");
+function setCollapsed(on) {
+  closeMenus();
+  const at = document.activeElement;
+  document.body.classList.toggle("side-collapsed", on);
+  $("#menuBtn").setAttribute("aria-expanded", String(!on));
+  // The button that was pressed goes away; its twin takes the focus. Typing in the composer is not disturbed.
+  if (on && $("#side").contains(at)) $("#menuBtn").focus(); else if (!on && at === $("#menuBtn")) $("#sideHide").focus();
+}
+function toggleSide() {
+  if (narrowWin.matches) return setDrawer(!document.body.classList.contains("side-open"));
+  const on = !document.body.classList.contains("side-collapsed");
+  document.body.classList.add("side-anim");
+  setCollapsed(on);
+  document.cookie = `wm-side=${on ? "collapsed" : "open"}; path=/; max-age=31536000; samesite=strict`;
+}
+if (/(?:^|; )wm-side=collapsed(?:;|$)/.test(document.cookie)) setCollapsed(true);
+narrowWin.addEventListener("change", () => { setDrawer(false); if (!narrowWin.matches) $("#menuBtn").setAttribute("aria-expanded", String(!document.body.classList.contains("side-collapsed"))); });
+$("#menuBtn").onclick = $("#sideHide").onclick = toggleSide;
+$("#newTaskTop").onclick = () => $("#newTask").click();
+// ⌘B (Ctrl+B elsewhere; on a Mac Ctrl+B moves the text cursor and stays free).
+document.addEventListener("keydown", (e) => {
+  const mod = /Mac/.test(navigator.platform) ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
+  if (!mod || e.altKey || e.shiftKey || e.repeat || e.key.toLowerCase() !== "b" || document.querySelector("dialog[open]")) return;
+  e.preventDefault(); toggleSide();
+});
 $("#sideScrim").onclick = () => setDrawer(false);
 document.addEventListener("keydown", (e) => { if (e.key === "Escape" && document.body.classList.contains("side-open") && !document.querySelector("dialog[open]")) setDrawer(false); });
 // Choosing a task or starting a new one closes the drawer (in a wide window it is never open).

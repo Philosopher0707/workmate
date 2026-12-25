@@ -18,7 +18,7 @@ const b = new BrowserSession({ headless: true, profileDir: path.join(root, "prof
 let ok = true;
 const check = (name, got, want) => { const pass = JSON.stringify(got) === JSON.stringify(want); ok &&= pass; console.log(pass ? "ok  " : "FAIL", name, pass ? "" : JSON.stringify(got)); };
 try {
-  await b.navigate(srv.url); await new Promise((r) => setTimeout(r, 1500));
+  await b.navigate(srv.url); for (let i = 0; i < 150 && !(await b.evaluate("typeof state !== 'undefined' && Boolean(state.st)")); i++) await new Promise((r) => setTimeout(r, 100)); // the page has its task list (a fixed wait failed on a busy Mac) await new Promise((r) => setTimeout(r, 1500));
   check("tab icon is an inline SVG", await b.evaluate(`(document.querySelector('link[rel="icon"]')?.href || '').startsWith('data:image/svg+xml')`), true);
   const size = (sel) => b.evaluate(`(() => { const r = document.querySelector(${JSON.stringify(sel)})?.getBoundingClientRect(); return r ? [Math.round(r.width), Math.round(r.height)] : null; })()`);
   for (const sel of ["#openAccounts svg", "#openSettings svg", "#newTask svg", "#meta svg"]) {

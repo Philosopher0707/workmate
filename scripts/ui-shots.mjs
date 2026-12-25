@@ -1,7 +1,7 @@
 // Design review pictures: the main screens of WorkMate in light and dark, wide and narrow, filled with made-up content
 // (no real task is read). Use it to compare a design change before and after.
 // Run: SHOTS=<folder> node scripts/ui-shots.mjs [scene ...]   (needs Chrome/Chromium; default folder: a temp folder)
-// Scenes: empty, chat, chat-top, approval, accounts, settings, workspace, model, narrow, drawer.
+// Scenes: empty, chat, chat-top, approval, accounts, settings, workspace, model, narrow, drawer, collapsed.
 import fs from "node:fs"; import os from "node:os"; import path from "node:path";
 const W = new URL("..", import.meta.url).pathname.replace(/\/$/, "");
 const root = fs.mkdtempSync(path.join(os.tmpdir(), "wm-shots-"));
@@ -31,7 +31,7 @@ const size = (width, height) => b.send("Emulation.setDeviceMetricsOverride", { w
 const theme = (value) => b.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value }] });
 const shot = async (name) => fs.writeFileSync(path.join(out, `${name}.png`), Buffer.from((await b.screenshot()).split(",")[1], "base64"));
 const until = async (js, ms = 10000) => { const end = Date.now() + ms; while (Date.now() < end) { if (await b.evaluate(js)) return; await sleep(100); } throw new Error("timeout " + js); };
-const reset = async () => { await b.navigate(srv.url); await until(`document.querySelectorAll('#sessions .sess').length === ${titles.length} && /quarterly/.test(document.querySelector('#wsName')?.textContent || '')`); await sleep(300); await b.evaluate(`document.querySelectorAll('dialog[open]').forEach((d) => d.close()); document.querySelectorAll('.mpop, .pop').forEach((p) => p.remove())`);
+const reset = async () => { await b.send("Network.clearBrowserCookies"); await b.navigate(srv.url); await until(`document.querySelectorAll('#sessions .sess').length === ${titles.length} && /quarterly/.test(document.querySelector('#wsName')?.textContent || '')`); await sleep(300); await b.evaluate(`document.querySelectorAll('dialog[open]').forEach((d) => d.close()); document.querySelectorAll('.mpop, .pop').forEach((p) => p.remove())`);
   // ACCENT="#light,#lightHover,#dark,#darkHover": try another accent colour on the same screens.
   if (process.env.ACCENT) { const [l, lh, d, dh] = process.env.ACCENT.split(","); await b.evaluate(`document.head.insertAdjacentHTML('beforeend', '<style>:root{--accent:${l};--accent-hover:${lh}} @media (prefers-color-scheme: dark){:root{--accent:${d};--accent-hover:${dh}}}</style>')`); }
 };
@@ -71,6 +71,7 @@ const scenes = {
   settings: async () => { await reset(); await b.evaluate(`document.querySelector('#openSettings').click()`); await sleep(800); },
   workspace: async () => { await reset(); await b.evaluate(`document.querySelector('#openWorkspace').click()`); await sleep(800); },
   model: async () => { await reset(); await b.evaluate(`document.querySelector('#modelBtn').click()`); await sleep(1500); },
+  collapsed: async () => { await reset(); await b.evaluate(CHAT); await b.evaluate(`document.querySelector('#sideHide').click()`); await sleep(500); await b.evaluate(`document.querySelector('#menuBtn').classList.add('attn'); document.activeElement.blur()`); },
   narrow: async () => { await size(640, 860); await reset(); await b.evaluate(CHAT); await sleep(400); },
   drawer: async () => { await size(640, 860); await reset(); await b.evaluate(`document.querySelector('#menuBtn').click()`); await sleep(500); },
 };
