@@ -68,6 +68,7 @@ function startReplay(file, first) {
       out(e);
       await new Promise((r) => setTimeout(r, 15));
     }
+    while (inbox.length) { const m = inbox.shift(); for (const a of answer) out(echo(m, a)); } // came during the last wait: it was never answered and the test hung (CI, 2026-12-25)
     replay.done = true;
     if (inputEnded) process.exit(0);
   })();

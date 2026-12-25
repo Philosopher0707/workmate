@@ -130,7 +130,7 @@ async function withChannel(script, fn, opts = {}) {
   const model = await stubModel(script);
   const tg = await fakeTelegram(opts);
   const app = createApp({ workspace: dirs.workspace, config: { ...testConfig(model.apiBase), retryDelaysMs: [5] } });
-  const ch = new TelegramChannel(app, { token: "123:abc", allowedChatIds: ["42"] }, { apiBase: tg.url, timing: FAST });
+  const ch = new TelegramChannel(app, { token: "123:abc", allowedChatIds: ["42"] }, { apiBase: tg.url, timing: { ...FAST, ...opts.timing } });
   try { await ch.start(); await fn({ tg, ch, model }); } finally { await ch.stop(); await tg.close(); await model.close(); }
 }
 
@@ -141,7 +141,7 @@ test("telegram feedback: 👀 on arrival, typing while it works, the answer, the
     assert.deepEqual(reactions(tg, 501), ["👀", "👍"]);
     assert.ok(tg.calls.some((c) => c.method === "sendChatAction" && c.body.action === "typing"));
     assert.deepEqual(texts(tg), ["Hello there."], "the answer alone; no progress message for a short task");
-  });
+  }, { timing: { progressAfter: 60000 } }); // short = done before that; with 150 ms a busy Mac made it a long task (2026-12-25)
 });
 
 test("telegram feedback: a long task gets one progress message, edited with its steps, ending in Done", async () => {

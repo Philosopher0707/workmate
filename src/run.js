@@ -18,7 +18,8 @@ const GROW = 1.5; // "continue" raises a task's limit by half
 
 /**
  * Run one top-level turn. o: { session, text, mode, config, emit, approve, ask, signal, chat, playbookStep, note, ... }
- * (note: a message WorkMate wrote, by its kind, such as "background_reports": marked, never read as a command).
+ * (note: a message WorkMate wrote, by its kind, such as "background_reports": marked, never read as a command;
+ * startNotice: something to tell the person as the run starts, kept with the task like any notice).
  * driverFor(session) → { label, prepare(o) → { config, ... }, run(ctx) → outcome }.
  */
 export async function runTask(o, driverFor) {
@@ -53,6 +54,7 @@ export async function runTask(o, driverFor) {
   const done = (reason) => { if (!finished) { finished = true; emit({ type: "done", reason }); } return reason; };
 
   try {
+    if (o.startNotice) emit({ type: "notice", message: o.startNotice });
     // Over today's limit: an automation does not start; a person is told and the run goes ahead.
     const day = budget.dayCheck();
     if (day && !attended) { emit({ type: "notice", message: day }); return done("budget"); }

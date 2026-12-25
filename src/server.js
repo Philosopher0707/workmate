@@ -13,7 +13,7 @@ import { createApp } from "./app.js";
 import { listChanges, fileDiff, undoChanges, pruneCheckpoints } from "./checkpoints.js";
 import { fullConversation, journalForPage } from "./compact.js";
 import { scrubStoredSessions, saveSession, rebindWorkspace, createSession, getSession, listSessions, updateSessionMeta, applyMeta, deleteSession, restoreSession, pruneTrash, sessionMarkdown, markInterruptedRuns, eventLogFile } from "./sessions.js";
-import { automationUpdate, dueAutomations, loadAutomations, recordRun, checkOnline } from "./automations.js";
+import { automationUpdate, automationSteps, dueAutomations, loadAutomations, recordRun, checkOnline } from "./automations.js";
 import { listAllSkills, setSkillEnabled } from "./skills.js";
 import { loadMemory, memoryDir, listMemoryFiles, saveMemoryFile, trashMemoryFile } from "./memory.js";
 import { resolveInWorkspace } from "./tools.js";
@@ -23,7 +23,7 @@ import { refreshVersions } from "./versions.js";
 import { checkModel } from "./llm.js";
 import { modelHealth } from "./models.js";
 import { usageSummary } from "./usage.js";
-import { detectEngines } from "./engines.js";
+import { ENGINES, RUN_SCOPE, detectEngines } from "./engines.js";
 import { checkEngineUpdates, lastEngineCheck, updateEngine, autoUpdateEngines, engineUpdating } from "./engine-updates.js";
 import { setBackgroundSink, backgroundTasks, hasBackground, stopBackground, stopBackgroundSub } from "./background.js";
 import { keepSubagent } from "./subagents.js";
@@ -156,7 +156,12 @@ export async function startServer({ workspace, config, port = 4317, host = "127.
 
   // Runs belong to the daemon, not to an HTTP response: closing or reloading the page leaves the run going,
   // and any page can attach to it again (GET /api/sessions/:id/events) and replay what it missed.
-  function startRun(session, text, mode, { attended = true, approver, note } = {}) {
+  // next(outcome, run): asked when an attempt ends; a notice text means "again, in the same session" (an automation's
+  // backup agent), null means the run is over. All attempts are one run here (one entry, one stop signal, one stream), so
+  // a stop, a time limit, a quit or an attached page cannot fall between two of them.
+  // Any sign that an agent started to act: also a step it only announced, a sub-agent's, or output nobody could read.
+  const WORK_EVENTS = new Set(["tool_call", "tool_result", "tool_info", "sub", "subagent", "changes"]);
+  function startRun(session, text, mode, { attended = true, approver, note, next } = {}) {
     // controls: stop functions for this run's sub-agents, keyed by their sub id (POST .../subagents/:sub/stop).
     const run = { ac: new AbortController(), events: [], listeners: new Set(), done: false, session, controls: new Map() };
     const subTail = new Map(); // sub id -> that sub-agent's newest kept event, so its streamed text is merged too
@@ -178,6 +183,7 @@ export async function startServer({ workspace, config, port = 4317, host = "127.
       } else if (evt.type === "diagnostic") {
         logEvent("warn", evt.kind, { session: session.id, title: session.title, ...evt, type: undefined, kind: undefined });
       } else if (evt.type === "done" && evt.reason === "completed") session.lastError = null;
+      if (WORK_EVENTS.has(evt.type) || evt.kind === "engine_unreadable") run.began = true; // kept apart from events, whose oldest are dropped
       const last = run.events.at(-1);
       const tail = evt.type === "sub" ? subTail.get(evt.sub) : null;
       if (evt.type === "text" && last?.type === "text") last.delta += evt.delta; // replay needs no token-by-token history
@@ -215,11 +221,23 @@ export async function startServer({ workspace, config, port = 4317, host = "127.
       logEvent("info", "session_rebound", { session: session.id, from, to: app.workspace });
       push({ type: "notice", message: `This task was started in ${from}. It now works in the folder you chose, ${app.workspace}.` });
     }
-    push({ type: "user", text, mode, messageIndex: session.messages.length, at: new Date().toISOString(), ...(note ? { note } : {}) });
+    const opening = () => push({ type: "user", text, mode, messageIndex: session.messages.length, at: new Date().toISOString(), ...(note ? { note } : {}) });
+    opening();
     runs.set(session.id, run);
     // Unattended runs (automations) get no approver and nobody to ask, so anything that changes things is refused.
-    run.promise = app.runTurn({ session, text, mode, emit: push, signal: run.ac.signal, controls: run.controls, ...(note ? { note } : {}), ...(attended ? { approve, ask } : approver ? { approve: approver } : {}) })
-      .catch((err) => { push({ type: "error", message: err.message }); push({ type: "done", reason: "error" }); return "error"; })
+    const attempt = (startNotice) => app.runTurn({ session, text, mode, emit: push, signal: run.ac.signal, controls: run.controls, ...(note ? { note } : {}), ...(startNotice ? { startNotice } : {}), ...(attended ? { approve, ask } : approver ? { approve: approver } : {}) })
+      .catch((err) => { push({ type: "error", message: err.message }); push({ type: "done", reason: "error" }); return "error"; });
+    const work = async () => {
+      let outcome = await attempt();
+      for (let notice; next && (notice = await next(outcome, run)); ) { // bounded by the caller's list of agents
+        // What the failed attempt streamed is not part of the task any more: a page opened now replays only this one.
+        run.events = []; subTail.clear(); run.began = false;
+        opening();
+        outcome = await attempt(notice);
+      }
+      return next && outcome === "error" && run.ac.signal.aborted ? "aborted" : outcome; // stopped while the next agent was being chosen
+    };
+    run.promise = work()
       .finally(() => { run.done = true; runs.delete(session.id); for (const l of run.listeners) l(null); setImmediate(() => deliverReports(session.id)); });
     return run;
   }
@@ -244,16 +262,56 @@ export async function startServer({ workspace, config, port = 4317, host = "127.
     const session = createSession(a.workspace || app.workspace, `⏰ ${a.title}`);
     session.automation = a.id; // its usage is counted under the automation (usage view)
     if (a.networkAfterWeb) session.networkAfterWeb = true; // this automation may use the network in bash after reading web content
-    // The agent it runs on, with its account, model and effort (each run is a new task, so they are set every time).
-    if (a.engine) session.engine = a.engine;
-    if (a.account) session.account = a.account;
-    if (a.model || a.effort) session.modelChoice = { [a.engine || "workmate"]: { model: a.model || "", effort: a.effort || "" } };
+    // The agent it runs on, with its account, model and effort: each step's own only. What a run pinned for its agent
+    // (pinChoice) is dropped, or the next agent would get an account and a model that are not its own.
+    const steps = automationSteps(a);
+    const useStep = (s) => {
+      for (const k of ["engine", "account", "modelChoice", "engineModel"]) delete session[k];
+      if (s.engine !== "workmate") session.engine = s.engine;
+      if (s.account) session.account = s.account;
+      if (s.model || s.effort) session.modelChoice = { [s.engine]: { model: s.model, effort: s.effort } };
+    };
+    useStep(steps[0]);
     const allowed = new Set(a.allowedTools || []);
     // Nobody is present: the automation's own permission list (granted by the user) is the approver. An engine's
     // one-per-run approval asks by key ("antigravity:run").
     const approver = async ({ name, key }) => allowed.has(name) || (key && allowed.has(key)) || `Refused: this automation is not allowed to use ${name} with nobody present. Report the step as not done. The user can allow it under Automations → permissions.`;
-    const run = startRun(session, a.prompt, "agent", { attended: false, approver });
-    // Every run is bounded in time (a.maxMinutes, default AUTOMATION_MAX_MINUTES): past it, the run is stopped.
+    const stepName = (s) => (s.model ? `${s.engine}:${s.model}` : s.engine);
+    const stepLabel = (s) => `${ENGINES[s.engine]?.label || "WorkMate"}${s.model ? ` (${s.model})` : ""}`;
+    const messagesBefore = session.messages.length;
+    let at = 0; // the step that runs now
+    let fallback = null; // the last move to a backup
+    // An agent that failed before doing anything hands the prompt to the next one. Work that has begun is never started
+    // again elsewhere (a tool call without a result counts: it may have changed something), nor is a run someone stopped.
+    const next = async (outcome, run) => {
+      const over = () => outcome !== "error" || run.began || run.ac.signal.aborted || closed; // the time limit aborts too
+      if (over() || at + 1 >= steps.length) return null;
+      if (!(await checkOnline(networkHost())) || over()) return null; // no network: every agent needs it; the later retry is for that
+      const reason = String(session.lastError?.message || "it ended with an error").trim().split("\n")[0].slice(0, 200);
+      const from = steps[at];
+      for (let i = at + 1; i < steps.length; i++) {
+        const to = steps[i];
+        // Without its permission an engine would run read-only and answer as if it had done the job.
+        // An engine that asks per action instead of per run (Claude Code) has nobody to ask, whatever the list says.
+        const why = to.engine === "workmate" || !allowed.size ? "" : !RUN_SCOPE[to.engine] ? `${to.engine} asks before each action and nobody is here to answer` : allowed.has(`${to.engine}:run`) ? "" : `${to.engine}:run is not in this automation's permissions`;
+        if (why) {
+          logEvent("warn", "automation_fallback_skipped", { automation: a.id, title: a.title, session: session.id, from: stepName(from), to: stepName(to), reason: why });
+          continue;
+        }
+        at = i;
+        fallback = { from: stepName(from), to: stepName(to), reason, at: new Date().toISOString() };
+        logEvent("warn", "automation_fallback", { automation: a.id, title: a.title, session: session.id, from: fallback.from, to: fallback.to, reason });
+        // The next agent starts clean: the prompt once, no handoff of a conversation that never happened.
+        session.messages.length = messagesBefore;
+        delete session.engineSession; delete session.todos; session.lastError = null;
+        useStep(to);
+        saveSession(session);
+        return `${stepLabel(from)} failed (${reason}). This run continues with ${stepLabel(to)}.`;
+      }
+      return null;
+    };
+    const run = startRun(session, a.prompt, "agent", { attended: false, approver, next });
+    // Every run is bounded in time (a.maxMinutes, default AUTOMATION_MAX_MINUTES), all its agents together: past it, it is stopped.
     const minutes = Number(a.maxMinutes) > 0 ? Number(a.maxMinutes) : AUTOMATION_MAX_MINUTES;
     let timedOut = false;
     const limit = setTimeout(() => { timedOut = true; run.ac.abort(); }, minutes * 60000);
@@ -271,12 +329,12 @@ export async function startServer({ workspace, config, port = 4317, host = "127.
         const didNothing = !run.events.some((e) => e.type === "tool_result");
         const fails = failLines(answer); // the run's own verdict counts as much as failed tools
         const bad = outcome !== "completed" || (didNothing && outcome !== "completed") || fails.length > 0 || list.length > 0;
-        const { streak, prev } = recordRun(a.id, new Date(), outcome, list, answer, bad);
+        const { streak, prev } = recordRun(a.id, new Date(), outcome, list, answer, bad, fallback);
         logEvent(outcome !== "completed" ? "error" : list.length || fails.length ? "warn" : "info", "automation_end", { automation: a.id, title: a.title, session: session.id, outcome, problems: list.length, fails: fails.length, sample: [...fails, ...list].slice(0, 3).join(" | "), error: session.lastError?.message });
         const msg = automationMessage(a, { outcome, problems: list, answer, didNothing: didNothing && outcome !== "completed", error: session.lastError?.message, streak, prev });
         if (msg) notify({ ...msg, sessionId: session.id });
         // A run that failed before doing anything (network down after a wake, provider hiccup) gets one retry.
-        if (outcome === "error" && didNothing && !a._retry && !closed) {
+        if (outcome === "error" && didNothing && !run.began && !run.ac.signal.aborted && !a._retry && !closed) {
           logEvent("warn", "automation_retry_scheduled", { automation: a.id, title: a.title, inMinutes: RETRY_AFTER_MS / 60000 });
           retryTimers.add(setTimeout(() => { if (!closed && !activeAutomations.has(a.id)) runAutomation({ ...a, _retry: true }); }, RETRY_AFTER_MS));
         }
@@ -290,6 +348,7 @@ export async function startServer({ workspace, config, port = 4317, host = "127.
   // macOS wakes a sleeping Mac for a few seconds at a time ("DarkWake") and the timer fires then; a run
   // started in that window dies when the Mac sleeps again (seen 2026-11-09 23:54 and 00:00). A gap between
   // ticks means the computer was asleep: wait until it has been awake for WAKE_SETTLE_MS.
+  const networkHost = () => { try { return app.config.apiBase ? new URL(app.config.apiBase).hostname : "openrouter.ai"; } catch { return "openrouter.ai"; } };
   let lastTickAt = null;
   let awakeSince = 0;
   const tick = async ({ now = Date.now() } = {}) => {
@@ -306,8 +365,7 @@ export async function startServer({ workspace, config, port = 4317, host = "127.
       logEvent("info", "automations_wait_for_wake", { due: due.map((a) => a.title).join(", ") });
       return;
     }
-    let host = "openrouter.ai";
-    try { host = app.config.apiBase ? new URL(app.config.apiBase).hostname : "openrouter.ai"; } catch {}
+    const host = networkHost();
     const online = await checkOnline(host);
     if (!online) {
       logEvent("info", "automations_wait_for_network", { host, due: due.map((a) => a.title).join(", ") });

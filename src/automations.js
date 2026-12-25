@@ -94,6 +94,49 @@ function save(list) {
 const ENGINE_IDS = ["claude", "codex", "copilot", "antigravity", "opencode", "workbuddy"];
 const EFFORT_LEVELS = ["none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"];
 
+// One rule per field, for the automation's own agent and for its backups. Each returns the cleaned value ("" = unset).
+const cleanEngine = (v) => {
+  const e = String(v || "").trim();
+  if (e && e !== "workmate" && !ENGINE_IDS.includes(e)) throw new Error(`engine must be one of workmate, ${ENGINE_IDS.join(", ")}`);
+  return e;
+};
+const cleanName = (k, v) => {
+  const s = String(v || "").trim();
+  if (s.length > 200 || /[\u0000-\u001f]/.test(s)) throw new Error(`${k} is not valid`);
+  return s;
+};
+const cleanEffort = (v) => {
+  const s = String(v || "").trim().replace(/^default$/, "");
+  if (s && !EFFORT_LEVELS.includes(s)) throw new Error(`effort must be one of ${EFFORT_LEVELS.join(", ")}`);
+  return s;
+};
+
+const MAX_FALLBACKS = 5;
+/** "engine[:model][ effort]": the engine ends at the first colon (model ids hold colons too), the last word is the effort. */
+function parseStep(text) {
+  const sp = text.lastIndexOf(" ");
+  const head = sp < 0 ? text : text.slice(0, sp), effort = sp < 0 ? "" : text.slice(sp + 1);
+  const i = head.indexOf(":");
+  return i < 0 ? { engine: head, effort } : { engine: head.slice(0, i), model: head.slice(i + 1), effort };
+}
+/** The backups as stored: [{ engine, model?, effort?, account? }], from that array or from "engine[:model][ effort], ...". */
+function cleanFallbacks(v) {
+  const list = Array.isArray(v) ? v : typeof v === "string" || v === null ? String(v || "").split(",").map((s) => s.trim()).filter(Boolean).map(parseStep) : null;
+  if (!list || list.length > MAX_FALLBACKS || list.some((f) => !f || typeof f !== "object" || Array.isArray(f))) throw new Error(`fallbacks must be at most ${MAX_FALLBACKS} of { engine, model, effort, account }`);
+  return list.map((f) => {
+    const step = { engine: cleanEngine(f.engine), model: cleanName("model", f.model), effort: cleanEffort(f.effort), account: cleanName("account", f.account) };
+    if (!step.engine) throw new Error("fallbacks: each one needs an engine");
+    return Object.fromEntries(Object.entries(step).filter(([, x]) => x));
+  });
+}
+
+/** What a run tries, in order: the automation's own agent, then its backups, each once. Missing values are "". */
+export function automationSteps(a) {
+  const steps = [{ ...a, engine: a.engine || "workmate" }, ...(a.fallbacks || [])].map(({ engine, model = "", effort = "", account = "" }) => ({ engine, model, effort, account }));
+  const seen = new Set();
+  return steps.filter((s) => { const k = JSON.stringify(s); return !seen.has(k) && seen.add(k); });
+}
+
 export function automationUpdate(input, workspace) {
   const list = loadAutomations();
   const mode = input.mode || "create";
@@ -137,20 +180,22 @@ export function automationUpdate(input, workspace) {
   // Which agent does the work (owner, 2026-12-01: the research automation was meant for Antigravity, but automations
   // had no such choice and always ran on WorkMate's own model). Empty or "workmate" = WorkMate itself.
   if (input.engine !== undefined) {
-    const e = String(input.engine || "").trim();
-    if (e && e !== "workmate" && !ENGINE_IDS.includes(e)) throw new Error(`engine must be one of workmate, ${ENGINE_IDS.join(", ")}`);
+    const e = cleanEngine(input.engine);
     if (!e || e === "workmate") delete a.engine; else a.engine = e;
   }
   for (const k of ["account", "model"]) {
     if (input[k] === undefined) continue;
-    const v = String(input[k] || "").trim();
-    if (v.length > 200 || /[\u0000-\u001f]/.test(v)) throw new Error(`${k} is not valid`);
+    const v = cleanName(k, input[k]);
     if (v) a[k] = v; else delete a[k];
   }
   if (input.effort !== undefined) {
-    const v = String(input.effort || "").trim().replace(/^default$/, "");
-    if (v && !EFFORT_LEVELS.includes(v)) throw new Error(`effort must be one of ${EFFORT_LEVELS.join(", ")}`);
+    const v = cleanEffort(input.effort);
     if (v) a.effort = v; else delete a.effort;
+  }
+  // Who does the work when that agent cannot start it (src/server.js runAutomation). It grants nothing: permissions stay allowedTools.
+  if (input.fallbacks !== undefined) {
+    const f = cleanFallbacks(input.fallbacks);
+    if (f.length) a.fallbacks = f; else delete a.fallbacks;
   }
   if (!a.prompt || !a.title) throw new Error("title and prompt are required");
   if (!["once", "recurring"].includes(a.scheduleType)) throw new Error("scheduleType must be 'once' or 'recurring'");
@@ -164,9 +209,10 @@ export function automationUpdate(input, workspace) {
 /**
  * Record a finished run. `bad` is the caller's verdict (a failed run, failed steps, or FAIL lines in its own answer);
  * without it only the outcome and problems count. Tracks how many runs in a row went bad so a standing failure is
- * reported once, then again if it persists, then as recovered, instead of on every run. Returns { streak, prev }.
+ * reported once, then again if it persists, then as recovered, instead of on every run. `fallback` ({ from, to, reason,
+ * at }) says a backup agent did this run; without it the automation's own agent did. Returns { streak, prev }.
  */
-export function recordRun(id, at = new Date(), outcome = "ok", problems = [], summary, bad) {
+export function recordRun(id, at = new Date(), outcome = "ok", problems = [], summary, bad, fallback) {
   const list = loadAutomations();
   const a = list.find((x) => x.id === id);
   if (!a) return { streak: 0, prev: 0 };
@@ -177,6 +223,7 @@ export function recordRun(id, at = new Date(), outcome = "ok", problems = [], su
   if (failed && !prev) a.failingSince = at.toISOString(); else if (!failed) delete a.failingSince;
   a.lastRunAt = at.toISOString();
   a.lastOutcome = outcome;
+  if (fallback) a.lastFallback = fallback; else delete a.lastFallback;
   // Steps that failed or were refused: a run that "completed" without doing them did not succeed.
   a.lastProblems = problems.length;
   a.lastProblemSample = problems.slice(0, 3).map((p) => String(p).slice(0, 200));

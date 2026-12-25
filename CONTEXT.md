@@ -4,6 +4,16 @@ The rounds before this rewrite (2026-11-09 … 2026-11-16) are in `knowledge/rou
 `knowledge/history-2026-11.md`; lessons with evidence are in `AGENTS_LEARNING.md`; the work plan is
 `plan/workflow.json` (`python3 scripts/workflow.py next`).
 
+## Automations have backup agents (2026-12-25)
+
+`fallbacks` on an automation (page: "backups" link; tool: automation_update): the next agent takes over when the one before
+failed before doing anything. Order and rules: `automationSteps` (src/automations.js), `next` in `runAutomation`
+(src/server.js). Nothing gets a permission it was not given: a backup engine needs its `<engine>:run` when the automation
+grants tools. A run that began to act is never started again elsewhere. Owner's order (2026-12-25): Antigravity
+gemini-helium, OpenCode deepseek-v4.1-flash-free, then WorkMate on OpenRouter's free models. Checks:
+test/automation-fallback.test.js, `node scripts/ui-check-backups.mjs`.
+Limit: an agent whose quota ends in the middle of the work fails the run; it does not move on.
+
 ## The task sidebar can be put away (2026-12-25)
 
 Button in the sidebar's head, or ⌘B; the same button in the top bar (with New task beside it) brings it back, and a dot

@@ -11,7 +11,8 @@ export function switchReason(err) {
   if (err?.network) return null; // the connection, not the model: every model goes over it (seen 2026-11-12: a backup burned retries too)
   const status = err?.status;
   const msg = String(err?.message || "");
-  if ((status === 404 || status === 400) && /no longer available|no provider serves|not a valid model|model.{0,40}not found|no endpoints found/i.test(msg)) return "retired";
+  // "unavailable for free ... use this slug": the free model ended. The paid slug it names is never taken up: the next backup is.
+  if ((status === 404 || status === 400) && /no longer available|unavailable for free|no provider serves|not a valid model|model.{0,40}not found|no endpoints found/i.test(msg)) return "retired";
   // A model the provider limits to certain apps or plans (OpenRouter: "only available on agentic harnesses").
   if ((status === 403 || status === 400) && /only available (on|to|for)|not available (on|to|for) (this|your)|restricted to|requires .{0,40}(plan|tier|approval)/i.test(msg)) return "restricted";
   if (status === 429) return "rate_limited";

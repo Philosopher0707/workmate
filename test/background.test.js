@@ -16,9 +16,9 @@ const isChild = (body) => body.messages[0].content.includes("<subagent>");
 const childPrompt = (body) => body.messages[1].content;
 const lastText = (body) => String(body.messages.at(-1).content || "");
 
-function script({ slowMs = 2500 } = {}) {
+function script({ slowMs = 2500, slowAfter } = {}) {
   return (body) => {
-    if (isChild(body)) return childPrompt(body).includes("slow") ? { content: "slow report: the sky is green", delayMs: slowMs } : { content: "fast report: 42" };
+    if (isChild(body)) return childPrompt(body).includes("slow") ? { content: "slow report: the sky is green", ...(slowAfter ? { after: slowAfter } : { delayMs: slowMs }) } : { content: "fast report: 42" };
     const last = body.messages.at(-1);
     if (last.role === "tool") return { content: "I started two sub-agents in the background; I will tell you what they find." };
     if (lastText(body).startsWith("[From WorkMate, not from the user]")) return { content: "They found that the sky is green and the answer is 42." };
@@ -51,7 +51,9 @@ async function server(stub, config = {}) {
 }
 
 test("background sub-agents: the turn ends at once, the person talks meanwhile, the reports come back in a follow-up turn", async () => {
-  const stub = await stubModel(script());
+  // The slow sub-agent ends only after the second message is answered (a fixed 2.5 s lost that race at load 10, 2026-12-25).
+  let secondAnswered; const answered = new Promise((r) => { secondAnswered = r; });
+  const stub = await stubModel(script({ slowAfter: answered }));
   const { srv, call, read, live } = await server(stub);
   const feed = live();
   try {
@@ -67,6 +69,7 @@ test("background sub-agents: the turn ends at once, the person talks meanwhile, 
     const second = await read(await call(`/api/sessions/${s.id}/messages`, { method: "POST", body: JSON.stringify({ text: "what is 17 x 23?", mode: "agent" }) }));
     assert.equal(second.at(-1).reason, "completed");
     assert.ok(second.some((e) => e.type === "text" && e.delta.includes("391")));
+    secondAnswered();
 
     // When the last one ends, WorkMate starts the follow-up turn itself and says so on the live stream.
     for (let i = 0; i < 100 && !feed.events.some((e) => e.type === "run_started" && e.session === s.id); i++) await new Promise((r) => setTimeout(r, 100));

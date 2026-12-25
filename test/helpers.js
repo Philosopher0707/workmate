@@ -27,7 +27,8 @@ export function tempDirs() {
  * script: an array of steps used in order, or a function (requestBody, index) => step.
  * A step is { content?, toolCalls?: [{ name, args }] }, { status, body } for an HTTP error,
  * or { json } for a non-streaming JSON reply. Requests are recorded in `requests`. A step may add
- * { usage } (sent as the provider's usage chunk) and { delayMs } (wait before answering, like a slow model).
+ * { usage } (sent as the provider's usage chunk), { delayMs } (wait before answering, like a slow model) and { after }
+ * (a promise: answer once it settles, for a test about order that must not depend on the machine's speed).
  */
 export async function stubModel(script) {
   const requests = [];
@@ -42,6 +43,7 @@ export async function stubModel(script) {
       requests.push({ headers: req.headers, body: parsed });
       const n = i++;
       const step = typeof script === "function" ? script(parsed, n) : script[Math.min(n, script.length - 1)];
+      if (step.after) { step.after.then(() => answer(step)); return; }
       if (step.delayMs && !step._waited) { setTimeout(() => answer(step), step.delayMs); return; }
       answer(step);
       function answer(step) {
