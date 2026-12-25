@@ -1191,3 +1191,6 @@ remove the file a test checks before it runs.
   [checked: test/ui-choice-leak.test.js]
 - 2026-12-25 · A late answer about task A replaced task B, opened meanwhile. · Rule now: after an `await`, the page writes
   `state.session` only if the same task is still open (`patchOpen`, `view.gen`). [checked: test/ui-choice-leak.test.js]
+- 2026-12-25 · CI failed on the key-leak test only on the branch `fix/choice-leak`: it counted the word "leak" in the whole
+  environment, where GitHub puts the branch's name. · Rule now: look for the planted values, never for a word that can
+  come from outside. [checked: test/security.test.js]

@@ -50,9 +50,10 @@ test("IPv6 forms that carry a private IPv4 address are private (NAT64, 6to4, com
 test("commands the agent runs (bash and background jobs) do not inherit WorkMate's own API keys", async () => {
   const keep = { ...process.env };
   Object.assign(process.env, { OPENROUTER_API_KEY: "sk-or-v1-leakcheck0000000000", WORKMATE_API_KEY: "wm-leak-check", TAVILY_API_KEY: "tv-leak", BRAVE_API_KEY: "br-leak", SOME_OTHER: "kept" });
+  // The values are looked for, not the word: CI puts the branch's name in the environment (fix/choice-leak, 2026-12-25).
   try {
     const bash = BUILTIN_TOOLS.find((t) => t.name === "bash");
-    const out = await bash.run({ command: 'echo "[$OPENROUTER_API_KEY][$WORKMATE_API_KEY][$TAVILY_API_KEY][$BRAVE_API_KEY][$SOME_OTHER]"; env | grep -c -i leak' }, { workspace: dirs.workspace });
+    const out = await bash.run({ command: 'echo "[$OPENROUTER_API_KEY][$WORKMATE_API_KEY][$TAVILY_API_KEY][$BRAVE_API_KEY][$SOME_OTHER]"; env | grep -c -e leakcheck0000000000 -e wm-leak-check -e tv-leak -e br-leak' }, { workspace: dirs.workspace });
     assert.match(out, /\[\]\[\]\[\]\[\]\[kept\]/);
     assert.match(out, /\n0\n?/);
     const j = startJob('echo "[$OPENROUTER_API_KEY][$SOME_OTHER]"', dirs.workspace);
