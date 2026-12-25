@@ -5,6 +5,7 @@ All notable changes to WorkMate. Dates are when the release was made.
 ## Unreleased
 
 ### Interface
+- The changed-files card is one line that opens on a click, and no longer lists the commands that were run.
 - Model, engine and account stay with their own task: a pick for a new task no longer shows on other tasks, the picked
   account is used, and the pick is remembered after a restart.
 - The task sidebar can be hidden and shown (button or ⌘B); the choice is remembered, and a dot shows when a hidden
