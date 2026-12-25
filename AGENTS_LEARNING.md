@@ -1159,3 +1159,17 @@ remove the file a test checks before it runs.
 - 2026-12-25 · Four browser checks failed twice on a Mac at load 25 and passed 24 of 24 at load 10: they slept a fixed time
   after loading the page. · Rule now: wait for the page's own state (bounded), and before blaming a change run the same
   check on a clone of main, alternating. [checked: scripts/ui-check-task-menu.mjs]
+
+## Automations failed for a week on a model that had ended 2026-12-25
+- 2026-12-25 · OpenRouter ended a free model with "This model is unavailable for free"; the chain knew other wordings only,
+  so it would not have tried a backup (runs of 2026-12-17 to 23; what backups were set then is not recorded). · Rule now: the provider's real message is a test case.
+  [checked: test/automation-fallback.test.js]
+- 2026-12-25 · "Did nothing" judged by tool_call/tool_result alone let a job be done twice (a step only announced, a
+  sub-agent's step, unreadable output). · Rule now: any sign of work blocks a second start, also the 5-minute retry.
+  [checked: test/automation-fallback.test.js]
+- 2026-12-25 · An engine can answer "quota reached, sign in" as a normal completed turn. · Rule now: with nobody present, a
+  turn without a step and with no answer, or only such a notice, is a failure. [checked: test/automation-fallback.test.js]
+- 2026-12-25 · The background sub-agents test failed under load on main and branch alike (4 of 6 with 12 busy processes): a
+  "slow" stub of 2.5 s ended before the turn it had to outlast. · Rule now: a test about order holds the slow side on a
+  promise (`after` in test/helpers.js), not on milliseconds; same day, same cause: the
+  short Telegram task had 150 ms to be short. [checked: test/background.test.js]

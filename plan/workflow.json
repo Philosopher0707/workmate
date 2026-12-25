@@ -1809,6 +1809,22 @@
         "2026-12-25 start",
         "2026-12-25 done"
       ]
+    },
+    {
+      "id": "auto-fallbacks",
+      "title": "Backup agents for automations",
+      "deps": [],
+      "gate": "merge",
+      "steps": [
+        "fallbacks field, runner, page",
+        "independent review, faults fixed",
+        "live check with the real engines"
+      ],
+      "done_when": "automation-fallback tests and npm test pass; deployed; the owner's three automations use the order",
+      "status": "in_progress",
+      "log": [
+        "2026-12-25 start"
+      ]
     }
   ],
   "goal_history": [

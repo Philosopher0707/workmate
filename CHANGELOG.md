@@ -8,6 +8,10 @@ All notable changes to WorkMate. Dates are when the release was made.
 - The task sidebar can be hidden and shown (button or ⌘B); the choice is remembered, and a dot shows when a hidden
   task needs you.
 
+### Automations
+- Backup agents: when an automation's agent fails before doing anything, the next one takes over in the same task.
+- A free OpenRouter model that ended no longer blocks the backup models.
+
 ## 0.4.0 (2026-12-16)
 
 ### Computer use

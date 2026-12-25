@@ -474,6 +474,16 @@ export const BUILTIN_TOOLS = [
       model: str("Model for that agent, as it names it (e.g. gemini-4-hydrogen, sonnet); empty = the agent's default"),
       effort: { type: "string", enum: ["default", "none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"], description: "Reasoning effort for that agent; default = its own level. An agent that does not take the level runs at its nearest one." },
       account: str("Account id for that agent (Accounts panel); empty = its default"),
+      fallbacks: {
+        type: "array", maxItems: 5,
+        description: "Backup agents, tried in this order when the one before fails before doing anything (not signed in, out of quota, model gone). They get no extra permission: in an automation with allowedTools, a backup engine without its '<engine>:run' there is skipped. An empty list removes them.",
+        items: obj({
+          engine: { type: "string", enum: ["workmate", "claude", "codex", "copilot", "antigravity", "opencode", "workbuddy"] },
+          model: str("Model, as that agent names it"),
+          effort: { type: "string", enum: ["default", "none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"] },
+          account: str("Account id for that agent"),
+        }, ["engine"]),
+      },
     }, ["mode"]),
     // Listing changes nothing, so it skips the approval gate.
     readOnly: (args) => args.mode === "list",

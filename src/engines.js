@@ -348,7 +348,9 @@ export function engineArgs(id, { mode, config, resumeId, prompt, workspace, guid
 }
 
 // Engines that cannot ask per action get one approval per run (Agent mode), WorkMate-style.
-const RUN_SCOPE = { codex: "run commands and edit files in this folder (Codex's sandbox: this folder only, no network)", workbuddy: "run commands and edit files with your user's permissions", antigravity: "run commands and edit files with your user's permissions", copilot: "run commands and edit files in this folder (GitHub Copilot: this folder only, inside WorkMate's sandbox)" , opencode: "run commands and edit files with your user's permissions" };
+// A limit that was hit, not any mention of one ("Reminder: renew the API quota" is an answer).
+const SPENT = /\b(reached|exceeded|hit|exhausted|used up|out of|ran out of)\b.{0,60}\b(quota|limit|credits)\b|\b(quota|limit|credits)\b.{0,30}\b(reached|exceeded|exhausted|used up)\b/i;
+export const RUN_SCOPE = { codex: "run commands and edit files in this folder (Codex's sandbox: this folder only, no network)", workbuddy: "run commands and edit files with your user's permissions", antigravity: "run commands and edit files with your user's permissions", copilot: "run commands and edit files in this folder (GitHub Copilot: this folder only, inside WorkMate's sandbox)" , opencode: "run commands and edit files with your user's permissions" };
 
 // Antigravity has no enforced read-only mode of its own (live test: --sandbox let a write through), so an unapproved
 // run is started under macOS's sandbox-exec with file writes denied everywhere except the places the program needs
@@ -618,6 +620,8 @@ export function translate(id, e, st, emit) {
   if (id === "codex") {
     if (e.type === "thread.started") { st.sessionId = e.thread_id; return; }
     const it = e.item || {};
+    // A started step may already have acted (an edit, a connector call) though its card comes when it completes.
+    if (e.type === "item.started" && it.id && !["agent_message", "reasoning", "todo_list"].includes(it.type)) emit({ type: "tool_info", id: String(it.id) });
     // In case a Codex version announces the change before making it: the old content is then read from the file.
     if (e.type === "item.started" && it.type === "file_change") { for (const c of it.changes || []) writeStarted(st, it.id, c.path, "edit"); return; }
     if (e.type === "item.started" && it.type === "command_execution") {
@@ -773,7 +777,7 @@ export async function runEngineTurn({ engine, session, text: prompt, mode = "age
   // Copilot always runs in the OS sandbox: writes only in the workspace (none when read-only) and its own state folder; it signs in through
   // GitHub CLI's credentials and the keychain, so those stay readable for it and nothing else changes.
   if (engine === "copilot" && sandboxAvailable(config)) {
-    const box = sandboxedCommand(run.cmd, run.prefix, { workspace: session.workspace, config, extraWrite: [path.join(os.homedir(), ".copilot"), path.join(os.homedir(), ".config", "gh")], unhide: [".config/gh", "Library/Keychains"], allowRead: bridge ? [bridge.dir] : [], writeWorkspace: runApproved || config.engineApproval === "full" ? mode === "agent" : false });
+    const box = sandboxedCommand(run.cmd, run.prefix, { workspace: session.workspace, config, extraWrite: [path.join(os.homedir(), ".copilot"), path.join(os.homedir(), ".config", "gh")], unhide: [".config/gh", "Library/Keychains"], allowRead: bridge ? [bridge.dir] : [], writeWorkspace: runApproved && mode === "agent" });
     launch = { ...run, cmd: box.cmd, prefix: box.args };
   }
   // A WorkMate tool can wait on the user (an approval, ask_user): Claude Code's MCP tool timeout is raised to match.
@@ -801,7 +805,7 @@ export async function runEngineTurn({ engine, session, text: prompt, mode = "age
   if (acpMode && reused) {
     st.writeStarted = (id, p, tool) => writeStarted(st, id, p, tool);
     st.writeEnded = (id) => writeEnded(st, id);
-    const approvedRun = mode === "agent" && (config.engineApproval === "full" || runApproved);
+    const approvedRun = mode === "agent" && runApproved;
     acp = host.acp;
     acp.rebind({ st, emit: (ev) => engineEmit(ev), onNotice: (message) => emit({ type: "notice", message }), onDone: () => acpDone(),
       onPermission: async (p) => { const tc = p.toolCall || {}; const opt = (kind) => (p.options || []).find((o) => o.kind === kind) || null; if (acpEffect(tc.kind) === "read") return opt("allow_once"); return approvedRun ? opt("allow_once") : opt("reject_once"); } });
@@ -810,7 +814,7 @@ export async function runEngineTurn({ engine, session, text: prompt, mode = "age
   } else if (acpMode) {
     st.writeStarted = (id, p, tool) => writeStarted(st, id, p, tool);
     st.writeEnded = (id) => writeEnded(st, id);
-    const approvedRun = mode === "agent" && (config.engineApproval === "full" || runApproved);
+    const approvedRun = mode === "agent" && runApproved;
     acp = createAcpClient({
       write: (o) => { try { child.stdin.write(`${JSON.stringify(o)}\n`); } catch { /* gone */ } },
       setup: {
@@ -900,6 +904,7 @@ export async function runEngineTurn({ engine, session, text: prompt, mode = "age
   if (stored && JSON.stringify(stored) !== JSON.stringify(session.todos)) { session.todos = stored; emit({ type: "todos", todos: stored }); }
   const taskList = engineTaskList({ todos: session.todos, resumed: Boolean(resumeId) });
   const engineEmit = (ev) => {
+    if (/^(tool_|sub)/.test(ev.type)) st.acted = true; // this turn did something (WorkMate's own tools too)
     if (ev.type === "tool_call" && isBridgeToolName(ev.name)) { bridged.add(ev.id); return; }
     // An engine's own task list is shown and kept with the task, like WorkMate's todo_write (a reload showed none).
     if (ev.type === "tool_call") { const todos = todosFromEngineTool(ev.name, ev.args); if (todos) { emit(ev); ev = { type: "todos", todos }; } }
@@ -992,9 +997,17 @@ export async function runEngineTurn({ engine, session, text: prompt, mode = "age
     persist();
     return "error";
   }
+  // With nobody present, "completed" without a step and without an answer, or with only a notice that the quota or the
+  // sign-in is gone, is a failure: an automation then goes on to its backup agent.
+  if (!ask && !kept && !st.acted && st.outcome === "completed" && !st.error) {
+    const said = String(st.final || "").trim();
+    if (!said) st.error = `${label} ended without doing anything or giving an answer`;
+    else if (said.length <= 400 && (SPENT.test(said) || /\bnot (signed|logged) in\b|authentication (is )?(required|failed)|please sign in (again|to continue)/i.test(said))) st.error = said;
+  }
   const failed = st.outcome !== "completed" || st.error;
   const ranModel = st.model || chosenModel;
   if (failed) {
+    for (const [id, t] of st.tools) if (t?.shown === false) emit({ type: "tool_info", id: String(id) }); // announced, never shown: it may have run
     const why = st.error || stderr.trim().split("\n").filter((l) => !/Reading additional input from stdin/.test(l)).slice(-2).join(" ") || `exited with code ${exitCode}`;
     const kind = classifyModelError(why);
     // Kept under what was chosen (what the picker lists: "sonnet", "Gemini 4 Hydrogen") and what really ran.

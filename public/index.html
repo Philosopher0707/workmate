@@ -1145,7 +1145,7 @@ async function refresh() {
   else b.style.display = "none";
   renderEngines(); // both task buttons: the engine/account AND the model (it once kept the previous task's model, 2026-12-02)
   renderSessions();
-  $("#autos").innerHTML = st.automations.map((a) => `<div class="item" title="${esc(a.prompt)}">${a.enabled ? ico("clock") : ico("pause")} ${esc(a.title)}<div class="small">${a.nextRunAt ? "next " + new Date(a.nextRunAt).toLocaleString() : "no next run"}${a.failStreak ? ` · <span class="error" title="failing since ${esc(a.failingSince || "")}${a.lastOkAt ? "; last good run " + esc(new Date(a.lastOkAt).toLocaleString()) : "; no good run recorded"}">${ico("alert")} failing ${a.failStreak} run${a.failStreak === 1 ? "" : "s"} in a row</span>` : a.lastOkAt ? ` · <span title="last good run ${esc(new Date(a.lastOkAt).toLocaleString())}">✓ ok</span>` : ""}${(() => { const f = (String(a.lastSummary || "").match(/^\s*(?:[-*•]\s*)?(?:\*\*)?(?:FAIL|FAILED|❌)\b.*$/gim) || []); return f.length ? ` · <span class="error" title="${esc(f.join("\n"))}">${ico("alert")} ${esc(f[0].replace(/\*\*/g, "").trim().slice(0, 70))}</span>` : ""; })()}${a.lastProblems ? ` · <span class="error" title="${esc((a.lastProblemSample || []).join("\n"))}">${ico("alert")} last run: ${a.lastProblems} step(s) failed or refused</span>` : ""} · <button class="link" data-run="${a.id}">run now</button> · <button class="link" data-notify="${a.id}" title="When to notify you about a run">alerts: ${esc(a.notify || "failures")}</button> · <button class="link" data-engine="${a.id}" title="Which agent does the work">on: ${esc(ENGINE_META[a.engine || "workmate"]?.name || a.engine || "WorkMate")}${a.effort ? ` (${esc(a.effort)})` : ""}</button> <button class="link" data-perm="${a.id}">permissions${(a.allowedTools || []).length ? ` (${esc(a.allowedTools.join(", "))})` : ""}</button> · <button class="link" data-del="${a.id}">delete</button></div></div>`).join("") || '<div class="small" style="padding:0 8px">none</div>';
+  $("#autos").innerHTML = st.automations.map((a) => `<div class="item" title="${esc(a.prompt)}">${a.enabled ? ico("clock") : ico("pause")} ${esc(a.title)}<div class="small">${a.nextRunAt ? "next " + new Date(a.nextRunAt).toLocaleString() : "no next run"}${a.failStreak ? ` · <span class="error" title="failing since ${esc(a.failingSince || "")}${a.lastOkAt ? "; last good run " + esc(new Date(a.lastOkAt).toLocaleString()) : "; no good run recorded"}">${ico("alert")} failing ${a.failStreak} run${a.failStreak === 1 ? "" : "s"} in a row</span>` : a.lastOkAt ? ` · <span title="last good run ${esc(new Date(a.lastOkAt).toLocaleString())}">✓ ok</span>` : ""}${(() => { const f = (String(a.lastSummary || "").match(/^\s*(?:[-*•]\s*)?(?:\*\*)?(?:FAIL|FAILED|❌)\b.*$/gim) || []); return f.length ? ` · <span class="error" title="${esc(f.join("\n"))}">${ico("alert")} ${esc(f[0].replace(/\*\*/g, "").trim().slice(0, 70))}</span>` : ""; })()}${a.lastProblems ? ` · <span class="error" title="${esc((a.lastProblemSample || []).join("\n"))}">${ico("alert")} last run: ${a.lastProblems} step(s) failed or refused</span>` : ""} · <button class="link" data-run="${a.id}">run now</button> · <button class="link" data-notify="${a.id}" title="When to notify you about a run">alerts: ${esc(a.notify || "failures")}</button> · <button class="link" data-engine="${a.id}" title="Which agent does the work">on: ${esc(ENGINE_META[a.engine || "workmate"]?.name || a.engine || "WorkMate")}${a.effort ? ` (${esc(a.effort)})` : ""}</button>${(a.fallbacks || []).length ? ` then ${esc(a.fallbacks.map((f) => stepAgent(f.engine)).join(", "))}` : ""} <button class="link" data-backups="${a.id}" title="Which agents take over when that one fails before doing anything">backups</button>${a.lastFallback ? ` · <span title="${esc(a.lastFallback.reason)}">ran on a backup: ${esc(stepAgent(a.lastFallback.to))}</span>` : ""} · <button class="link" data-perm="${a.id}">permissions${(a.allowedTools || []).length ? ` (${esc(a.allowedTools.join(", "))})` : ""}</button> · <button class="link" data-del="${a.id}">delete</button></div></div>`).join("") || '<div class="small" style="padding:0 8px">none</div>';
   $("#mcp").innerHTML = st.mcp.map((m) => `<div class="row-item" title="${esc(m.target)}${m.error ? "\n" + esc(m.error) : ""}"><span>${m.connected ? "●" : m.error ? '<span class="error">✗</span>' : "○"} ${esc(m.name)} <span class="small">${m.connected ? m.tools + " tools" : m.trusted ? (m.error ? "failed" : "off") : "not trusted"}</span></span>${m.trusted ? `<button class="link" data-untrust="${esc(m.name)}">untrust</button>` : `<button class="link" data-trust="${esc(m.name)}">Trust</button>`}</div>`).join("") || '<div class="small" style="padding:0 8px">none; ask WorkMate to add one</div>';
   $("#skills").innerHTML = st.skills.map((s) => `<div class="row-item" title="${esc(s.description)}"><span>${s.enabled ? "●" : "○"} ${esc(s.name)} <span class="small">${s.level}</span></span><button class="switch" role="switch" aria-checked="${s.enabled}" aria-label="${s.enabled ? "Switch off" : "Switch on"} ${esc(s.name)}" title="${s.enabled ? "On: switch off" : "Off: switch on"}" data-skill="${esc(s.name)}" data-on="${s.enabled ? 0 : 1}"></button></div>`).join("");
   const ch = st.settings.channels || {};
@@ -1772,7 +1772,12 @@ async function follow(res, { onUser } = {}) {
         const e = JSON.parse(line.slice(6));
         if (e.type === "user" && e.at) { live.t0 = Date.parse(e.at) || live.t0; rb.t0 = live.t0; }
         runbarEvent(e);
-        if (e.type === "user") { mode = e.mode || mode; live.m = e.messageIndex; onUser?.(e); }
+        if (e.type === "user") {
+          // A second one: an automation's backup agent starts the task again, so what the failed one left does not count.
+          cur = null; reason = null; completed = false; tools.clear();
+          Object.assign(live, { turns: 0, steps: 0, input: 0, output: 0, cost: null });
+          mode = e.mode || mode; live.m = e.messageIndex; onUser?.(e);
+        }
         else if (e.type === "text") { if (!cur) { cur = add("", "msg assistant"); buf = ""; } buf += e.delta; cur.innerHTML = md(buf); toBottom(); }
         else if (e.type === "assistant_done") cur = null;
         else if (e.type === "turn") live.turns++;
@@ -2100,6 +2105,8 @@ $("#sessions").addEventListener("focusout", (e) => {
   // Clicking elsewhere ends the rename; the box being replaced by a list refresh does not.
   setTimeout(() => { if (renaming === id && !document.querySelector("#sessions [data-rename]:focus")) finishRename(id, e.target.value, true); }, 0);
 });
+// An automation's agent by name, from its step ("opencode" or "opencode:model").
+function stepAgent(step) { const id = String(step || "").split(":")[0]; return ENGINE_META[id]?.name || id; }
 $("#autos").onclick = async (e) => {
   if (e.target.dataset.run) { const { sessionId } = await getJson(`/api/automations/${e.target.dataset.run}/run`, { method: "POST" }); openSession(sessionId); }
   if (e.target.dataset.notify) {
@@ -2117,6 +2124,15 @@ $("#autos").onclick = async (e) => {
     const body = { mode: "update", id: a.id, engine, effort };
     if (engine && engine !== "workmate" && !(a.allowedTools || []).includes(`${engine}:run`) && confirm(`Let ${ENGINE_META[engine]?.name || engine} change files and run commands in "${a.title}"'s runs?\n\nCancel: it can only read and answer.`)) body.allowedTools = [...(a.allowedTools || []), `${engine}:run`];
     await api("/api/automations", { method: "POST", body: JSON.stringify(body) }).catch((err) => alert(err.message));
+    return refresh();
+  }
+  if (e.target.dataset.backups) {
+    const a = state.st.automations.find((x) => x.id === e.target.dataset.backups);
+    // The last word is read as the effort, so a model name with spaces is followed by "default" when none is set.
+    const now = (a.fallbacks || []).map((f) => `${f.engine}${f.model ? `:${f.model}` : ""}${f.effort ? ` ${f.effort}` : /\s/.test(f.model || "") ? " default" : ""}`).join(", ");
+    const v = prompt(`Which agents take over, in this order, when the agent of "${a.title}" fails before doing anything?\nWrite engine:model effort, comma separated (model and effort are optional), for example: opencode:opencode/deepseek-v4.1-flash-free, workmate. Leave empty for none.\n\nIf this automation has permissions, a backup engine is used only when they include it, for example opencode:run.${(a.fallbacks || []).some((f) => f.account) ? "\nA change here puts the backups on their default accounts." : ""}`, now);
+    if (v === null || v.trim() === now) return;
+    await api("/api/automations", { method: "POST", body: JSON.stringify({ mode: "update", id: a.id, fallbacks: v }) }).catch((err) => alert(err.message));
     return refresh();
   }
   if (e.target.dataset.perm) {
