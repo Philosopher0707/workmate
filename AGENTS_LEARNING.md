@@ -1176,3 +1176,9 @@ remove the file a test checks before it runs.
 - 2026-12-25 · CI hung 17 minutes: the fake Claude Code queued a message that came in its last 15 ms and never read the
   queue again. · Rule now: a fake that queues input drains the queue after its last wait too. "The job was not acquired by
   Runner" on main is GitHub having no Mac free, not a failing test: rerun it. [checked: test/engines.test.js]
+
+## OpenRouter "ETIMEDOUT" while the internet worked 2026-12-25
+- 2026-12-25 · Node 24 (the app's Electron) drops each address after 250 ms; OpenRouter took 280 ms: 0 of 10 connections, 10
+  of 10 with 3 s. Terminal Node 26 allows 500 ms, so it worked there. · Rule now: the limit is 3 s for the process, and a
+  network fault is measured with the app's own runtime (`ELECTRON_RUN_AS_NODE=1 …/MacOS/Electron probe.mjs`).
+  [checked: test/slow-connect.test.js]

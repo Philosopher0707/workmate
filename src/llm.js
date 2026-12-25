@@ -1,3 +1,9 @@
+import net from "node:net";
+
+// Node gives each address of a host 250 ms to connect (Node 24, the app's runtime) before it drops it. From the owner's
+// network OpenRouter takes 280 ms, so every address was dropped and every call failed as ETIMEDOUT (2026-12-25).
+// Set for the whole process: connectors, search and channels connect the same way.
+net.setDefaultAutoSelectFamilyAttemptTimeout(3000);
 // OpenAI-compatible chat-completions client with streaming and tool calls.
 // Works with OpenRouter and any other OpenAI-compatible endpoint.
 

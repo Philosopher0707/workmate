@@ -1821,9 +1821,10 @@
         "live check with the real engines"
       ],
       "done_when": "automation-fallback tests and npm test pass; deployed; the owner's three automations use the order",
-      "status": "in_progress",
+      "status": "done",
       "log": [
-        "2026-12-25 start"
+        "2026-12-25 start",
+        "2026-12-25 done"
       ]
     }
   ],
