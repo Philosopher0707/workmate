@@ -27,7 +27,7 @@ const until = async (js, ms = 15000) => { const end = Date.now() + ms; while (Da
 let ok = true;
 const check = (name, got, want) => { const pass = JSON.stringify(got) === JSON.stringify(want); ok &&= pass; console.log(pass ? "ok  " : "FAIL", name, pass ? "" : JSON.stringify(got)); };
 try {
-  await b.navigate(srv.url); await sleep(1200);
+  await b.navigate(srv.url); for (let i = 0; i < 150 && !(await b.evaluate("typeof state !== 'undefined' && Boolean(state.st)")); i++) await new Promise((r) => setTimeout(r, 100)); // the page has its task list (a fixed wait failed on a busy Mac) await sleep(1200);
   await b.evaluate(`document.querySelector('#input').value = 'write the note'; document.querySelector('#send').click()`);
   await sleep(1300);
   check("during a slow model call the bar says Thinking, with the turn", await b.evaluate(`[document.querySelector('#runbar').classList.contains('on'), document.querySelector('#runbar .ph').textContent, /turn 1 of \\d+/.test(document.querySelector('#runbar .stats').textContent)]`), [true, "Thinking…", true]);
@@ -42,7 +42,7 @@ try {
   check("WorkMate's claim check shown live as its notice", await b.evaluate(`[...document.querySelectorAll('#log .sub')].some((x) => /summary-missing\\.md/.test(x.textContent))`), true);
 
   // Reload: history renders the same, and WorkMate's own message is a WorkMate note.
-  await b.navigate(srv.url); await sleep(1200);
+  await b.navigate(srv.url); for (let i = 0; i < 150 && !(await b.evaluate("typeof state !== 'undefined' && Boolean(state.st)")); i++) await new Promise((r) => setTimeout(r, 100)); // the page has its task list (a fixed wait failed on a busy Mac) await sleep(1200);
   await b.evaluate(`document.querySelector('#sessions .item[data-id]').click()`);
   await until(`!!document.querySelector('.runsum')`);
   check("history: no user bubble holds WorkMate's automatic check", await b.evaluate(`[...document.querySelectorAll('.msg.user')].map((x) => x.textContent)`), ["write the note"]);

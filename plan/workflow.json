@@ -1790,6 +1790,25 @@
         "2026-12-18 start",
         "2026-12-18 done"
       ]
+    },
+    {
+      "id": "ui-collapse-sidebar",
+      "title": "Collapsible task sidebar",
+      "deps": [
+        "ui2-s4-ship"
+      ],
+      "gate": "merge",
+      "steps": [
+        "collapse on wide windows, drawer kept on narrow",
+        "remembered across app restarts",
+        "dot when a hidden task needs you"
+      ],
+      "done_when": "ui-check-collapse, -narrow, -sidebar pass; npm test; deployed",
+      "status": "done",
+      "log": [
+        "2026-12-25 start",
+        "2026-12-25 done"
+      ]
     }
   ],
   "goal_history": [

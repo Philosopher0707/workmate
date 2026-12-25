@@ -30,7 +30,7 @@ const openMenu = async (id) => {
   await click(dots.x + dots.width / 2, dots.y + dots.height / 2); await sleep(200);
 };
 try {
-  await b.navigate(srv.url); await sleep(1500);
+  await b.navigate(srv.url); for (let i = 0; i < 150 && !(await b.evaluate("typeof state !== 'undefined' && Boolean(state.st)")); i++) await new Promise((r) => setTimeout(r, 100)); // the page has its task list (a fixed wait failed on a busy Mac) await sleep(1500);
   await openMenu(ids[1]);
   console.log("menu 'Pin to top':", await hit("pin"));
   const pin = await rect(".menu [data-act=pin]");

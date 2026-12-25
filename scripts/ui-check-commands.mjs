@@ -15,7 +15,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let ok = true;
 const check = (name, got, want) => { const pass = JSON.stringify(got) === JSON.stringify(want); ok &&= pass; console.log(pass ? "ok  " : "FAIL", name, pass ? "" : JSON.stringify(got)); };
 try {
-  await b.navigate(srv.url); await sleep(1500);
+  await b.navigate(srv.url); for (let i = 0; i < 150 && !(await b.evaluate("typeof state !== 'undefined' && Boolean(state.st)")); i++) await new Promise((r) => setTimeout(r, 100)); // the page has its task list (a fixed wait failed on a busy Mac) await sleep(1500);
   await b.evaluate(`(() => { const i = document.querySelector('#input'); i.value = '/co'; i.dispatchEvent(new Event('input', { bubbles: true })); })()`);
   check("hint lists /compact", await b.evaluate(`[...document.querySelectorAll('#cmdhint [data-cmd]')].map(e => e.dataset.cmd)`), ["compact"]);
   await b.evaluate(`document.querySelector('#cmdhint [data-cmd]').click()`);

@@ -1148,3 +1148,14 @@ remove the file a test checks before it runs.
 - 2026-12-24 · An unknown flag was ignored, so asking for help started a daemon beside the running app (stopped after two
   minutes; no task or record was harmed). · Rule now: --help and -h print the usage and start nothing; a preview gets its
   own WORKMATE_HOME. [checked: test/cli-help.test.js]
+
+## A page setting in localStorage is forgotten at every start of the app 2026-12-25
+- 2026-12-25 · Found while building the collapsible sidebar: the desktop app starts its server with `--port 0`, and
+  localStorage belongs to one origin, port included. · Rule now: a page choice that must outlive a restart goes in a
+  cookie (host, any port) or on the server, and its check loads the page from a second server on another port.
+  [checked: scripts/ui-check-collapse.mjs]
+- 2026-12-25 · An element whose `visibility` is being animated back is still hidden on the first frame, so focus() on it
+  does nothing. · Rule now: animate `visibility` only on the way out. [checked: scripts/ui-check-collapse.mjs]
+- 2026-12-25 · Four browser checks failed twice on a Mac at load 25 and passed 24 of 24 at load 10: they slept a fixed time
+  after loading the page. · Rule now: wait for the page's own state (bounded), and before blaming a change run the same
+  check on a clone of main, alternating. [checked: scripts/ui-check-task-menu.mjs]

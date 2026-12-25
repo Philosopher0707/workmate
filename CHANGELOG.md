@@ -2,6 +2,12 @@
 
 All notable changes to WorkMate. Dates are when the release was made.
 
+## Unreleased
+
+### Interface
+- The task sidebar can be hidden and shown (button or ⌘B); the choice is remembered, and a dot shows when a hidden
+  task needs you.
+
 ## 0.4.0 (2026-12-16)
 
 ### Computer use
