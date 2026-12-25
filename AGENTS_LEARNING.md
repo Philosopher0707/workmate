@@ -1173,3 +1173,6 @@ remove the file a test checks before it runs.
   "slow" stub of 2.5 s ended before the turn it had to outlast. · Rule now: a test about order holds the slow side on a
   promise (`after` in test/helpers.js), not on milliseconds; same day, same cause: the
   short Telegram task had 150 ms to be short. [checked: test/background.test.js]
+- 2026-12-25 · CI hung 17 minutes: the fake Claude Code queued a message that came in its last 15 ms and never read the
+  queue again. · Rule now: a fake that queues input drains the queue after its last wait too. "The job was not acquired by
+  Runner" on main is GitHub having no Mac free, not a failing test: rerun it. [checked: test/engines.test.js]
