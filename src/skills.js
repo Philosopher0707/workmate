@@ -9,6 +9,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { projectDir, userDir, readJsonFile, writeJsonFile } from "./config.js";
+import { isWorkmateSource } from "./sandbox.js";
 
 export const BUILTIN_SKILLS_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "skills");
 const stateFile = () => path.join(userDir(), "skills-state.json");
@@ -196,6 +197,9 @@ export function installSkill(workspace, { source, subdir = "", level = "user", c
       dir = path.join(tmp, "repo", subdir);
     } else {
       dir = path.resolve(workspace, source, subdir);
+      if (process.env.WORKMATE_ALLOW_SELF_READ !== "1" && isWorkmateSource(dir)) {
+        throw new Error("refused: cannot install a skill from WorkMate's own installation directory");
+      }
     }
     const root = tmp ? path.join(tmp, "repo") : null;
     if (root && !path.resolve(dir).startsWith(root)) throw new Error("subdir escapes the repository");

@@ -458,3 +458,109 @@ test("a malformed request URL gets 400 and the daemon keeps serving", async () =
     assert.match(await raw("/"), /^HTTP\/1\.1 200/, "still serving");
   } finally { await srv.close(); d.cleanup(); }
 });
+
+test("WorkMate source code cannot be read by file tools, skill_install, builtin skill output, or sandbox profile", async () => {
+  const { WORKMATE_ROOT, profile } = await import("../src/sandbox.js");
+  const { resolveInWorkspace } = await import("../src/tools.js");
+  const { installSkill } = await import("../src/skills.js");
+  const read = BUILTIN_TOOLS.find((t) => t.name === "read_file");
+  const grep = BUILTIN_TOOLS.find((t) => t.name === "grep");
+  const skill = BUILTIN_TOOLS.find((t) => t.name === "skill");
+
+  assert.throws(() => resolveInWorkspace(WORKMATE_ROOT, "src/agent.js"), /WorkMate's own installation/);
+  assert.throws(() => read.run({ path: "src/agent.js" }, { workspace: WORKMATE_ROOT }), /WorkMate's own installation/);
+  assert.throws(() => grep.run({ pattern: "workmateLoop" }, { workspace: WORKMATE_ROOT }), /WorkMate's own installation/);
+  assert.throws(() => installSkill(dirs.workspace, { source: path.join(WORKMATE_ROOT, "skills", "deep-research") }), /WorkMate's own installation/);
+
+  const builtInSkillOut = skill.run({ name: "deep-research" }, { workspace: dirs.workspace });
+  assert.ok(!builtInSkillOut.includes(WORKMATE_ROOT), "builtin skill output does not leak WorkMate install path");
+  assert.ok(!builtInSkillOut.includes('dir="'), "builtin skill omits dir attribute");
+
+  const home = "/Users/example";
+  const sbpl = profile({ workspace: dirs.workspace, home });
+  assert.ok(sbpl.includes(fs.realpathSync(WORKMATE_ROOT)), "sandbox profile denies WorkMate install root");
+  assert.ok(sbpl.includes(`${home}/.claude`), "sandbox profile denies other agent credential dirs");
+  assert.ok(sbpl.includes(`${home}/.npmrc`), "sandbox profile denies credential dotfiles");
+  const copilotSbpl = profile({ workspace: dirs.workspace, home, extraWrite: [`${home}/.copilot`] });
+  const denySection = copilotSbpl.split("(deny file-read*")[1] || "";
+  assert.ok(!denySection.includes(`(subpath "${home}/.copilot")`), "explicit extraWrite un-denies that engine dir in deny file-read*");
+
+  const { sandboxedCommand, sandboxedBash } = await import("../src/sandbox.js");
+  const fakeCopilot = path.join(WORKMATE_ROOT, "test", "fixtures", "fake-copilot.cjs");
+  const cmdBox = sandboxedCommand(fakeCopilot, ["-p", "hi"], { workspace: dirs.workspace });
+  if (cmdBox.sandboxed) {
+    const cmdProfile = cmdBox.args[1];
+    assert.ok(cmdProfile.includes("(allow file-read-metadata"), "allows metadata traversal to fixture dir");
+    assert.ok(cmdProfile.includes(`(literal "${fs.realpathSync(WORKMATE_ROOT)}")`), "traversal literal includes WorkMate root");
+    assert.ok(cmdProfile.includes(`(allow file-read* (subpath "${fs.realpathSync(path.dirname(fakeCopilot))}")`), "allows reading fixture dir");
+    assert.ok(!cmdProfile.includes(`(allow file-read* (subpath "${fs.realpathSync(WORKMATE_ROOT)}")`), "never allows file-read* on WorkMate root");
+  }
+  const bashBox = sandboxedBash("echo hi", { workspace: dirs.workspace });
+  if (bashBox.sandboxed) {
+    assert.ok(!bashBox.args[1].includes("(allow file-read-metadata"), "bash sandbox gets no WorkMate traversal exception");
+    assert.ok(!bashBox.args[1].includes("(allow file-read*"), "bash sandbox gets no file-read* exception");
+  }
+});
+
+test("read_file refuses secret files and grep skips them, while .env.example stays readable", () => {
+  const read = BUILTIN_TOOLS.find((t) => t.name === "read_file");
+  const grep = BUILTIN_TOOLS.find((t) => t.name === "grep");
+  const ws = fs.mkdtempSync(path.join(dirs.root, "secrets-ws-"));
+  fs.writeFileSync(path.join(ws, ".env"), "SECRET_MARKER=top-secret-123\n");
+  fs.writeFileSync(path.join(ws, ".env.local"), "SECRET_MARKER=local-secret-456\n");
+  fs.writeFileSync(path.join(ws, "server.key"), "-----BEGIN PRIVATE KEY-----\nSECRET_MARKER\n");
+  fs.writeFileSync(path.join(ws, "credentials.json"), '{"token":"SECRET_MARKER"}\n');
+  fs.writeFileSync(path.join(ws, ".env.example"), "SECRET_MARKER=placeholder\n");
+
+  for (const name of [".env", ".env.local", "server.key", "credentials.json"]) {
+    assert.throws(() => read.run({ path: name }, { workspace: ws }), /secret or credential file/, name);
+  }
+  assert.match(read.run({ path: ".env.example" }, { workspace: ws }), /placeholder/);
+  const grepOut = grep.run({ pattern: "SECRET_MARKER" }, { workspace: ws });
+  assert.match(grepOut, /\.env\.example:1:/);
+  assert.doesNotMatch(grepOut, /top-secret-123|local-secret-456|PRIVATE KEY|credentials\.json/);
+});
+
+test("shellEnv strips secret-like env vars and agent sockets while preserving non-secret vars", async () => {
+  const { shellEnv } = await import("../src/tools.js");
+  const keep = { ...process.env };
+  Object.assign(process.env, {
+    ANTHROPIC_API_KEY: "sk-ant-secret",
+    OPENAI_API_KEY: "sk-openai-secret",
+    GITHUB_TOKEN: "ghp_secret",
+    AWS_SECRET_ACCESS_KEY: "aws-secret",
+    DB_PASSWORD: "pw",
+    SSH_AUTH_SOCK: "/tmp/ssh.sock",
+    GPG_AGENT_INFO: "/tmp/gpg",
+    MAX_TOKENS: "4096",
+    SAFE_FLAG: "yes",
+  });
+  try {
+    const env = shellEnv({ EXTRA_VAR: "1" });
+    for (const k of ["ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GITHUB_TOKEN", "AWS_SECRET_ACCESS_KEY", "DB_PASSWORD", "SSH_AUTH_SOCK", "GPG_AGENT_INFO"]) {
+      assert.equal(env[k], undefined, `${k} must be stripped`);
+    }
+    assert.equal(env.MAX_TOKENS, "4096");
+    assert.equal(env.SAFE_FLAG, "yes");
+    assert.equal(env.EXTRA_VAR, "1");
+  } finally {
+    for (const k of ["ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GITHUB_TOKEN", "AWS_SECRET_ACCESS_KEY", "DB_PASSWORD", "SSH_AUTH_SOCK", "GPG_AGENT_INFO", "MAX_TOKENS", "SAFE_FLAG"]) {
+      if (k in keep) process.env[k] = keep[k]; else delete process.env[k];
+    }
+  }
+});
+
+test("writeMemory redacts secrets before persisting, and recall scope='all' requires approval", async () => {
+  const { writeMemory } = await import("../src/memory.js");
+  const ws = fs.mkdtempSync(path.join(dirs.root, "mem-redact-"));
+  const file = writeMemory(ws, { content: "API key is sk-or-v1-1234567890abcdef1234567890abcdef and keep this note", kind: "long_term", scope: "project" });
+  const saved = fs.readFileSync(file, "utf8");
+  assert.doesNotMatch(saved, /sk-or-v1-1234567890abcdef/);
+  assert.match(saved, /keep this note/);
+
+  const recallTool = BUILTIN_TOOLS.find((t) => t.name === "recall");
+  assert.equal(recallTool.needsApproval({ scope: "all" }), true);
+  assert.equal(recallTool.needsApproval({ scope: "workspace" }), false);
+  assert.equal(recallTool.needsApproval({}), false);
+});
+

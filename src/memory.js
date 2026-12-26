@@ -58,22 +58,23 @@ export function loadMemory(workspace, now = new Date()) {
   return sections;
 }
 
-/** Write to memory. Daily entries are always appended with a time stamp. */
+/** Write to memory. Daily entries are always appended with a time stamp. Secrets are always redacted before saving. */
 export function writeMemory(workspace, { scope = "project", kind = "daily", content, mode = "append" }, now = new Date()) {
   if (typeof content !== "string" || !content.trim()) throw new Error("content must be a non-empty string");
   if (!["project", "user"].includes(scope)) throw new Error(`unknown scope: ${scope}`);
   if (!["long_term", "daily"].includes(kind)) throw new Error(`unknown kind: ${kind}`);
+  const clean = redactSecrets(content.trim());
   const dir = memoryDir(scope, workspace);
   fs.mkdirSync(dir, { recursive: true });
   const file = path.join(dir, kind === "long_term" ? "MEMORY.md" : `${dayStamp(now)}.md`);
   if (kind === "daily") {
     const time = now.toTimeString().slice(0, 5);
     const header = fs.existsSync(file) ? "" : `# ${dayStamp(now)}\n`;
-    fs.appendFileSync(file, `${header}\n## ${time}\n${content.trim()}\n`);
+    fs.appendFileSync(file, `${header}\n## ${time}\n${clean}\n`);
   } else if (mode === "replace") {
-    fs.writeFileSync(file, content.trim() + "\n");
+    fs.writeFileSync(file, clean + "\n");
   } else {
-    fs.appendFileSync(file, (fs.existsSync(file) ? "\n" : "") + content.trim() + "\n");
+    fs.appendFileSync(file, (fs.existsSync(file) ? "\n" : "") + clean + "\n");
   }
   return file;
 }

@@ -3,7 +3,7 @@
 import { streamChat } from "./llm.js";
 import { buildSystemPromptParts } from "./prompt.js";
 import { compactSession, contextSize, COMPACT_TRIGGER } from "./compact.js";
-import { contextBudget, learnModelWindows, DEFAULT_CONTEXT_CHARS } from "./context.js";
+import { contextBudget, learnModelWindows, DEFAULT_CONTEXT_CHARS, CHARS_PER_TOKEN, calibrateCharsPerToken } from "./context.js";
 import { missingClaims } from "./claims.js";
 import { screenUntrusted, injectionNote } from "./injection.js";
 import { BUILTIN_TOOLS, ToolError, toSchema, describeError } from "./tools.js";
@@ -291,6 +291,14 @@ export function retryText({ attempt, reason, kind, host, code, status }) {
   return `The model's reply broke off (${r}); retrying (${attempt})…`;
 }
 
+/** True when a provider error indicates the prompt exceeded the model's context window. */
+export function isContextOverflowError(err) {
+  if (!err) return false;
+  const status = err.status ?? err.cause?.status;
+  if (status !== undefined && status !== 400 && status !== 413) return false;
+  return /context.?length|maximum context|too many tokens|context window|prompt is too long|exceeds.*context|input is too long|request too large|token limit/i.test(String(err.message || ""));
+}
+
 /** How many messages a context step replaced (each step returns the same object for a message it left alone). */
 const changedCount = (before, after) => before.reduce((n, m, i) => n + (m !== after[i] ? 1 : 0), 0);
 
@@ -423,6 +431,8 @@ async function workmateLoop(o) {
   // The model's context window sets the budget (context.js); the list is read at most every few hours, waited on briefly.
   if (depth === 0) await Promise.race([learnModelWindows(config), new Promise((r) => setTimeout(r, 2000).unref())]);
   let compactions = 0;
+  let charsPerToken = CHARS_PER_TOKEN;
+  let overflowCeiling = null;
   // on: set once untrusted web or connector content has entered this run. acked: the person approved a shell command that
   // carried the warning, so later ones in this run are not held back by it (Auto-approve stops asking again; owner
   // 2026-11-26: "allowed once, on Auto-approve, still asked every time"). Content flagged as instruction-like re-arms it.
@@ -433,57 +443,98 @@ async function workmateLoop(o) {
   for (let turn = 1; turn <= config.maxTurns; turn++) {
     if (deferOn) refreshTools(); // tools loaded by tool_search last turn are offered now
     if (signal?.aborted) return "aborted";
-    // Past 60% of the context budget the older turns are summarized (twice at most per message, so it cannot loop).
+    const built = buildSystemPromptParts({ workspace, mode, config, style: session.style || config.outputStyle, extraToolNames: extraTools.map((t) => t.name), deferredTools: deferOn, subagent: depth > 0, unattended: depth === 0 && !ask });
+    const system = built.text;
+    // Past 60% of the context budget (including system prompt) the older turns are summarized (twice at most per message, so it cannot loop).
     const model = modelChain(config)[0] || config.model;
-    const budget = contextBudget(config, model);
-    if (depth === 0 && compactions < 2 && contextSize(session.messages) > budget * COMPACT_TRIGGER) {
-      compactions++;
+    const rawBudget = contextBudget(config, model, { charsPerToken });
+    const budget = overflowCeiling ? Math.min(rawBudget, overflowCeiling) : rawBudget;
+    if (depth === 0 && compactions < 2 && (system.length + contextSize(session.messages)) > budget * COMPACT_TRIGGER) {
       try {
         const r = await compactSession(session, { chat, config, signal });
-        if (r) { persist(); emit({ type: "notice", message: `Long conversation: ${r.replaced} earlier messages were summarized to save context (${Math.round(r.before / 1000)}k → ${Math.round(r.after / 1000)}k characters). The originals are archived.` }); }
+        if (r) {
+          compactions++;
+          if (r.usage) emit({ type: "usage", turn, ...r.usage, chosen: r.model || model });
+          persist();
+          emit({ type: "notice", message: `Long conversation: ${r.replaced} earlier messages were summarized to save context (${Math.round(r.before / 1000)}k → ${Math.round(r.after / 1000)}k characters). The originals are archived.` });
+        }
       } catch (err) {
         if (signal?.aborted) return "aborted";
         emit({ type: "diagnostic", kind: "compact_failed", message: String(err.message).slice(0, 200) }); // fitContext still applies
       }
     }
-    const built = buildSystemPromptParts({ workspace, mode, config, style: session.style || config.outputStyle, extraToolNames: extraTools.map((t) => t.name), deferredTools: deferOn, subagent: depth > 0, unattended: depth === 0 && !ask });
-    const system = built.text;
     // On the last allowed turn, ask for an answer instead of more tool calls, so a budget
     // stop still yields what was found.
     const last = (turn === config.maxTurns && turn > 1) || stuckFinal;
+    const pack = (limit) => {
+      const withImages = withRecentImages(session.messages);
+      const validArgs = withValidToolArgs(withImages);
+      const history = fitContext(validArgs, Math.max(8000, limit - system.length));
+      const sentChars = system.length + history.reduce((n, m) => n + sizeOf(m), 0);
+      return { withImages, validArgs, history, sentChars };
+    };
     // What this call carries, as the page shows it: the request itself is built from exactly these pieces.
-    const withImages = withRecentImages(session.messages);
-    const validArgs = withValidToolArgs(withImages);
-    const history = fitContext(validArgs, budget);
+    let packed = pack(budget);
     emit({ type: "turn", n: turn, max: config.maxTurns, model, ...(last ? { last: true } : {}) });
-    emit({ type: "context", turn, model, system: built.sections, memory: built.memory, skills: built.skills, tools: [...offered], deferred: [...deferred.keys()].filter((n) => !loaded.has(n)), messages: history.length + 1, omitted: changedCount(validArgs, history), imagesDropped: changedCount(session.messages, withImages), chars: system.length + history.reduce((n, m) => n + sizeOf(m), 0), budget });
+    emit({ type: "context", turn, model, system: built.sections, memory: built.memory, skills: built.skills, tools: [...offered], deferred: [...deferred.keys()].filter((n) => !loaded.has(n)), messages: packed.history.length + 1, omitted: changedCount(packed.validArgs, packed.history), imagesDropped: changedCount(session.messages, packed.withImages), chars: packed.sentChars, budget });
     if (depth === 0) session.lastPrompt = { at: new Date().toISOString(), turn, model, mode, system, sections: built.sections, memory: built.memory, skills: built.skills, tools: [...offered], deferred: [...deferred.keys()].filter((n) => !loaded.has(n)) };
     // Over the task's spend limit: the person is asked to continue; otherwise the run ends here (src/run.js).
     if (spend && !(await spend.allow())) return "budget";
+    const sendChat = (history) => chatWithFallback(chat, config, {
+      cacheUpto: built.stableChars,
+      messages: [{ role: "system", content: system }, ...forModel(history), ...(last ? [{ role: "user", content: stuckFinal ? STUCK_TURN_NOTE : FINAL_TURN_NOTE }] : [])],
+      tools: schemas,
+      toolChoice: last ? "none" : undefined,
+      signal,
+      onDelta: (delta) => emit({ type: "text", delta }),
+      onRetry: (r) => emit({ type: "notice", message: retryText(r) }),
+    }, {
+      onSwitch: ({ from, to, kind, message }) => {
+        emit({ type: "notice", message });
+        emit({ type: "diagnostic", kind: "model_switch", from, to, reason: kind });
+      },
+    });
     let reply;
     try {
-      reply = await chatWithFallback(chat, config, {
-        cacheUpto: built.stableChars,
-        messages: [{ role: "system", content: system }, ...forModel(history), ...(last ? [{ role: "user", content: stuckFinal ? STUCK_TURN_NOTE : FINAL_TURN_NOTE }] : [])],
-        tools: schemas,
-        toolChoice: last ? "none" : undefined,
-        signal,
-        onDelta: (delta) => emit({ type: "text", delta }),
-        onRetry: (r) => emit({ type: "notice", message: retryText(r) }),
-      }, {
-        onSwitch: ({ from, to, kind, message }) => {
-          emit({ type: "notice", message });
-          emit({ type: "diagnostic", kind: "model_switch", from, to, reason: kind });
-        },
-      });
+      reply = await sendChat(packed.history);
     } catch (err) {
       if (signal?.aborted) return "aborted";
-      emit({ type: "error", message: err.message });
-      persist();
-      return "error";
+      if (isContextOverflowError(err)) {
+        emit({ type: "diagnostic", kind: "context_overflow", message: String(err.message).slice(0, 200) });
+        emit({ type: "notice", message: "Prompt exceeded the model's context window; compacting and trimming older history to retry once…" });
+        if (depth === 0) {
+          try {
+            const r = await compactSession(session, { chat, config, signal, keep: 1 });
+            if (r) {
+              compactions++;
+              if (r.usage) emit({ type: "usage", turn, ...r.usage, chosen: r.model || model });
+              persist();
+            }
+          } catch { /* fitContext with tightened ceiling still applies */ }
+        }
+        overflowCeiling = Math.max(16000, Math.floor(packed.sentChars * 0.55));
+        packed = pack(Math.min(budget, overflowCeiling));
+        try {
+          reply = await sendChat(packed.history);
+        } catch (retryErr) {
+          if (signal?.aborted) return "aborted";
+          emit({ type: "error", message: retryErr.message });
+          persist();
+          return "error";
+        }
+      } else {
+        emit({ type: "error", message: err.message });
+        persist();
+        return "error";
+      }
     }
 
-    if (reply.usage) emit({ type: "usage", turn, ...reply.usage, chosen: reply.model });
+    if (reply.usage) {
+      emit({ type: "usage", turn, ...reply.usage, chosen: reply.model });
+      if (reply.usage.input > 0 && packed.sentChars > 0) {
+        charsPerToken = calibrateCharsPerToken(charsPerToken, packed.sentChars, reply.usage.input);
+      }
+    }
     if (last) {
       // Tool calls on the final turn are not run; keep only the text.
       session.messages.push({ role: "assistant", content: reply.content || "" });
@@ -503,7 +554,8 @@ async function workmateLoop(o) {
 
     if (!reply.toolCalls.length) {
       // Claim check: files the answer says it wrote must exist. One automatic correction per message.
-      if (depth === 0 && mode === "agent" && !claimChecked) {
+      // Skip when the next turn would be the tool-less final turn (turn === maxTurns - 1).
+      if (depth === 0 && mode === "agent" && !claimChecked && turn < config.maxTurns - 1) {
         const missing = missingClaims(reply.content, workspace);
         if (missing.length) {
           claimChecked = true;

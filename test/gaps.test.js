@@ -251,13 +251,13 @@ test("old tool output is elided to fit the context budget; recent messages and p
   assert.equal(msgs[2].content, big, "the stored history is not changed");
   assert.strictEqual(fitContext(msgs.slice(0, 3), 1e6).length, 3);
 
-  // Through the real loop: the request carries the elided history.
-  const stub = await stubModel([{ content: "ok" }]);
+  // Through the real loop: when compaction cannot run (e.g. compaction call fails), fitContext still elides old tool outputs.
+  const stub = await stubModel([{ status: 400, body: '{"error":{"message":"bad request"}}' }, { content: "ok" }]);
   try {
     const session = createSession(dirs.workspace);
     session.messages.push(...msgs);
     await runTurn({ session, text: "next", mode: "ask", config: { ...testConfig(stub.apiBase), contextChars: 20000 } });
-    assert.match(JSON.stringify(stub.requests[0].body.messages), /older tool output omitted/);
+    assert.match(JSON.stringify(stub.requests[1].body.messages), /older tool output omitted/);
   } finally { await stub.close(); }
 });
 

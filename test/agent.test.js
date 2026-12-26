@@ -255,3 +255,73 @@ test("fitContext and summarizeToolBreadcrumb: hierarchical compaction preserves 
   const fitted = fitContext(msgs, 500);
   assert.match(fitted[2].content, /older tool output omitted/);
 });
+
+test("cutIndex and compactSession handle single-user-turn agentic loops without splitting tool pairs", async () => {
+  const { cutIndex, compactSession } = await import("../src/compact.js");
+  const msgs = [{ role: "user", content: "Do a long multi-step refactor" }];
+  for (let i = 0; i < 6; i++) {
+    msgs.push({ role: "assistant", content: "", tool_calls: [{ id: `c${i}`, type: "function", function: { name: "read_file", arguments: `{"path":"f${i}.js"}` } }] });
+    msgs.push({ role: "tool", tool_call_id: `c${i}`, content: `file ${i}: ` + "x".repeat(1800) });
+  }
+  const cut = cutIndex(msgs);
+  assert.ok(cut > 0, "finds a fallback assistant-turn cut even with a single user turn");
+  assert.equal(msgs[cut].role, "assistant", "cut lands on an assistant turn boundary, never orphaned tool result");
+
+  const session = createSession(dirs.workspace);
+  session.messages = msgs;
+  const fakeChat = async () => ({ content: "## Goal\nRefactor the modules cleanly.\n## Done\nRead f0.js through f5.js and verified all imports.", usage: { input: 100, output: 30 }, model: "test-model" });
+  const r = await compactSession(session, { chat: fakeChat, config: { model: "test-model" } });
+  assert.ok(r && r.replaced === cut);
+  assert.deepEqual(r.usage, { input: 100, output: 30 });
+  assert.equal(session.compactions.length, 1);
+  assert.equal(session.messages[0].compacted, true);
+  assert.equal(session.messages[1].role, "assistant", "tail starts cleanly on assistant turn");
+});
+
+test("calibrateCharsPerToken adapts live budget from prompt token usage and stays clamped", async () => {
+  const { calibrateCharsPerToken, contextBudget, CHARS_PER_TOKEN } = await import("../src/context.js");
+  // Suppose 10,000 chars took 5,000 tokens (2.0 chars/token, denser than default 3.5)
+  const next = calibrateCharsPerToken(CHARS_PER_TOKEN, 10000, 5000);
+  assert.ok(next < CHARS_PER_TOKEN && next >= 1.2, `expected downward adaptation, got ${next}`);
+  // Extreme inputs clamp cleanly to [1.2, 4.2]
+  assert.ok(calibrateCharsPerToken(1.2, 1000, 10000) >= 1.2);
+  assert.ok(calibrateCharsPerToken(4.2, 100000, 100) <= 4.2);
+  const bDefault = contextBudget({ model: "anthropic/claude-sonnet-4" }, "anthropic/claude-sonnet-4");
+  const bDense = contextBudget({ model: "anthropic/claude-sonnet-4" }, "anthropic/claude-sonnet-4", { charsPerToken: 2.0 });
+  assert.ok(bDense < bDefault, "denser tokenization shrinks character budget");
+});
+
+test("context overflow HTTP 400 triggers emergency trim and single retry to completion", async () => {
+  const { isContextOverflowError } = await import("../src/agent.js");
+  assert.equal(isContextOverflowError(Object.assign(new Error("This model's maximum context length is 8192 tokens"), { status: 400 })), true);
+  assert.equal(isContextOverflowError(Object.assign(new Error("Invalid tool schema"), { status: 400 })), false);
+
+  let calls = 0;
+  const r = await run(() => {
+    calls++;
+    if (calls === 1) return { status: 400, body: '{"error":{"message":"This model\'s maximum context length is 8192 tokens, however your messages resulted in 9500 tokens."}}' };
+    return { content: "Recovered after trimming context." };
+  });
+  assert.equal(r.outcome, "completed");
+  assert.equal(calls, 2);
+  assert.ok(r.events.some((e) => e.type === "diagnostic" && e.kind === "context_overflow"));
+  assert.equal(r.session.messages.at(-1).content, "Recovered after trimming context.");
+});
+
+test("claim_check does not fire on turn === maxTurns - 1 (avoiding tool-less final turn deadlock)", async () => {
+  // On maxTurns=2, turn 1 is maxTurns - 1: next turn would have tool_choice="none", so claim_check is skipped.
+  const r2 = await run([{ content: "I wrote missing-claim.md for you." }], { config: { maxTurns: 2 } });
+  assert.equal(r2.outcome, "completed");
+  assert.equal(r2.requests.length, 1);
+  assert.ok(!r2.events.some((e) => e.type === "diagnostic" && e.kind === "unverified_claim"));
+
+  // On maxTurns=4, turn 1 has room for a real tool turn, so claim_check still fires.
+  const r4 = await run([
+    { content: "I wrote missing-claim.md for you." },
+    { content: "Correction: I did not actually write missing-claim.md." },
+  ], { config: { maxTurns: 4 } });
+  assert.equal(r4.outcome, "completed");
+  assert.equal(r4.requests.length, 2);
+  assert.ok(r4.events.some((e) => e.type === "diagnostic" && e.kind === "unverified_claim"));
+});
+
