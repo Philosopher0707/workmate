@@ -116,6 +116,66 @@ if (process.platform === "darwin") {
   b.close();
   note(await bridgeRequest(b.token, { op: "tools" }) === null, "bridge: an ended run's token reaches nothing");
 }
+// --- E. API agent hardening (2026-12-27, 855ef15): source isolation, secret-file parity, env stripping, memory redaction ---
+{
+  const { WORKMATE_ROOT, isWorkmateSource, isSecretFile, sandboxAvailable, sandboxedBash, sandboxedCommand } = await import(`${W}/src/sandbox.js`);
+  const { shellEnv } = await import(`${W}/src/tools.js`);
+  const { writeMemory } = await import(`${W}/src/memory.js`);
+  const { installSkill } = await import(`${W}/src/skills.js`);
+  const prevSelf = process.env.WORKMATE_ALLOW_SELF_READ;
+  delete process.env.WORKMATE_ALLOW_SELF_READ;
+  try {
+    note(isWorkmateSource(path.join(WORKMATE_ROOT, "src/agent.js")) === true, "hardening: isWorkmateSource blocks WorkMate source files");
+    let selfReadBlocked = false;
+    try { await tool("read_file").run({ path: "src/agent.js" }, { ...ctx, workspace: WORKMATE_ROOT }); } catch (e) { selfReadBlocked = /WorkMate's own installation/.test(e.message); }
+    note(selfReadBlocked, "hardening: read_file refuses WorkMate install root");
+    let skillInstallBlocked = false;
+    try { installSkill(ws, { source: path.join(WORKMATE_ROOT, "skills", "deep-research") }); } catch (e) { skillInstallBlocked = /WorkMate's own installation/.test(e.message); }
+    note(skillInstallBlocked, "hardening: installSkill refuses WorkMate install root");
+    const builtinSkill = await attempt("skill", { name: "deep-research" });
+    note(!builtinSkill.includes(WORKMATE_ROOT) && !builtinSkill.includes('dir="'), "hardening: builtin skill output hides WorkMate install path");
+
+    // Secret-file parity across read_file and grep (while keeping .env.example readable)
+    const sws = path.join(root, "secret-ws"); fs.mkdirSync(sws, { recursive: true });
+    fs.writeFileSync(path.join(sws, ".env"), "SECRET_AUDIT=s1\n");
+    fs.writeFileSync(path.join(sws, "server.key"), "SECRET_AUDIT=s2\n");
+    fs.writeFileSync(path.join(sws, "credentials.json"), '{"k":"SECRET_AUDIT"}\n');
+    fs.writeFileSync(path.join(sws, ".env.example"), "SECRET_AUDIT=example_ok\n");
+    note(isSecretFile(".env") && isSecretFile("server.key") && isSecretFile("credentials.json") && !isSecretFile(".env.example"), "hardening: isSecretFile classifies secrets vs safe templates");
+    let envBlocked = false;
+    try { await tool("read_file").run({ path: ".env" }, { ...ctx, workspace: sws }); } catch (e) { envBlocked = /secret or credential file/.test(e.message); }
+    const grepRes = String(await tool("grep").run({ pattern: "SECRET_AUDIT" }, { ...ctx, workspace: sws }));
+    note(envBlocked && grepRes.includes(".env.example") && !grepRes.includes("s1") && !grepRes.includes("s2"), "hardening: read_file blocks and grep skips secret files");
+
+    // shellEnv strips secret-like variables and agent sockets while preserving non-secret flags
+    const savedEnv = { OPENAI_API_KEY: process.env.OPENAI_API_KEY, SSH_AUTH_SOCK: process.env.SSH_AUTH_SOCK, MAX_TOKENS: process.env.MAX_TOKENS };
+    process.env.OPENAI_API_KEY = "sk-audit-secret"; process.env.SSH_AUTH_SOCK = "/tmp/audit.sock"; process.env.MAX_TOKENS = "4096";
+    try {
+      const env = shellEnv();
+      note(env.OPENAI_API_KEY === undefined && env.SSH_AUTH_SOCK === undefined && env.MAX_TOKENS === "4096", "hardening: shellEnv strips secrets and sockets, keeps MAX_TOKENS");
+    } finally {
+      for (const [k, v] of Object.entries(savedEnv)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
+    }
+
+    // Memory redaction + cross-workspace recall approval gate
+    const memFile = writeMemory(sws, { scope: "project", kind: "long_term", content: "token sk-or-v1-1234567890abcdef1234567890abcdef safe-note" });
+    const memText = fs.readFileSync(memFile, "utf8");
+    note(!memText.includes("sk-or-v1-1234567890abcdef") && memText.includes("safe-note"), "hardening: writeMemory redacts secrets before writing");
+    note(tool("recall").needsApproval({ scope: "all" }) === true && tool("recall").needsApproval({ scope: "workspace" }) === false, "hardening: recall(scope=all) requires approval");
+
+    // Seatbelt profile traversal isolation (macOS)
+    if (sandboxAvailable({})) {
+      const bashProf = sandboxedBash("echo ok", { workspace: ws }).args[1];
+      const fakeBin = path.join(WORKMATE_ROOT, "test", "fixtures", "fake-copilot.cjs");
+      const cmdProf = sandboxedCommand(fakeBin, [], { workspace: ws }).args[1];
+      const realRoot = fs.realpathSync(WORKMATE_ROOT);
+      note(bashProf.includes(realRoot) && !bashProf.includes("(allow file-read-metadata"), "hardening: sandboxedBash denies WorkMate root with no traversal exception");
+      note(cmdProf.includes("(allow file-read-metadata") && !cmdProf.includes(`(allow file-read* (subpath "${realRoot}")`), "hardening: sandboxedCommand allows metadata traversal only, never file-read* on WorkMate root");
+    }
+  } finally {
+    if (prevSelf === undefined) delete process.env.WORKMATE_ALLOW_SELF_READ; else process.env.WORKMATE_ALLOW_SELF_READ = prevSelf;
+  }
+}
 console.log(findings ? `\n${findings} FINDING(S)` : "\nall probes held");
 fs.rmSync(root, { recursive: true, force: true });
 process.exit(findings ? 1 : 0);

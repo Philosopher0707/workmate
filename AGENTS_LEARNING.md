@@ -1194,3 +1194,21 @@ remove the file a test checks before it runs.
 - 2026-12-25 · CI failed on the key-leak test only on the branch `fix/choice-leak`: it counted the word "leak" in the whole
   environment, where GitHub puts the branch's name. · Rule now: look for the planted values, never for a word that can
   come from outside. [checked: test/security.test.js]
+
+## API agent hardening: Seatbelt traversal, secret-file parity, live context calibration & overflow recovery 2026-12-27
+- 2026-12-27 · Denying `WORKMATE_ROOT` with `(deny file-read* ...)` in `src/sandbox.js` broke all 6 Copilot tests even
+  with `(allow file-read* .../test/fixtures)`: in macOS Seatbelt, `deny file-read*` blocks `file-read-metadata`
+  (`lstat`/`realpath`) on ancestor directories, so `node` exited `EPERM` before loading `test/fixtures/fake-copilot.cjs`.
+  · Rule now: `profile()` grants `(allow file-read-metadata (literal ...))` only for ancestors of explicit `allowRead`
+  dirs (used by `sandboxedCommand()`), never `file-read*` on `WORKMATE_ROOT`, and `sandboxedBash()` gets zero traversal
+  exceptions. [checked: test/security.test.js, test/engines.test.js, scripts/audit-inproc.mjs]
+- 2026-12-27 · Secret-file, env, and memory boundaries must match the OS sandbox: `isSecretFile()` blocks `.env`, keys,
+  and credential files in both `read_file` and `grep` (while keeping `.env.example/.sample/.template/.dist/.schema`
+  readable); `shellEnv()` strips secret-like vars and agent sockets; `writeMemory()` redacts secrets before writing;
+  `recall({ scope: "all" })` requires approval. [checked: test/security.test.js, scripts/audit-inproc.mjs]
+- 2026-12-27 · Static `CHARS_PER_TOKEN = 3.5` and user-turn-only compaction failed on dense/non-Latin scripts and long
+  single-user-turn agentic loops, while `claim_check` on `maxTurns - 1` deadlocked into a tool-less final turn. · Rule
+  now: `calibrateCharsPerToken()` adapts via clamped EMA `[1.2, 4.2]`, `cutIndex()` falls back to safe assistant-turn
+  boundaries without splitting tool pairs, `isContextOverflowError()` triggers emergency `keep: 1` compaction + `0.55x`
+  ceiling single retry, and `claim_check` skips `maxTurns - 1`. Automated gate: `npm run verify:hardening` (see
+  `advanced_learning.md`). [checked: test/agent.test.js, test/gaps.test.js, scripts/verify-hardening.mjs]

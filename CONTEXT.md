@@ -1,8 +1,33 @@
-# Current state (2026-11-16, v0.3.0, `main`)
+# Current state (2026-12-30, v0.4.0, `main` @ `855ef15`)
 
 The rounds before this rewrite (2026-11-09 … 2026-11-16) are in `knowledge/rounds-2026-11.md`; the dated record is
-`knowledge/history-2026-11.md`; lessons with evidence are in `AGENTS_LEARNING.md`; the work plan is
-`plan/workflow.json` (`python3 scripts/workflow.py next`).
+`knowledge/history-2026-11.md`; lessons with evidence are in `AGENTS_LEARNING.md` and `advanced_learning.md`; the work
+plan is `plan/workflow.json` (`python3 scripts/workflow.py next`).
+
+## API agent hardening & automated verification gate (2026-12-27 … 2026-12-30, `855ef15`, deployed)
+
+Hardened the built-in API agent loop, sandbox, and memory boundaries (`855ef15`, deployed to
+`desktop/dist/WorkMate.app/Contents/Resources/app/workmate` via `scripts/deploy-local.sh`, backup in
+`desktop/dist/backup-2026-12-26/`):
+- **Source & credential isolation (`src/sandbox.js`, `src/tools.js`, `src/skills.js`)**: `WORKMATE_ROOT` /
+  `isWorkmateSource()` blocks `read_file`, `grep`, `installSkill`, built-in `skill` dir leaks, and OS Seatbelt reads
+  (opt-in `WORKMATE_ALLOW_SELF_READ=1`). Seatbelt grants ancestor-only `file-read-metadata` traversal for
+  `sandboxedCommand()` executables (e.g. `test/fixtures/fake-copilot.cjs`) while keeping `file-read-data` blocked and
+  giving `sandboxedBash()` zero traversal exceptions. `extraWrite` auto-unhides its matching `DENY_HOME` dir.
+- **Secret parity & memory safety (`src/sandbox.js`, `src/tools.js`, `src/memory.js`)**: single `isSecretFile()`
+  predicate enforced by `read_file` and `grep` (allowing `.env.example/.sample/.template/.dist/.schema`); `shellEnv()`
+  strips secret-like vars and agent sockets while preserving `MAX_TOKENS`; `writeMemory()` redacts secrets before disk
+  write; `recall({ scope: "all" })` requires approval.
+- **Live context calibration, single-turn compaction & overflow recovery (`src/context.js`, `src/compact.js`,
+  `src/agent.js`)**: `calibrateCharsPerToken()` adapts `charsPerToken` via clamped EMA `[1.2, 4.2]`; `cutIndex()` falls
+  back to safe assistant-turn boundaries without splitting tool pairs; `compactSession()` sizes transcripts to 85% of
+  context budget and emits usage; `isContextOverflowError()` triggers emergency `keep: 1` compaction + `0.55x` ceiling
+  single retry; `claim_check` skips on `turn === maxTurns - 1` to avoid tool-less final-turn deadlock.
+- **Automated verification & living docs (2026-12-30)**: added Section E probes to `scripts/audit-inproc.mjs`, created
+  `scripts/verify-hardening.mjs` (`npm run verify:hardening`, plus `--full` and non-destructive `--mutation` flags),
+  and documented all invariants and root causes in `advanced_learning.md` and `AGENTS_LEARNING.md`.
+- **Checks**: `npm test` (493 tests), `npm run verify:hardening`, `node scripts/verify-hardening.mjs --full --mutation`,
+  `node scripts/audit-inproc.mjs`.
 
 ## Automations have backup agents (2026-12-25)
 

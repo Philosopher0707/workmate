@@ -34,6 +34,7 @@
     "desktop": "npm --prefix desktop start",
     "package:mac": "npm --prefix desktop run package && npm --prefix desktop run verify",
     "audit:security": "node scripts/audit-http.mjs && node scripts/audit-inproc.mjs && node scripts/audit-xss.mjs && node scripts/audit-approval.mjs && node --test test/security.test.js",
+    "verify:hardening": "node scripts/verify-hardening.mjs",
     "eval": "node scripts/eval.mjs",
     "check:versions": "node scripts/check-versions.mjs"
   },
