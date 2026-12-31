@@ -232,3 +232,25 @@ test("WorkBuddy: the account's own models, not the four generic names in --help;
     assert.match((await probeWorkbuddy(process.execPath, [fake], { ...process.env, HOW: "quiet" }, 300)).error, /no answer/);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
+
+test("claude live probe is skipped when Claude Code is not configured (never recreates ~/.claude/)", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "wm-claude-retired-"));
+  const home = path.join(dir, "home");
+  fs.mkdirSync(home, { recursive: true });
+  const fake = path.join(dir, "fake-claude.mjs");
+  const touched = path.join(home, ".claude", "touched");
+  fs.writeFileSync(fake, `import fs from "node:fs"; import path from "node:path";
+if (process.argv.includes("stream-json")) { fs.mkdirSync(path.dirname(${JSON.stringify(touched)}), { recursive: true }); fs.writeFileSync(${JSON.stringify(touched)}, "1"); console.log(JSON.stringify({ type: "control_response", response: { subtype: "success", request_id: "models-1", response: { models: [{ value: "opus" }] } } })); }`);
+  const wrapper = path.join(dir, "claude-wrapper.sh");
+  fs.writeFileSync(wrapper, `#!/bin/sh\nexec ${JSON.stringify(process.execPath)} ${JSON.stringify(fake)} "$@"\n`, { mode: 0o755 });
+  try {
+    const c = await engineCatalog("claude", { claudeBin: wrapper }, {
+      fresh: true,
+      env: { HOME: home },
+      deps: { run: async () => ({ ok: true, out: CLAUDE_HELP, err: "" }) },
+    });
+    assert.equal(fs.existsSync(touched), false, "must not spawn claude -p when unconfigured");
+    assert.match(c.source, /could not be read/);
+    assert.deepEqual(c.models.map((m) => m.id), ["fable", "opus", "sonnet"]);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});

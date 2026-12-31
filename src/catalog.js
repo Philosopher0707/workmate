@@ -128,6 +128,13 @@ export function workbuddyModels(list) {
   };
 }
 
+/** True only when Claude Code is configured in `env` (so probing never spawns `claude -p` and recreates ~/.claude/). */
+export function claudeConfigured(env = process.env) {
+  if (env.CLAUDE_CONFIG_DIR) return fs.existsSync(env.CLAUDE_CONFIG_DIR);
+  const home = env.HOME || os.homedir();
+  return ["settings.json", "settings.local.json", ".credentials.json"].some((f) => fs.existsSync(path.join(home, ".claude", f)));
+}
+
 /**
  * Ask Claude Code for its model list over stream-json: { models } or { error }. No prompt is sent, so no model is called. --safe-mode keeps the
  * user's hooks, plugins and MCP servers from starting for this; sign-in and model access stay as they are.
@@ -247,7 +254,12 @@ export async function engineCatalog(engine, config = {}, { fresh = false, accoun
     const argv = (a) => [...cmd.prefix, ...a];
     const e = { ...cmd.env, ...env };
     if (engine === "claude") {
-      const live = await (deps.probeClaude || probeClaude)(cmd.cmd, cmd.prefix || [], { ...childEnv(), ...e });
+      const claudeEnv = { ...childEnv(), ...e };
+      const live = deps.probeClaude
+        ? await deps.probeClaude(cmd.cmd, cmd.prefix || [], claudeEnv)
+        : claudeConfigured(claudeEnv)
+          ? await probeClaude(cmd.cmd, cmd.prefix || [], claudeEnv)
+          : { error: "claude is not configured (skipping live probe)" };
       const got = claudeModels(live.models);
       if (got.models.length) return { source: "claude (live)", ...got };
       const h = await exec(cmd.cmd, argv(["--help"]), e);

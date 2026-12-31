@@ -50,7 +50,7 @@ const tilde = (f) => f.replace(os.homedir(), "~");
 /**
  * The owner's file with its `@path` lines replaced by the files they name (Claude Code's import syntax: a line that is
  * only "@~/x.md" or "@x.md", relative to the importing file). Bounded in depth; a file already read is not read twice
- * (the operating contract is imported by ~/.claude/CLAUDE.md). Only regular files; a missing one is left as written.
+ * (the operating contract is imported by ~/.workmate/AGENTS.md). Only regular files; a missing one is left as written.
  */
 function withImports(file, seen, depth = 0) {
   const text = readPlain(file, OWNER_CHARS);
