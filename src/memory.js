@@ -32,13 +32,16 @@ export function readNote(file) {
 }
 
 function readCapped(file, limit) {
-  if (!fs.existsSync(file)) return "";
-  let text; try { text = readNote(file); } catch { return ""; }
-  if (text.length <= limit) return text;
-  // Keep the head of long-term notes and the tail of daily logs.
-  return file.endsWith("MEMORY.md")
-    ? `${text.slice(0, limit)}\n…[truncated: ${text.length - limit} more characters in ${file}]`
-    : `…[earlier entries truncated]\n${text.slice(-limit)}`;
+  if (!fs.existsSync(file)) return { text: "", truncated: false };
+  let text; try { text = readNote(file); } catch { return { text: "", truncated: false }; }
+  if (text.length <= limit) return { text, truncated: false };
+  // Keep the head of long-term notes and the tail of daily logs, and flag truncation explicitly.
+  return {
+    text: file.endsWith("MEMORY.md")
+      ? `${text.slice(0, limit)}\n…[truncated: ${text.length - limit} more characters in ${file}]`
+      : `…[earlier entries truncated]\n${text.slice(-limit)}`,
+    truncated: true,
+  };
 }
 
 /** Collect memory for the system prompt. Missing files contribute nothing. */
@@ -48,11 +51,11 @@ export function loadMemory(workspace, now = new Date()) {
   for (const scope of ["user", "project"]) {
     const dir = memoryDir(scope, workspace);
     const long = readCapped(path.join(dir, "MEMORY.md"), LONG_TERM_LIMIT);
-    if (long.trim()) sections.push({ scope, kind: "long_term", file: path.join(dir, "MEMORY.md"), text: long });
+    if (long.text.trim()) sections.push({ scope, kind: "long_term", file: path.join(dir, "MEMORY.md"), text: long.text, truncated: long.truncated });
     for (const day of [dayStamp(yesterday), dayStamp(now)]) {
       const f = path.join(dir, `${day}.md`);
       const t = readCapped(f, DAILY_LIMIT);
-      if (t.trim()) sections.push({ scope, kind: "daily", file: f, text: t });
+      if (t.text.trim()) sections.push({ scope, kind: "daily", file: f, text: t.text, truncated: t.truncated });
     }
   }
   return sections;

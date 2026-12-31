@@ -1,10 +1,13 @@
 # CONTEXT — WorkMate (session state)
 
-## NOW (2026-12-30): v0.4.0 hardened & docs synced (`main` @ `7eef87c`, ahead 3 of `origin/main`)
-- **Latest (`082f5f5`, `855ef15`, deployed)**: Built-in API agent loop, Seatbelt traversal/source isolation (`WORKMATE_ROOT` / `isWorkmateSource()`), secret-file parity (`isSecretFile()`), `shellEnv()` stripping, memory redaction, live `charsPerToken` EMA calibration, safe single-turn compaction, emergency overflow retry, and `npm run verify:hardening`.
-- **Docs organized (`7eef87c`)**: `plan/WORKFLOW.md` regenerated (all 95 nodes in sync with `plan/workflow.json`), `knowledge/README.md` indexed across all 14 docs + `advanced_learning.md`.
-- **Verified**: `npm test` **493/493** on Node `v26.7.0` (`PATH="/opt/homebrew/bin:$PATH"` — default nvm `v22` lacks SQLite `setAuthorizer`).
-- **Next**: Owner testing (`owner-testing`) or pick one `wb2-*` slice (`wb2-lsp`, `wb2-media`, `wb2-teams`, `wb2-im`); push `main` when ready.
+## NOW (2026-12-31): WorkMate is now Claude-free (`~/.workmate/` + `~/.agents/` + `~/SKILLS/`)
+- **Decoupled from `~/.claude/` (TDD `test/fluency.test.js` 7/7)**:
+  - `src/instructions.js`: reads `~/.workmate/AGENTS.md` + `~/SKILLS/WORKFLOW.md` + `~/AGENTS.md`, parent walk prefers `AGENTS.md` (ignores `~/.claude/CLAUDE.md` & `~/CLAUDE.md`).
+  - `src/skills.js`: loads `~/.agents/skills` (not `~/.claude/skills`); 5 enabled Claude-only skills migrated into `~/.workmate/skills/`.
+  - `src/mcp.js` + `src/agent.js`: sole authority is `~/.workmate/mcp.json` (live `headroom` added; dead `auto-browser` & duplicates dropped) + `~/.workmate/tool-rules.json` (corrupt JSON fails closed; `deny` beats `allow`).
+  - `src/memory.js` + `src/prompt.js`: `~/.workmate/memory/MEMORY.md` distilled `23,379B -> 3,565 chars` (`truncated: false`; old files archived in `~/.workmate/memory/archive-2026-12/`); future over-limit files emit explicit `[memory_warning: ... truncated]`.
+- **Live prompt impact**: `owner_guidelines` `38,933 -> 21,949 chars` (-44%); total system prompt `69,090 -> 56,618 chars` (-12.5K chars/turn).
+- **Verified & next**: run full Node 26 `npm test`, `npm run audit:security`, commit, then deploy via `scripts/deploy-local.sh` so running app (`pid 1190`) matches source.
 
 ## Key Authorities & Layout
 - Decisions: tool policy `toolsForMode` (`src/agent.js`), approval gate `executeCall`, effect allow-list `autoAllows` (`src/permissions.js`), run lifecycle `runTask` (`src/run.js`), event shapes `EVENT_SCHEMA` (`src/events.js`), context budget `contextBudget` (`src/context.js`), spend limits `spendBudget` (`src/run.js`).

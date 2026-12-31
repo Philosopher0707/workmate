@@ -15,10 +15,9 @@ export function tempDirs() {
   process.env.WORKMATE_HOME = home;
   process.env.WORKBUDDY_CLI_HOME = path.join(home, "workbuddy-cli-home"); // never the real one
   process.env.WORKMATE_BROWSER_USE = "0"; // tests opt in explicitly
-  process.env.WORKMATE_OWNER_GUIDELINES = "0"; // ~/SKILLS/WORKFLOW.md likewise
-  process.env.WORKMATE_CLAUDE_MCP = "0"; // the owner's Claude Code MCP servers likewise
+  process.env.WORKMATE_OWNER_GUIDELINES = "0"; // ~/SKILLS/WORKFLOW.md & ~/AGENTS.md likewise
   process.env.WORKMATE_CHECK_EVENTS = "1"; // a run that sends an event src/events.js does not describe fails
-  process.env.WORKMATE_SHARED_SKILLS = "0"; // the owner's ~/SKILLS and ~/.claude/skills: tests must not depend on this machine
+  process.env.WORKMATE_SHARED_SKILLS = "0"; // the owner's ~/SKILLS and ~/.agents/skills: tests must not depend on this machine
   // Retries: a browser a test started can still be writing its profile (ENOTEMPTY on CI, 2026-12-16).
   return { root, home, workspace: fs.realpathSync(workspace), cleanup: () => fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }) };
 }

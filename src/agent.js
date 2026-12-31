@@ -14,7 +14,7 @@ import { noteUrls } from "./provenance.js";
 import { runTask, MODES } from "./run.js";
 import { effectOf } from "./permissions.js";
 import { chatWithFallback, modelChain } from "./models.js";
-import { claudeToolRules } from "./mcp.js";
+import { workmateToolRules } from "./mcp.js";
 import { resolveInWorkspace } from "./tools.js";
 import { runEngineTurn, ENGINES } from "./engines.js";
 import { worktreeOpen, worktreeClose } from "./worktree.js";
@@ -51,7 +51,7 @@ export function toolsForMode(mode, all) {
  * a tool read-only (annotations.readOnlyHint): the server is code the user trusted to run, so its own word on a tool
  * that only reads is taken, as developer tools do; it then runs without a card, like read_file.
  */
-export function mcpToTools(clients, rule = claudeToolRules()) {
+export function mcpToTools(clients, rule = workmateToolRules()) {
   const out = [];
   for (const c of clients) {
     for (const t of c.tools) {

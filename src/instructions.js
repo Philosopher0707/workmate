@@ -66,30 +66,30 @@ function withImports(file, seen, depth = 0) {
 }
 
 /**
- * What Claude Code reads before it works (owner, 2026-12-01: "make sure workmate follow the same workflow as claude
- * code"), so every agent the owner uses works by the same rules:
- *   owner   ~/.claude/CLAUDE.md with its @imports (which bring in ~/SKILLS/WORKFLOW.md), else WORKFLOW.md alone; then
- *           ~/CLAUDE.md when the workspace is under the home folder (Claude Code reads every CLAUDE.md above its folder).
- *   project CLAUDE.md files in the folders between home and the workspace, then the workspace's CLAUDE.md and AGENTS.md
- *           (both: before, a folder with both lost its CLAUDE.md). Conventions only, never permissions.
+ * Unified, Claude-free instruction loading:
+ *   owner   ~/.workmate/AGENTS.md with its @imports (which can bring in ~/SKILLS/WORKFLOW.md), else WORKFLOW.md alone;
+ *           then ~/AGENTS.md when the workspace is under the home folder. Never reads ~/.claude/CLAUDE.md or ~/CLAUDE.md.
+ *   project AGENTS.md (falling back to CLAUDE.md when absent) in folders between home and the workspace, then the
+ *           workspace's AGENTS.md and CLAUDE.md (conventions only, never permissions).
  * Returns { owner: {file, files, text} | null, project: {file, text} | null, nested: [relative paths] }.
  * config.ownerGuidelines === "off" leaves the owner's files out; config.ownerGuidelinesFile names one file instead.
  */
 export function loadInstructions(workspace, config = {}) {
   const home = os.homedir();
+  const wmHome = process.env.WORKMATE_HOME || path.join(home, ".workmate");
   let owner = null;
   if (!(config.ownerGuidelines === "off" || process.env.WORKMATE_OWNER_GUIDELINES === "0")) {
     const seen = new Set(); const pieces = [];
     const add = (f, text) => { if (text) pieces.push({ file: tilde(f), text }); };
     if (config.ownerGuidelinesFile) add(config.ownerGuidelinesFile, readPlain(config.ownerGuidelinesFile, OWNER_CHARS));
     else {
-      const user = path.join(home, ".claude", "CLAUDE.md");
+      const user = path.join(wmHome, "AGENTS.md");
       const u = withImports(user, seen);
       if (u) add(user, u);
       if (!seen.has(ownerFile())) add(ownerFile(), readPlain(ownerFile(), OWNER_CHARS));
       let ws = workspace; try { ws = fs.realpathSync(workspace); } catch { /* keep */ }
       const homeReal = (() => { try { return fs.realpathSync(home); } catch { return home; } })();
-      if (ws === homeReal || ws.startsWith(homeReal + path.sep)) { const h = path.join(home, "CLAUDE.md"); if (!seen.has(h)) add(h, withImports(h, seen)); }
+      if (ws === homeReal || ws.startsWith(homeReal + path.sep)) { const h = path.join(home, "AGENTS.md"); if (!seen.has(h)) add(h, withImports(h, seen)); }
     }
     if (pieces.length) {
       let text = pieces.length === 1 ? pieces[0].text : pieces.map((x) => `<!-- ${x.file} -->\n${x.text}`).join("\n\n");
@@ -104,7 +104,10 @@ export function loadInstructions(workspace, config = {}) {
   if (ws.startsWith(homeReal + path.sep)) {
     const ups = [];
     for (let d = path.dirname(ws); d.startsWith(homeReal + path.sep); d = path.dirname(d)) ups.unshift(d);
-    for (const d of ups) { const text = readPlain(path.join(d, "CLAUDE.md"), PROJECT_CHARS, d); if (text) proj.push({ file: tilde(path.join(d, "CLAUDE.md")), text }); }
+    for (const d of ups) {
+      const chosen = PROJECT_FILES.find((n) => readPlain(path.join(d, n), PROJECT_CHARS, d) !== null);
+      if (chosen) proj.push({ file: tilde(path.join(d, chosen)), text: readPlain(path.join(d, chosen), PROJECT_CHARS, d) });
+    }
   }
   const inWs = [];
   for (const n of PROJECT_FILES) { const text = readPlain(path.join(workspace, n), PROJECT_CHARS, workspace); if (text && !inWs.some((x) => x.text === text)) inWs.push({ file: n, text }); }
