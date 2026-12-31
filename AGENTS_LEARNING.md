@@ -1212,3 +1212,6 @@ remove the file a test checks before it runs.
   boundaries without splitting tool pairs, `isContextOverflowError()` triggers emergency `keep: 1` compaction + `0.55x`
   ceiling single retry, and `claim_check` skips `maxTurns - 1`. Automated gate: `npm run verify:hardening` (see
   `advanced_learning.md`). [checked: test/agent.test.js, test/gaps.test.js, scripts/verify-hardening.mjs]
+
+## Browser test teardown hung after passing assertions 2026-12-31
+2026-12-31 · `test/browser.test.js` passed both assertions in ~11 s and then kept the Node 26 event loop alive until the pre-commit gate timed out · two leaks: (1) `Cdp.waitFor()` timers (30 s) were never cleared on `Page.navigate` `errorText` throws or in `Cdp.close()`, and (2) `pinproxy.close()` only destroyed inbound sockets, never outbound `upstreams` or guarded handlers after `closed = true` · fixed in `src/browser.js` (`Cdp.waiters` + `loaded.cancel()`) and `src/pinproxy.js` (`upstreams` Set + `closed` flag + `server.closeAllConnections?.()`). `test/browser.test.js` now exits 0 in 11.2 s. [checked: test/browser.test.js]

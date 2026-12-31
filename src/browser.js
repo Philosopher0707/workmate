@@ -49,6 +49,7 @@ class Cdp {
     this.nextId = 1;
     this.pending = new Map();
     this.listeners = new Set();
+    this.waiters = new Set();
     this.ws.onmessage = (ev) => {
       const msg = JSON.parse(ev.data);
       if (msg.id !== undefined) {
@@ -71,14 +72,23 @@ class Cdp {
     });
   }
   waitFor(pred, ms) {
-    return new Promise((resolve) => {
-      const done = (v) => { clearTimeout(t); this.listeners.delete(l); resolve(v); };
+    let done;
+    const p = new Promise((resolve) => {
+      done = (v) => { clearTimeout(t); this.listeners.delete(l); this.waiters.delete(done); resolve(v); };
       const l = (m) => { if (pred(m)) done(m); };
       const t = setTimeout(() => done(null), ms);
       this.listeners.add(l);
+      this.waiters.add(done);
     });
+    p.cancel = () => done(null);
+    return p;
   }
-  close() { try { this.ws.close(); } catch { /* ignore */ } }
+  close() {
+    for (const p of this.pending.values()) { clearTimeout(p.timer); p.reject(new ToolError("browser connection closed")); }
+    this.pending.clear();
+    for (const cancel of [...this.waiters]) cancel(null);
+    try { this.ws.close(); } catch { /* ignore */ }
+  }
 }
 
 // Runs in the page: label interactive elements with data-wm-ref and describe them.
@@ -169,7 +179,7 @@ export class BrowserSession {
     await this.ensure();
     const loaded = this.cdp.waitFor((m) => m.method === "Page.loadEventFired" && m.sessionId === this.sessionId, CMD_TIMEOUT_MS);
     const r = await this.send("Page.navigate", { url: u.href });
-    if (r.errorText) throw new ToolError(`navigation failed: ${r.errorText}`);
+    if (r.errorText) { loaded.cancel(); throw new ToolError(`navigation failed: ${r.errorText}`); }
     await loaded;
     return this.snapshot();
   }
@@ -242,6 +252,7 @@ export class BrowserSession {
     this.sessionId = null;
     if (this.proc && this.proc.exitCode === null) {
       const p = this.proc;
+      p.stderr?.destroy();
       await new Promise((resolve) => { const t = setTimeout(() => { p.kill("SIGKILL"); resolve(); }, 3000); p.once("exit", () => { clearTimeout(t); resolve(); }); p.kill("SIGTERM"); });
     }
     this.proc = null;

@@ -34,4 +34,4 @@ observed / inferred / assumed / unknown with its source.
 `design-2026-12-14/` (`workmate-redesign.html`, slices `ui-s1..s5`) and `design-2026-12-18/` (`README.md`, `review.html`, AI-Native Minimalism upgrade).
 
 ## workmate history rounds archive context
-`history-2026-11.md` (October–November 2026 session log) and `rounds-2026-11.md` (archived rounds 2026-11-09 to 2026-11-16 moved out of `CONTEXT.md`).
+`history-2026-12.md` (late November – December 2026 rounds archived from `CONTEXT.md` on 2026-12-31), `history-2026-11.md` (October–November 2026 session log), and `rounds-2026-11.md` (archived rounds 2026-11-09 to 2026-11-16).

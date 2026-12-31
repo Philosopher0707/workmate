@@ -27,8 +27,11 @@ export function resolvePinned(host, port, config = {}) {
 export function startPinProxy({ getConfig = () => ({}), log = () => {} } = {}) {
   const server = http.createServer();
   const sockets = new Set();
+  const upstreams = new Set();
+  let closed = false;
+  const trackUpstream = (u) => { upstreams.add(u); u.once("close", () => upstreams.delete(u)); return u; };
   const refuse = (res, code, why) => { try { res.writeHead(code, { "content-type": "text/plain" }); res.end(`WorkMate: ${why}\n`); } catch { /* closed */ } };
-  server.on("connection", (s) => { if (sockets.size >= MAX_CONNECTIONS) return s.destroy(); sockets.add(s); s.setTimeout(IDLE_MS, () => s.destroy()); s.on("close", () => sockets.delete(s)); });
+  server.on("connection", (s) => { if (closed || sockets.size >= MAX_CONNECTIONS) return s.destroy(); sockets.add(s); s.setTimeout(IDLE_MS, () => s.destroy()); s.on("close", () => sockets.delete(s)); });
 
   // Plain http:// (absolute-form request line).
   server.on("request", async (req, res) => {
@@ -36,8 +39,9 @@ export function startPinProxy({ getConfig = () => ({}), log = () => {} } = {}) {
     if (u.protocol !== "http:") return refuse(res, 400, "only http is forwarded here");
     let address;
     try { address = await resolvePinned(u.hostname, u.port || 80, getConfig()); } catch (err) { log("blocked", u.host, err.message); return refuse(res, 403, `blocked ${u.host}: ${err.message}`); }
+    if (closed) return refuse(res, 503, "proxy closed");
     const headers = { ...req.headers }; delete headers["proxy-connection"]; delete headers["proxy-authorization"];
-    const up = http.request({ host: address, port: Number(u.port || 80), method: req.method, path: u.pathname + u.search, headers, lookup: undefined }, (r) => { res.writeHead(r.statusCode, r.headers); r.pipe(res); });
+    const up = trackUpstream(http.request({ host: address, port: Number(u.port || 80), method: req.method, path: u.pathname + u.search, headers, lookup: undefined }, (r) => { res.writeHead(r.statusCode, r.headers); r.pipe(res); }));
     up.on("error", () => refuse(res, 502, "upstream error"));
     req.pipe(up);
   });
@@ -49,11 +53,13 @@ export function startPinProxy({ getConfig = () => ({}), log = () => {} } = {}) {
     if (!m) return deny(400, "Bad Request");
     let address;
     try { address = await resolvePinned(m[1], Number(m[2]), getConfig()); } catch (err) { log("blocked", req.url, err.message); return deny(403, "Blocked by WorkMate"); }
-    const up = net.connect({ host: address, port: Number(m[2]) }, () => {
+    if (closed) return deny(503, "Proxy Closed");
+    const up = trackUpstream(net.connect({ host: address, port: Number(m[2]) }, () => {
+      if (closed) return up.destroy();
       client.write("HTTP/1.1 200 Connection Established\r\n\r\n");
       if (head?.length) up.write(head);
       up.pipe(client); client.pipe(up);
-    });
+    }));
     up.setTimeout(IDLE_MS, () => up.destroy());
     up.on("error", () => deny(502, "Bad Gateway"));
     client.on("error", () => up.destroy());
@@ -63,6 +69,15 @@ export function startPinProxy({ getConfig = () => ({}), log = () => {} } = {}) {
 
   return new Promise((resolve, reject) => {
     server.once("error", reject);
-    server.listen(0, "127.0.0.1", () => resolve({ port: server.address().port, close: () => new Promise((r) => { for (const s of sockets) s.destroy(); server.close(() => r()); }) }));
+    server.listen(0, "127.0.0.1", () => resolve({
+      port: server.address().port,
+      close: () => new Promise((r) => {
+        closed = true;
+        for (const s of sockets) s.destroy();
+        for (const u of upstreams) u.destroy();
+        server.closeAllConnections?.();
+        server.close(() => r());
+      }),
+    }));
   });
 }
