@@ -65,7 +65,7 @@ export async function runTask(o, driverFor) {
     if (!playbookStep && !o.note) {
       const cmd = parseCommand(rawText);
       if (cmd) {
-        const r = await runCommand(cmd, { session, config, emit, chat: o.chat, signal: ac.signal, persist, approve: o.approve, ask: o.ask, runTurn: (x) => o.runTurn({ ...x, skipLedger: true }) }); // a playbook's steps are counted by this run
+        const r = await runCommand(cmd, { session, config, emit, chat: o.chat, signal: ac.signal, persist, approve: o.approve, ask: o.ask, account: prep.account ?? o.account ?? null, accountEnv: prep.accountEnv ?? o.accountEnv ?? {}, runTurn: (x) => o.runTurn({ ...x, skipLedger: true }) }); // a playbook's steps are counted by this run
         if (r.done) return done(r.outcome);
         text = r.prompt;
       }

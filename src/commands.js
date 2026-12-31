@@ -1,6 +1,7 @@
 // Slash commands typed in the composer. Action commands run here (no agent turn); prompt commands expand into a
 // prompt the agent then works on. Only known commands are intercepted, so a path like /etc/hosts reaches the model.
 import { compactSession } from "./compact.js";
+import { compactEngineSession } from "./engines.js";
 import { recall } from "./recall.js";
 import { STYLES } from "./prompt.js";
 import { listPlaybooks, validatePlaybook, runPlaybook, reportText, EXAMPLE } from "./playbooks.js";
@@ -26,7 +27,7 @@ export function parseCommand(text) {
 }
 
 /** Run a command. Returns { done: true, outcome } when it is fully handled, or { prompt } to give the agent. */
-export async function runCommand(cmd, { session, config, emit, chat, signal, persist, approve, ask, runTurn }) {
+export async function runCommand(cmd, { session, config, emit, chat, signal, persist, approve, ask, runTurn, account = null, accountEnv = {} }) {
   const say = (text) => {
     session.messages.push({ role: "user", content: asked }, { role: "assistant", content: text }); // after the action, so /compact does not count itself as a kept turn
     emit({ type: "text", delta: text }); emit({ type: "assistant_done" }); persist(); // the run kernel says "done"
@@ -51,6 +52,12 @@ export async function runCommand(cmd, { session, config, emit, chat, signal, per
   if (cmd.name === "playbook") return playbookCommand(cmd, { session, config, emit, chat, signal, persist, approve, ask, runTurn, say, asked });
   if (cmd.name === "compact") {
     try {
+      if (session.engine && session.engine !== "workmate") {
+        const r = await compactEngineSession({ engine: session.engine, session, config, instructions: cmd.arg, signal, account, accountEnv, chat, emit });
+        if (r.empty) return say(r.message || "Nothing to compact yet.");
+        if (r.ok) return say(r.message || "Conversation compacted.");
+        return say(`Could not compact: ${r.error || "unknown error"}. Nothing was changed.`);
+      }
       const r = await compactSession(session, { chat, config, instructions: cmd.arg, signal });
       if (!r) return say("Nothing to compact yet: the conversation is short.");
       return say(`Compacted: ${r.replaced} earlier messages replaced by a summary (${Math.round(r.before / 1000)}k → ${Math.round(r.after / 1000)}k characters). The originals are archived.`);

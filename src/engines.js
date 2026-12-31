@@ -7,7 +7,9 @@ import { spawn, execFile } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { childPath } from "./config.js";
+import { childPath, userDir } from "./config.js";
+import { compactSession, contextSize } from "./compact.js";
+import { stringifyRedacted } from "./redact.js";
 import { engineGuidelinesParts, engineReminder, contextHandoff } from "./prompt.js";
 import { createAcpClient, acpMcpServers, translateAcp } from "./acp.js";
 import { openBridge, rebindBridge, bridgeAvailable, isBridgeToolName, BRIDGE_SERVER, BRIDGE_TOOLS } from "./bridge.js";
@@ -1020,4 +1022,232 @@ export async function runEngineTurn({ engine, session, text: prompt, mode = "age
   if (chosenModel && chosenModel !== ranModel) clearModelProblem(engine, account?.id, chosenModel);
   persist();
   return "completed";
+}
+
+const STRUCTURED_COMPACT_PROMPT = [
+  "Summarize our conversation so far as a concise, faithful continuation checkpoint for a fresh session.",
+  "Do NOT run any tools, commands, or file edits; answer in plain text only.",
+  "Include:",
+  "1. GOAL: The user's main objective and current task.",
+  "2. DONE: Key actions completed, files created/modified (exact paths), and verified test results.",
+  "3. DECISIONS: Important constraints, user preferences, and technical decisions.",
+  "4. STATE: Current blockers, pending work, or exact next steps.",
+  "5. FACTS: Critical IDs, numbers, commands, or error messages needed to continue.",
+  "Keep it under 600 words and preserve exact file paths, identifiers, and figures.",
+].join("\n");
+
+/**
+ * Trigger Codex's native context compaction (`thread/compact/start`) over `codex app-server` JSON-RPC.
+ */
+export async function compactCodexThread({ run, sessionId, cwd = process.cwd(), env = {}, timeoutMs = 120000, signal } = {}) {
+  if (!run?.cmd) return { ok: false, error: "Codex is not installed (or not found)." };
+  if (!sessionId) return { ok: false, error: "No active Codex thread to compact." };
+  return await new Promise((resolve) => {
+    const child = spawn(run.cmd, [...(run.prefix || []), "app-server"], {
+      cwd,
+      env: { ...childEnv(), ...(run.env || {}), ...env },
+      stdio: ["pipe", "pipe", "pipe"],
+      detached: true,
+    });
+    let settled = false;
+    let buf = "";
+    let stderr = "";
+    let compactAcked = false;
+    const killGroup = (sig) => { try { process.kill(-child.pid, sig); } catch { /* gone */ } };
+    const cleanup = () => {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", onAbort);
+      try { child.stdin.end(); } catch { /* gone */ }
+      killGroup("SIGTERM");
+      setTimeout(() => killGroup("SIGKILL"), KILL_GRACE_MS).unref();
+    };
+    const finish = (res) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      resolve(res);
+    };
+    const send = (obj) => { try { child.stdin.write(`${JSON.stringify(obj)}\n`); } catch { /* gone */ } };
+    const onAbort = () => finish({ ok: false, error: "Compaction cancelled." });
+    if (signal?.aborted) return finish({ ok: false, error: "Compaction cancelled." });
+    signal?.addEventListener("abort", onAbort, { once: true });
+    const timer = setTimeout(() => finish({ ok: false, error: "Codex native compaction timed out." }), timeoutMs);
+    timer.unref?.();
+    child.on("error", (err) => finish({ ok: false, error: err.message }));
+    child.stderr.on("data", (d) => { stderr = (stderr + d).slice(-2000); });
+    child.stdout.on("data", (d) => {
+      buf += d;
+      let nl;
+      while ((nl = buf.indexOf("\n")) >= 0) {
+        const line = buf.slice(0, nl).trim();
+        buf = buf.slice(nl + 1);
+        if (!line.startsWith("{")) continue;
+        let msg;
+        try { msg = JSON.parse(line); } catch { continue; }
+        if (msg.id === 1) {
+          if (msg.error) return finish({ ok: false, error: msg.error.message || "Codex initialize failed" });
+          send({ jsonrpc: "2.0", method: "initialized", params: {} });
+          send({ jsonrpc: "2.0", id: 2, method: "thread/resume", params: { threadId: sessionId } });
+        } else if (msg.id === 2) {
+          if (msg.error) return finish({ ok: false, error: msg.error.message || "Codex thread/resume failed" });
+          send({ jsonrpc: "2.0", id: 3, method: "thread/compact/start", params: { threadId: sessionId } });
+        } else if (msg.id === 3) {
+          if (msg.error) return finish({ ok: false, error: msg.error.message || "Codex thread/compact/start failed" });
+          compactAcked = true;
+        } else if (msg.method === "thread/compacted" || (compactAcked && msg.method === "turn/completed")) {
+          return finish({ ok: true });
+        } else if (msg.method === "error" && msg.params?.message) {
+          return finish({ ok: false, error: String(msg.params.message) });
+        }
+      }
+    });
+    child.on("close", (code) => {
+      if (settled) return;
+      if (compactAcked && code === 0) return finish({ ok: true });
+      finish({ ok: false, error: stderr.trim() || `Codex app-server exited with code ${code}` });
+    });
+    send({ jsonrpc: "2.0", id: 1, method: "initialize", params: { clientInfo: { name: "workmate", version: "1.0.0" } } });
+  });
+}
+
+function archiveAndReplaceMessages(session, summary, { by = "workmate" } = {}) {
+  const before = contextSize(session.messages || []);
+  const msgs = session.messages || [];
+  const keepTail = msgs.length > 4 ? 2 : 0;
+  const head = keepTail ? msgs.slice(0, msgs.length - keepTail) : msgs.slice();
+  const tail = keepTail ? msgs.slice(msgs.length - keepTail) : [];
+  const now = new Date();
+  const dir = path.join(userDir(), "sessions", "archive");
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const archive = path.join(dir, `${session.id || "session"}-${now.toISOString().replace(/[:.]/g, "-")}.json`);
+  fs.writeFileSync(archive, stringifyRedacted(head, 1), { mode: 0o600 });
+  const note = {
+    role: "user",
+    compacted: true,
+    meta: { by, kind: "compaction", replaced: head.length, archive: path.basename(archive) },
+    content: `[Summary of the earlier conversation, written to save context. It replaces ${head.length} earlier messages; any newer messages follow verbatim.]\n\n${summary}`,
+  };
+  const ack = { role: "assistant", content: "Understood. I will continue from this summary." };
+  session.messages = [note, ack, ...tail];
+  const after = contextSize(session.messages);
+  (session.compactions ||= []).push({ at: now.toISOString(), replaced: head.length, before, after, archive: path.basename(archive) });
+  return { replaced: head.length, before, after, archive: path.basename(archive) };
+}
+
+/**
+ * Compact an external engine session.
+ * - Native compaction: Codex (`thread/compact/start`), Claude Code (`/compact`), WorkBuddy (`/compact`).
+ * - Structured compaction + fresh session reset: Antigravity, Copilot, OpenCode (or any engine without an active session yet).
+ */
+export async function compactEngineSession({
+  engine,
+  session,
+  config = {},
+  instructions = "",
+  signal,
+  account = null,
+  accountEnv = {},
+  chat = null,
+  emit = () => {},
+  runTurn = runEngineTurn,
+  compactCodex = compactCodexThread,
+}) {
+  const label = ENGINES[engine]?.label || engine;
+  const sameSession = session.engineSession?.engine === engine
+    && (session.engineSession.account || null) === (account?.id || null)
+    && Boolean(session.engineSession.id);
+  const hasHistory = Array.isArray(session.messages) && session.messages.length > 0;
+  if (!sameSession && !hasHistory) return { ok: false, empty: true, message: "Nothing to compact yet." };
+
+  // 1. Native Codex compaction via app-server JSON-RPC
+  if (engine === "codex" && sameSession) {
+    const run = resolveCommand("codex", config);
+    if (!run && compactCodex === compactCodexThread) return { ok: false, error: `${label} is not installed (or not found).` };
+    const res = await compactCodex({ run, sessionId: session.engineSession.id, cwd: session.workspace || process.cwd(), env: accountEnv, signal });
+    if (!res?.ok) return { ok: false, error: res?.error || `${label} native compaction failed` };
+    session.engineSession = { ...session.engineSession, upto: (session.messages || []).length };
+    return { ok: true, mode: "native", message: `Compacted ${label} context natively.` };
+  }
+
+  // 2. Native Claude Code / WorkBuddy compaction via read-only `/compact` turn on the live session
+  if ((engine === "claude" || engine === "workbuddy") && sameSession) {
+    const scratch = { ...session, messages: [...(session.messages || [])] };
+    const prompt = instructions ? `/compact ${instructions}` : "/compact";
+    let lastError = "";
+    const outcome = await runTurn({
+      engine,
+      session: scratch,
+      text: prompt,
+      mode: "plan",
+      config,
+      signal,
+      account,
+      accountEnv,
+      persist: () => {},
+      emit: (ev) => { if (ev?.type === "error" && ev.message) lastError = ev.message; },
+    });
+    if (outcome !== "completed") return { ok: false, error: lastError || `${label} native compaction failed` };
+    if (scratch.engineSession) session.engineSession = { ...scratch.engineSession, upto: (session.messages || []).length };
+    return { ok: true, mode: "native", message: `Compacted ${label} context natively.` };
+  }
+
+  // 3. Structured compaction + fresh session reset (Antigravity, Copilot, OpenCode, or no native session yet)
+  const closeKeptHost = () => {
+    const host = liveHosts.get(session.id);
+    if (host) host.shutdown("replaced");
+  };
+  if (chat && hasHistory) {
+    const r = await compactSession(session, { chat, config, instructions, signal });
+    if (r) {
+      closeKeptHost();
+      session.engineSession = null;
+      return {
+        ok: true,
+        mode: "structured",
+        replaced: r.replaced,
+        before: r.before,
+        after: r.after,
+        message: `Compacted ${label} context: ${r.replaced} earlier messages replaced by a summary (${Math.round(r.before / 1000)}k → ${Math.round(r.after / 1000)}k characters), and reset the ${label} session so the next turn starts fresh.`,
+      };
+    }
+  }
+
+  const scratch = { ...session, messages: [...(session.messages || [])] };
+  const prompt = instructions ? `${STRUCTURED_COMPACT_PROMPT}\nFocus on preserving: ${instructions}` : STRUCTURED_COMPACT_PROMPT;
+  let summary = "";
+  let lastError = "";
+  const outcome = await runTurn({
+    engine,
+    session: scratch,
+    text: prompt,
+    mode: "plan",
+    config,
+    signal,
+    account,
+    accountEnv,
+    persist: () => {},
+    emit: (ev) => {
+      if (ev?.type === "text" && ev.delta) summary += ev.delta;
+      if (ev?.type === "error" && ev.message) lastError = ev.message;
+    },
+  });
+  summary = summary.trim();
+  if (!summary && scratch.messages.length > (session.messages || []).length) {
+    const last = scratch.messages[scratch.messages.length - 1];
+    if (last?.role === "assistant" && typeof last.content === "string") summary = last.content.trim();
+  }
+  if (outcome !== "completed" || !summary) {
+    return { ok: false, error: lastError || `${label} did not return a compaction summary` };
+  }
+  const res = archiveAndReplaceMessages(session, summary, { by: engine });
+  closeKeptHost();
+  session.engineSession = null;
+  return {
+    ok: true,
+    mode: "structured",
+    replaced: res.replaced,
+    before: res.before,
+    after: res.after,
+    message: `Compacted ${label} context into a structured checkpoint (${res.replaced} earlier messages archived; ${Math.round(res.before / 1000)}k → ${Math.round(res.after / 1000)}k characters) and reset the ${label} session for a fresh start.`,
+  };
 }
